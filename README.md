@@ -58,6 +58,12 @@ Built by [JoyoDigitama](https://joyodigitama.com). Website and pricing:
   second confirming call by default, calls are rate limited per key, and
   `mcp.read_only: true` turns every write tool off. See
   [docs/mcp.md](docs/mcp.md).
+* **AI copilot (optional):** drafts register maps, dashboards, alarm
+  thresholds and flows for an engineer to review. Bring your own provider:
+  OpenAI, Anthropic, or any OpenAI-compatible server at a base URL you set
+  (Ollama, LM Studio, OpenRouter, Gemini, DeepSeek, Groq, your own gateway).
+  With Ollama or LM Studio on your network it works offline and needs no key.
+  Admins set it up in the copilot's Settings tab.
 * **Operations:** OEE and downtime, shift handover, asset inventory with NIS2
   export, config snapshots, backup and restore, whole-configuration YAML
   projects (`voltrus project export|import|validate`).
@@ -151,6 +157,11 @@ reverse proxy or tunnel on the same machine that sends `X-Forwarded-Proto: https
 (or Cloudflare's `CF-Visitor`) it is set with `Secure`. `cookie_secure: true` or
 `false` in the config forces either; the default is `auto`.
 
+For a public demo with one shared read-only login, create a `viewer` account and
+set `shared_accounts: [guest]` and `login_hint: "Demo: sign in as guest / ..."`:
+the hint appears under the sign-in form, and visitors can neither change that
+account's password or preferences nor lock it with wrong passwords.
+
 Open <http://localhost:3000>. The first start generates a random admin
 password and writes it to `initial-admin-password` next to the database
 (readable by the owner only); the log shows the path, never the password.
@@ -221,7 +232,8 @@ data centre, factory floor, oil and gas well, water treatment).
 Core makes no outbound connections on its own. It does not check for updates,
 send telemetry or contact any Voltrus server. It only connects to what you
 configure: your devices, your SMTP server, your webhooks and MQTT brokers, and
-an AI provider if you enable the optional AI copilot with your own key.
+an AI provider if you enable the optional AI copilot with your own key (or a
+local model server such as Ollama, which keeps it all on your network).
 The API documentation page (`/api/docs`, signed-in users only) loads its viewer
 script from a public CDN; the OpenAPI document at `/api/v1/openapi.json` does not.
 
