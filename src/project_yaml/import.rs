@@ -3,6 +3,7 @@
 //! Both run the same code inside one SQLite transaction; a dry run simply never
 //! writes and rolls back.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -113,15 +114,15 @@ impl std::error::Error for PublishingOff {}
 /// connections, equipment types and instances, faceplates) are logged in the
 /// design history as one batch by `actor`. With `publish`, every screen the
 /// import touched is published (or a publish request filed) in the same
-/// transaction.
+/// transaction. Takes the document by value: a copy of a large project
+/// (10,000 OPC UA tags are ~18 MiB parsed) would only raise the import's peak memory.
 pub async fn apply_import_as(
     storage: &Storage,
-    doc: &ProjectDoc,
+    doc: ProjectDoc,
     mode: Mode,
     actor: &DesignActor,
     publish: Option<ImportPublish>,
 ) -> Result<ImportPlan> {
-    let doc = doc.clone();
     let actor = actor.clone();
     let env = process_env();
     storage
@@ -219,7 +220,8 @@ fn run(
 
     let mut warnings: Vec<String> = issues.iter().map(|i| i.to_string()).collect();
     // Linked Modbus devices follow their templates (see linked.rs).
-    let doc = &super::linked::follow_templates(doc, &snap, mode, &mut warnings);
+    let followed = super::linked::follow_templates(doc, &snap, mode, &mut warnings);
+    let doc: &ProjectDoc = &followed;
 
     let mut plan = ImportPlan {
         mode,
@@ -494,10 +496,15 @@ fn write_plain(
     existing: Option<&Row>,
     ctx: &mut Ctx,
 ) -> Result<()> {
-    let mut entity = entity.clone();
-    if let Some(h) = p.hook {
-        (h.import)(&mut entity, ctx)?;
-    }
+    // Copied only for a hook that rewrites it: a device's entity holds all its tags.
+    let entity: Cow<'_, Mapping> = match p.hook {
+        Some(h) => {
+            let mut entity = entity.clone();
+            (h.import)(&mut entity, ctx)?;
+            Cow::Owned(entity)
+        }
+        None => Cow::Borrowed(entity),
+    };
     let mut vals = column_values(sec.fields, &entity)?;
     let handle: Sql = match existing {
         Some(row) => {
@@ -557,9 +564,9 @@ fn write_plain(
     remember_named(p.table, &handle, &entity, ctx);
 
     for child in p.children {
-        let wanted = rows_of(&entity, child.yaml);
+        let wanted = child_rows(&entity, child.yaml);
         let current = existing
-            .map(|r| rows_of(&r.entity, child.yaml))
+            .map(|r| child_rows(&r.entity, child.yaml))
             .unwrap_or_default();
         if existing.is_some() && wanted == current {
             continue;
@@ -623,6 +630,14 @@ fn derived(table: &str, entity: &Mapping) -> Vec<(&'static str, Sql)> {
     }
 }
 
+/// [`rows_of`] without copying them, for child tables (a device's tags).
+fn child_rows<'a>(entity: &'a Mapping, name: &str) -> Vec<&'a Mapping> {
+    match entity.get(name) {
+        Some(Value::Sequence(items)) => items.iter().filter_map(Value::as_mapping).collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn rows_of(entity: &Mapping, name: &str) -> Vec<Mapping> {
     match entity.get(name) {
         Some(Value::Sequence(items)) => items
@@ -639,7 +654,7 @@ fn write_children(
     p: &Plain,
     child: &Child,
     parent: &Sql,
-    rows: &[Mapping],
+    rows: &[&Mapping],
 ) -> Result<()> {
     tx.execute(
         &format!("DELETE FROM {} WHERE {} = ?1", q(child.table), q(child.fk)),
