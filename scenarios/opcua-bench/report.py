@@ -28,7 +28,7 @@ NAMES = {
 }
 ORDER = list(NAMES)
 CELLS = [(1000, 1000, 10), (10000, 1000, 10), (50000, 1000, 10), (10000, 100, 100)]
-METRICS = ['delivered_pct', 'instr_per_change', 'cpu_pct_task_clock', 'rss_mib', 'rss_peak_mib',
+METRICS = ['delivered_pct', 'instr_per_change', 'cpu_pct_task_clock', 'rss_mib', 'rss_anon_mib', 'rss_peak_mib',
            'latency_p50_ms', 'latency_p99_ms', 'allocs_per_value']
 
 
@@ -72,18 +72,18 @@ def short_error(errors):
 
 def row(name, s):
     if not s['n']:
-        return f"| {name} | {short_error(s['errors'])} ({s['runs'] - s['n']}/{s['runs']} runs) |" + ' |' * 8
+        return f"| {name} | {short_error(s['errors'])} ({s['runs'] - s['n']}/{s['runs']} runs) |" + ' |' * 9
     lo, hi = s['instr_per_change_range']
     note = '' if s['n'] == s['runs'] else f" ({s['runs'] - s['n']} of {s['runs']} runs: {short_error(s['errors'])})"
     return (f"| {name}{note} | {num(s['delivered_pct'], 1)} | {num(s['instr_per_change'])} "
             f"| {num(lo)}–{num(hi)} | {num(s['cpu_pct_task_clock'], 1)} | {num(s['rss_mib'])} "
-            f"| {num(s['rss_peak_mib'])} | {num(s['latency_p50_ms'])} | {num(s['latency_p99_ms'])} "
+            f"| {num(s['rss_anon_mib'])} | {num(s['rss_peak_mib'])} | {num(s['latency_p50_ms'])} | {num(s['latency_p99_ms'])} "
             f"| {s['n']} |")
 
 
 HEADER = ('| Client | delivered % | instr/change (median) | instr/change (min–max) | CPU % of one core '
-          '| RSS MiB, end of window | peak RSS MiB | latency p50 ms | latency p99 ms | runs |\n'
-          '|---|---|---|---|---|---|---|---|---|---|')
+          '| RSS MiB, end of window | of which anonymous | peak RSS MiB | latency p50 ms | latency p99 ms | runs |\n'
+          '|---|---|---|---|---|---|---|---|---|---|---|')
 
 
 def tables(groups):

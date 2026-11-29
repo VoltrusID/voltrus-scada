@@ -81,6 +81,9 @@ A single baseline run: `bench.py --bin target/release --client node-opcua --tags
 | `produced_per_s`, `delivered_per_s`, `dropped`, `superseded` | What the simulator changed (among monitored tags), what the client received, what it threw away on a full queue (builds before the per-tag feed), and what was replaced by a newer value of the same tag before the cache took it (builds with it) |
 | `cpu_pct_task_clock`, `cpu_pct_noisy` | CPU time of the server in % of one core (perf task clock; /proc utime+stime). Depends on the machine, its clock speed and what else runs |
 | `rss_mib`, `pss_mib` | Memory at the end of the window |
+| `rss_anon_mib`, `rss_file_mib` | RSS split into anonymous memory (heap, stacks) and file-backed pages (mostly the executable) |
+| `rss_peak_mib` | Peak RSS of the process over the whole run (VmHWM), including start-up and the project import |
+| `delivered_pct` | Values received ÷ changes made, in % (window edges give about ±2 %) |
 | `latency_p50_ms`, `latency_p99_ms` | Simulator send time to cache merge of `send_time`, one sample per tick |
 | `connect_create_s`, `items_created`/`items_requested` | Connect, subscription and monitored item creation |
 

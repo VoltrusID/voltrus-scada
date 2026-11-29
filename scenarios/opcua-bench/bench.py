@@ -69,22 +69,26 @@ class Api:
 
 
 def proc_sample(pid):
-    """(utime + stime ticks, RSS MiB, PSS MiB, peak RSS MiB)."""
+    """(utime + stime ticks, RSS MiB, PSS MiB, peak RSS MiB, anonymous RSS MiB, file-backed RSS MiB)."""
     with open(f'/proc/{pid}/stat') as f:
         fields = f.read().rsplit(')', 1)[1].split()
     ticks = int(fields[11]) + int(fields[12])  # utime + stime
-    rss = pss = hwm = 0
+    rss = pss = hwm = anon = file_ = 0
     with open(f'/proc/{pid}/status') as f:
         for line in f:
             if line.startswith('VmRSS:'):
                 rss = int(line.split()[1])
             elif line.startswith('VmHWM:'):
                 hwm = int(line.split()[1])
+            elif line.startswith('RssAnon:'):
+                anon = int(line.split()[1])
+            elif line.startswith('RssFile:'):
+                file_ = int(line.split()[1])
     with open(f'/proc/{pid}/smaps_rollup') as f:
         for line in f:
             if line.startswith('Pss:'):
                 pss = int(line.split()[1])
-    return ticks, rss / 1024, pss / 1024, hwm / 1024
+    return ticks, rss / 1024, pss / 1024, hwm / 1024, anon / 1024, file_ / 1024
 
 
 class Died(Exception):
@@ -417,6 +421,8 @@ def main():
             'rss_mib': round(p1[1], 1),
             'rss_window_mean_mib': round(sum(rss) / len(rss), 1) if rss else None,
             'rss_peak_mib': round(p1[3], 1),
+            'rss_anon_mib': round(p1[4], 1),
+            'rss_file_mib': round(p1[5], 1),
             'delivered_pct': round(100 * delivered / elapsed / (per_tick * 1000 / a.rate_ms), 1),
             'pss_mib': round(p1[2], 1),
             'sim_cpu_pct': round((sp1[0] - sp0[0]) / hz / elapsed * 100, 2),
