@@ -4,7 +4,8 @@
     perfcount.py <out.json> -- <command> [args...]
 
 The counters start disabled. SIGUSR1 enables them, SIGUSR2 disables them, SIGTERM stops the command (SIGTERM, then
-SIGKILL after 10 s), waits for it and writes {"instructions": ..., "task_clock_ns": ...} to out.json. Threads that are
+SIGKILL after 10 s), waits for it and writes {"instructions": ..., "task_clock_ns": ...} to out.json (plus
+"exited_early" and "exit_signal"/"exit_code" if the command ended by itself, e.g. killed at its memory limit). Threads that are
 still running only hand their counts to the parent counter when they exit, so the totals are read after the command
 has ended. Same idea as `perf stat --delay`, without perf: perf_event_open(2) on our own child is allowed at
 kernel.perf_event_paranoid <= 2 (user space only, so the kernel's share is not counted).
@@ -47,7 +48,7 @@ def main():
     fds = {name: open_counter(pid, *ev) for name, ev in EVENTS.items()}
     os.write(w, b'x')
     os.close(w)
-    state = {'stop': False}
+    state = {'stop': False, 'status': None}
 
     def ctl(req):
         for fd in fds.values():
@@ -58,8 +59,9 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: state.update(stop=True))
     signal.signal(signal.SIGINT, lambda *_: state.update(stop=True))
     while not state['stop']:
-        done, _ = os.waitpid(pid, os.WNOHANG)
+        done, status = os.waitpid(pid, os.WNOHANG)
         if done:
+            state['status'] = status
             break
         time.sleep(0.1)
     else:
@@ -73,6 +75,11 @@ def main():
             os.kill(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
     res = {name: struct.unpack('Q', os.read(fd, 8))[0] for name, fd in fds.items()}
+    if state['status'] is not None:  # the command ended on its own, before SIGTERM
+        st = state['status']
+        res['exited_early'] = True
+        res['exit_signal'] = os.WTERMSIG(st) if os.WIFSIGNALED(st) else None
+        res['exit_code'] = os.WEXITSTATUS(st) if os.WIFEXITED(st) else None
     with open(out, 'w') as f:
         json.dump(res, f)
     print(json.dumps(res))

@@ -1,7 +1,9 @@
 # OPC UA client benchmark
 
 How much CPU, memory and latency Voltrus spends per OPC UA value, for N tags at
-a given rate. Results and method: [docs/footprint.md](../../docs/footprint.md#opc-ua-client).
+a given rate. Results and method: [docs/footprint.md](../../docs/footprint.md#opc-ua-client)
+and, with a 1-core limit and a comparison against other open-source OPC UA
+clients, [docs/benchmarks/opcua-ingest.md](../../docs/benchmarks/opcua-ingest.md).
 
 | File | |
 |---|---|
@@ -9,6 +11,10 @@ a given rate. Results and method: [docs/footprint.md](../../docs/footprint.md#op
 | `matrix.sh` | The matrix in docs/footprint.md, appending to a results file |
 | `perfcount.py` | Counts user-space instructions and CPU time of the server and all its threads, over the window only (`perf stat --delay` without perf) |
 | `table.py` | Results file(s) to a Markdown table |
+| `study.sh` | The whole study of docs/benchmarks/opcua-ingest.md in one command: builds, baseline clients, all runs (1-core limit, repeated), tables and charts |
+| `report.py` | Results to the per-cell median tables and the SVG charts of that report |
+| `clients/setup.sh` | Installs the baseline clients, pinned, into `target/opcua-bench-tools` (venv, local npm directory, Telegraf tarball checked against its SHA-256); nothing global, no root |
+| `clients/asyncua_client.py`, `clients/nodeopcua_client.cjs`, `clients/telegraf_sink.py` | Baseline clients subscribing like Voltrus does, printing the log lines bench.py reads |
 
 ## Build
 
@@ -31,6 +37,18 @@ scenarios/opcua-bench/table.py results.jsonl
 
 Needs Linux, Python 3 and `kernel.perf_event_paranoid` at 2 or lower (the
 default on most distributions; no root needed).
+
+The whole comparison study (about 3.5 hours; needs Node.js, `cargo-zigbuild`
+and zig for the musl build, and a systemd user session with the cpu and memory
+controllers delegated for the limits):
+
+```bash
+scenarios/opcua-bench/study.sh                     # results in target/opcua-bench-study/
+DOCS=docs/benchmarks/opcua-ingest scenarios/opcua-bench/study.sh   # charts into the report's directory
+```
+
+A single baseline run: `bench.py --bin target/release --client node-opcua --tags 10000 --cpu-quota 100
+--memory-max 512M` (`--client` is `voltrus`, `asyncua`, `node-opcua`, `telegraf` or `telegraf-discard`).
 
 ## What a run does
 
