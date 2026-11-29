@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Before the coalescing feed the client dropped values on a full queue; after it, it counts superseded ones.
 STATS = re.compile(r'opcua_bench delivered=(\d+) (?:dropped|superseded)=(\d+) allocs=(\d+)')
 LATENCY = re.compile(r'opcua_bench latency_ms=(-?[\d.]+)')
+SIM_TICKS = re.compile(r'bench ticks=(\d+) produced=(\d+)')
 CREATED = re.compile(r'OPC-UA device (\S+) created (\d+)/(\d+) monitored items|OPC-UA device (\S+) error: (.*)')
 
 
@@ -104,6 +105,23 @@ def rss_mib(pid):
     except FileNotFoundError:
         raise Died from None
     return 0.0
+
+
+def scoped(cmd):
+    """`cmd` in a systemd user scope of its own, without limits: the simulator and the Telegraf sink get the
+    same CPU share as the measured process instead of competing with everything else in the caller's cgroup
+    (on a busy machine a starved simulator ticks late)."""
+    return ['systemd-run', '--user', '--scope', '--quiet', '--collect', '--'] + cmd
+
+
+def last_ticks(log):
+    """The simulator's latest tick count, from its once-a-second log line."""
+    found = None
+    for line in log.lines():
+        m = SIM_TICKS.search(line)
+        if m:
+            found = int(m.group(1))
+    return found
 
 
 def limited(cmd, a):
@@ -286,10 +304,11 @@ def main():
         if a.max_items_per_call:
             sim_cmd += ['--max-items-per-call', str(a.max_items_per_call)]
         sim_log = os.path.join(work, 'sim.log')
-        sim = subprocess.Popen(sim_cmd, cwd=work, stdout=open(sim_log, 'w'), stderr=subprocess.STDOUT,
+        sim = subprocess.Popen(scoped(sim_cmd), cwd=work, stdout=open(sim_log, 'w'), stderr=subprocess.STDOUT,
                                env={**os.environ, 'NO_COLOR': '1'}, start_new_session=True)
         procs.append(sim)
-        ns = Log(sim_log).wait_for(re.compile(r'has index (\d+)'), 120).group(1)
+        sim_follow = Log(sim_log)
+        ns = sim_follow.wait_for(re.compile(r'has index (\d+)'), 120).group(1)
 
         counter_out = os.path.join(work, 'perf.json')
         srv_log = os.path.join(work, 'server.log')
@@ -356,8 +375,8 @@ def main():
                                       stderr=subprocess.STDOUT if discard else open(os.path.join(work, 'telegraf.log'),
                                                                                     'w'),
                                       env={**os.environ, 'NO_COLOR': '1'}, start_new_session=True)
-                sink = subprocess.Popen([sys.executable, '-I', os.path.join(HERE, 'clients', 'telegraf_sink.py'),
-                                         '--tags', str(a.tags)] + (['--discard'] if discard else []),
+                sink = subprocess.Popen(scoped([sys.executable, '-I', os.path.join(HERE, 'clients', 'telegraf_sink.py'),
+                                                '--tags', str(a.tags)] + (['--discard'] if discard else [])),
                                         cwd=work, stdin=pc.stdout,
                                         stdout=open(srv_log, 'w'), stderr=subprocess.STDOUT, start_new_session=True)
                 pc.stdout.close()
@@ -383,6 +402,8 @@ def main():
         stats0 = log.wait_for(STATS, 10)
         os.kill(pc.pid, signal.SIGUSR1)
         t_start = time.time()
+        ticks0 = last_ticks(sim_follow)
+        load0 = open('/proc/loadavg').read().split()[0]
         p0 = proc_sample(vpid)
         sp0 = proc_sample(sim.pid)
         def latency(line):
@@ -401,6 +422,8 @@ def main():
         stats1 = log.wait_for(STATS, 10, on_line=latency)
         os.kill(pc.pid, signal.SIGUSR2)
         elapsed = time.time() - t_start
+        ticks1 = last_ticks(sim_follow)
+        load1 = open('/proc/loadavg').read().split()[0]
         p1 = proc_sample(vpid)
         sp1 = proc_sample(sim.pid)
         hz = os.sysconf('SC_CLK_TCK')
@@ -423,7 +446,15 @@ def main():
             'rss_peak_mib': round(p1[3], 1),
             'rss_anon_mib': round(p1[4], 1),
             'rss_file_mib': round(p1[5], 1),
-            'delivered_pct': round(100 * delivered / elapsed / (per_tick * 1000 / a.rate_ms), 1),
+            'delivered_pct_nominal': round(100 * delivered / elapsed / (per_tick * 1000 / a.rate_ms), 1),
+            # Ticks the simulator really made in the window, in % of the nominal rate (±1 s of log lines), and
+            # what was delivered of the changes it really sent.
+            'sim_ticks_pct': round(100 * (ticks1 - ticks0) / (elapsed * 1000 / a.rate_ms), 1)
+            if ticks0 is not None and ticks1 is not None else None,
+            'delivered_pct': round(100 * delivered / (per_tick * (ticks1 - ticks0)), 1)
+            if ticks0 is not None and ticks1 is not None and ticks1 > ticks0
+            else round(100 * delivered / elapsed / (per_tick * 1000 / a.rate_ms), 1),
+            'loadavg_1min': [float(load0), float(load1)],
             'pss_mib': round(p1[2], 1),
             'sim_cpu_pct': round((sp1[0] - sp0[0]) / hz / elapsed * 100, 2),
             'latency_p50_ms': pct(lat, 50),

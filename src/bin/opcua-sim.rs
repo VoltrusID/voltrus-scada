@@ -235,7 +235,9 @@ async fn run_bench_ticker(
         if let Err(e) = nm.set_values(&subs, values.into_iter()) {
             tracing::warn!("bench tick failed: {e:?}");
         }
-        if last_log.elapsed() >= Duration::from_secs(10) {
+        // Once a second, so a benchmark can tell how many ticks really ran
+        // (a busy machine delays them) over its measured window.
+        if last_log.elapsed() >= Duration::from_secs(1) {
             last_log = std::time::Instant::now();
             tracing::info!("bench ticks={ticks} produced={produced}");
         }
