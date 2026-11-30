@@ -261,17 +261,24 @@ impl Storage {
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap_or_else(|e| { tracing::error!("Storage mutex poisoned: {e}"); e.into_inner() });
             let tx = conn.unchecked_transaction().context("Begin tx failed")?;
-            // A failed read is cached as NaN. It is a gap in the history, not a
-            // sample: storing it would hit the NOT NULL column and roll back the
-            // whole batch, every device's samples with it.
-            for (device_id, timestamp, metric, value) in
-                records.iter().filter(|(_, _, _, v)| !v.is_nan())
             {
-                tx.execute(
-                    "INSERT INTO telemetry (device_id, timestamp, metric, value) VALUES (?1, ?2, ?3, ?4)",
-                    rusqlite::params![device_id, timestamp, metric, value],
-                )
-                .context("Insert failed")?;
+                // One compiled statement for the whole batch: compiling the
+                // INSERT once per row was a large part of every persist pass.
+                let mut insert = tx
+                    .prepare_cached(
+                        "INSERT INTO telemetry (device_id, timestamp, metric, value) VALUES (?1, ?2, ?3, ?4)",
+                    )
+                    .context("Prepare insert failed")?;
+                // A failed read is cached as NaN. It is a gap in the history, not a
+                // sample: storing it would hit the NOT NULL column and roll back the
+                // whole batch, every device's samples with it.
+                for (device_id, timestamp, metric, value) in
+                    records.iter().filter(|(_, _, _, v)| !v.is_nan())
+                {
+                    insert
+                        .execute(rusqlite::params![device_id, timestamp, metric, value])
+                        .context("Insert failed")?;
+                }
             }
             tx.commit().context("Commit failed")
         })
