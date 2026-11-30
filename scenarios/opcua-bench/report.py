@@ -46,7 +46,27 @@ def load(paths):
     return groups
 
 
+def mib(limit):
+    """'512M' -> 512.0 (MiB), None when not set."""
+    if not limit:
+        return None
+    n, unit = float(limit[:-1]), limit[-1].upper()
+    return n * {'K': 1 / 1024, 'M': 1, 'G': 1024}.get(unit, 1)
+
+
+def classify(r):
+    """A run that completed but delivered nothing counts as failed: a client stuck at its memory limit spends
+    the window in the kernel's reclaim (task clock runs, user-space instructions do not)."""
+    if r.get('error') or r.get('delivered_pct') is None or r['delivered_pct'] >= 1:
+        return r
+    limit = mib(r.get('memory_max'))
+    near = limit and (r.get('rss_anon_mib') or 0) > 0.9 * limit
+    return {**r, 'error': 'stalled at the memory limit (nothing delivered in the window)' if near
+            else 'nothing delivered in the window'}
+
+
 def summary(runs):
+    runs = [classify(r) for r in runs]
     ok = [r for r in runs if not r.get('error') and r.get('instr_per_change')]
     out = {'n': len(ok), 'runs': len(runs), 'errors': sorted({r['error'] for r in runs if r.get('error')})}
     for m in METRICS:
@@ -66,7 +86,8 @@ def num(v, digits=0):
 
 def short_error(errors):
     if any('memory limit' in e for e in errors):
-        return 'killed at the memory limit'
+        kinds = {'killed' if 'killed' in e else 'stalled' for e in errors if 'memory limit' in e}
+        return ' or '.join(sorted(kinds)) + ' at the memory limit'
     return '; '.join(e[:60] for e in errors) or 'failed'
 
 
@@ -109,45 +130,67 @@ def tables(groups):
 
 # ── Charts: horizontal bars, one series, value labelled on every bar ──
 
-INK, MUTED, GRID, SURFACE, BAR = '#0b0b0b', '#52514e', '#e4e3df', '#fcfcfb', '#2a78d6'
+INK, MUTED, GRID, SURFACE, BAR, LIGHT = '#0b0b0b', '#52514e', '#e4e3df', '#fcfcfb', '#2a78d6', '#a9c6ec'
 
 
 def esc(t):
     return str(t).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
-def hbar_panels(title, panels, unit, path, cap=None):
-    """panels: [(subtitle, [(label, value or None, note)])]; one shared x scale so the panels compare."""
-    label_w, bar_w, row_h, gap = 300, 360, 26, 30
-    vmax = max([v for _, rows in panels for _, v, _ in rows if v is not None] + [cap or 0]) * 1.15
-    height = 48 + sum(28 + row_h * len(rows) + gap for _, rows in panels)
-    width = label_w + bar_w + 90
+def hbar_panels(title, panels, unit, path, cap=None, legend=None):
+    """panels: [(subtitle, [(label, value, note)])]; value is a number, None (note says why), or (part, total) for
+    a bar whose first `part` is drawn solid and the rest light (`legend` names the two). One x scale for all."""
+    label_w, bar_w, row_h, gap = 300, 380, 26, 30
+    total = lambda v: v[1] if isinstance(v, tuple) else v
+    vmax = max([total(v) for _, rows in panels for _, v, _ in rows if v is not None] + [cap or 0]) * 1.12
+    top = 48 + (22 if legend else 0)
+    height = top + sum(40 + row_h * len(rows) + gap for _, rows in panels)
+    width = label_w + bar_w + 200
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
            f'viewBox="0 0 {width} {height}" font-family="system-ui, -apple-system, Segoe UI, sans-serif" '
            f'font-size="13" role="img" aria-label="{esc(title)}">',
            f'<rect width="100%" height="100%" fill="{SURFACE}"/>',
            f'<text x="16" y="26" font-size="15" font-weight="600" fill="{INK}">{esc(title)}</text>']
-    y = 48
+    if legend:
+        svg.append(f'<rect x="16" y="40" width="12" height="12" rx="2" fill="{BAR}"/>'
+                   f'<text x="34" y="50" fill="{MUTED}">{esc(legend[0])}</text>'
+                   f'<rect x="{34 + 8 * len(legend[0]) + 16}" y="40" width="12" height="12" rx="2" fill="{LIGHT}"/>'
+                   f'<text x="{34 + 8 * len(legend[0]) + 34}" y="50" fill="{MUTED}">{esc(legend[1])}</text>')
+    y = top
     for sub, rows in panels:
         svg.append(f'<text x="16" y="{y + 16}" font-weight="600" fill="{MUTED}">{esc(sub)}</text>')
-        y += 28
+        y += 40
         if cap:
             cx = label_w + bar_w * cap / vmax
-            svg.append(f'<line x1="{cx:.1f}" y1="{y - 4}" x2="{cx:.1f}" y2="{y + row_h * len(rows)}" '
+            svg.append(f'<line x1="{cx:.1f}" y1="{y - 6}" x2="{cx:.1f}" y2="{y + row_h * len(rows)}" '
                        f'stroke="{MUTED}" stroke-dasharray="3 3"/>')
-            svg.append(f'<text x="{cx + 4:.1f}" y="{y + 6}" font-size="11" fill="{MUTED}">{esc(cap_label)}</text>'
-                       if (cap_label := f'{cap:g} {unit}') else '')
+            svg.append(f'<text x="{cx:.1f}" y="{y - 10}" text-anchor="middle" font-size="11" fill="{MUTED}">'
+                       f'{cap:g} {esc(unit)}</text>')
         for label, v, note in rows:
             svg.append(f'<text x="{label_w - 10}" y="{y + 17}" text-anchor="end" fill="{INK}">{esc(label)}</text>')
             svg.append(f'<line x1="{label_w}" y1="{y + 2}" x2="{label_w}" y2="{y + row_h - 2}" stroke="{GRID}"/>')
             if v is None:
                 svg.append(f'<text x="{label_w + 6}" y="{y + 17}" fill="{MUTED}">{esc(note or "no result")}</text>')
-            else:
-                w = max(2.0, bar_w * v / vmax)
+                y += row_h
+                continue
+            part, whole = v if isinstance(v, tuple) else (v, v)
+            w = max(2.0, bar_w * whole / vmax)
+            tip = f'{label}: {whole:,.1f} {unit}' + (f' ({part:,.1f} {legend[0]})' if isinstance(v, tuple) else '')
+            if isinstance(v, tuple):
+                wp = max(2.0, bar_w * part / vmax)
                 svg.append(f'<rect x="{label_w}" y="{y + 5}" width="{w:.1f}" height="{row_h - 10}" rx="4" '
-                           f'fill="{BAR}"><title>{esc(label)}: {v:,.1f} {unit}</title></rect>')
-                svg.append(f'<text x="{label_w + w + 6:.1f}" y="{y + 17}" fill="{INK}">'
-                           f'{v:,.1f} {esc(unit)}{esc(" " + note if note else "")}</text>')
+                           f'fill="{LIGHT}"><title>{esc(tip)}</title></rect>')
+                svg.append(f'<rect x="{label_w}" y="{y + 5}" width="{wp:.1f}" height="{row_h - 10}" rx="4" '
+                           f'fill="{BAR}" stroke="{SURFACE}" stroke-width="1"><title>{esc(tip)}</title></rect>')
+                text = f'{whole:,.0f} {unit} ({part:,.0f} {legend[0]})'
+            else:
+                # In a chart with a legend, a plain total is neither of the two parts: gray.
+                fill = '#7d7c78' if legend else BAR
+                svg.append(f'<rect x="{label_w}" y="{y + 5}" width="{w:.1f}" height="{row_h - 10}" rx="4" '
+                           f'fill="{fill}"><title>{esc(tip)}</title></rect>')
+                text = f'{whole:,.1f} {unit}'
+            svg.append(f'<text x="{label_w + w + 6:.1f}" y="{y + 17}" fill="{INK}">'
+                       f'{esc(text)}{esc(" " + note if note else "")}</text>')
             y += row_h
         y += gap
     svg.append('</svg>')
@@ -163,6 +206,8 @@ def charts(groups, out_dir):
                 continue
             s = summary(groups[(c, *cell)])
             v = s[metric] if s['n'] else None
+            if v is not None and metric == 'rss_mib' and s['rss_anon_mib'] is not None:
+                v = (s['rss_anon_mib'], v)
             note = None
             if not s['n']:
                 note = short_error(s['errors'])
@@ -171,15 +216,16 @@ def charts(groups, out_dir):
             out.append((NAMES[c], v, note))
         return out
 
-    hbar_panels('CPU time of the ingest process, % of one core (laptop, 1-core cap; median)',
+    hbar_panels('CPU time of the ingest process, % of one core (laptop, 1-core limit; median)',
                 [('10,000 tags, 1 s, 10 % change (1,000 changes/s)', rows((10000, 1000, 10), 'cpu_pct_task_clock')),
                  ('10,000 tags, 100 ms, 100 % change (100,000 changes/s)',
                   rows((10000, 100, 100), 'cpu_pct_task_clock', True))],
                 '%', os.path.join(out_dir, 'cpu-10k.svg'), cap=100)
-    hbar_panels('Resident memory of the ingest process, MiB (10,000 tags, 1 s, 10 %; median)',
-                [('End of the measured window', rows((10000, 1000, 10), 'rss_mib', extra=True)),
-                 ('Peak (VmHWM, whole run)', rows((10000, 1000, 10), 'rss_peak_mib', extra=True))],
-                'MiB', os.path.join(out_dir, 'rss-10k.svg'), cap=64)
+    hbar_panels('Resident memory of the ingest process, MiB (10,000 tags, 1 s, 10 %; laptop; median)',
+                [('End of the measured window: anonymous + file-backed', rows((10000, 1000, 10), 'rss_mib', extra=True)),
+                 ('Peak RSS (VmHWM, whole run, including start-up and project import), total',
+                  rows((10000, 1000, 10), 'rss_peak_mib', extra=True))],
+                'MiB', os.path.join(out_dir, 'rss-10k.svg'), cap=64, legend=('anonymous', 'file-backed (executable)'))
 
 
 def main():
