@@ -25,8 +25,12 @@ on, as shipped, Voltrus costs 87,000–101,000 instructions per change at 1 s
 rates. That cycle grows with the number of tags (about 40,000 instructions
 per tag per cycle, changed or not) and is 95 % of Voltrus' CPU time at 50,000
 tags (16 % of one core against 0.8 % without it). At 10,000 tags changing
-every 100 ms (100,000 changes/s) Voltrus delivered 99.8 % at 10–12 % of one
-core with a p99 latency of 90–128 ms. node-opcua delivered 100 % at 55 %, and
+every 100 ms (100,000 changes/s) Voltrus delivered 99.8 % by the time-window
+count, at 10–12 % of one core with a p99 latency of 90–128 ms. That 0.2 % is
+the window's error, not a loss: an exact per-tick count of every change
+(section 8) found none missing. Section 8 also measures PR #55, which stores and
+evaluates only what changed in the 5 s cycle: 43 % fewer cycle instructions
+per change at 1 s rates, 14.6 → 5.8 % of one core at 50,000 tags. node-opcua delivered 100 % at 55 %, and
 asyncua 24–55 %, pinned at the 1-core limit. Telegraf completed none of its
 six runs: its memory reached the 512 MiB limit. The musl build as shipped stays under 64 MiB
 RSS at 10,000 tags (53 MiB at the end of the window, 59 MiB peak) and kept
@@ -243,7 +247,8 @@ adds 36 % to ingest, at 1,000 changes/s twentyfold.
 ### 4.2 At 100,000 changes per second
 
 At 10,000 tags changing every 100 ms, Voltrus delivered 99.7–99.8 % (all three
-builds) at 9–12 % of one core, with a median latency of 30–38 ms and a p99 of
+builds; within the window's ±2 %, and an exact count in section 8 found every
+change delivered) at 9–12 % of one core, with a median latency of 30–38 ms and a p99 of
 90–128 ms. node-opcua delivered 100.3 % at 54.7 % of one core, p99 238 ms.
 asyncua used the whole 1-core limit (90–100 %) and delivered 54.9 % in the
 run on an idle machine and 24–30 % in the two runs that met other load (1-min
@@ -288,7 +293,8 @@ cause). Section 5.2 has the next step. Shipped builds are musl.
 At 50,000 tags the cycle is 95 % of Voltrus' CPU time: 16.2 % of one core
 with it, 0.8 % without, about 42,000 instructions per tag every 5 s whether
 the tag changed or not (section 4.1). At the 10 % change rate measured here,
-nine in ten tags have not changed since the previous cycle. In
+half the tags have not changed since the previous 5 s cycle (each tag changes
+every 10 s). Section 8 has what candidates 1–3 below did. In
 `src/app.rs`, each cycle currently
 
 - copies every snapshot out of the cache (`cache.get_all()`),
@@ -349,7 +355,9 @@ anonymous gap. That matters for anyone who builds Voltrus against glibc
 - **Three runs per cell.** Medians of three with min–max shown; no
   confidence intervals are claimed.
 - **Window edges.** Delivered % is accurate to about ±2 % (values over
-  100 % are that edge effect).
+  100 % are that edge effect). Section 8 replaces it, for Voltrus, with an
+  exact count per simulator tick; the baseline clients still have only the
+  window figure.
 
 ## 7. How to reproduce
 
@@ -379,3 +387,118 @@ scenarios/opcua-bench/bench.py --bin target/release --client node-opcua --tags 1
 The raw results of this report are in
 [`opcua-ingest/results.jsonl`](opcua-ingest/results.jsonl), one JSON line per
 run.
+
+## 8. Follow-up, 2026-11-30: the persistence cycle and the 0.2 % gap
+
+### 8.1 Was anything lost at 100,000 changes/s?
+
+No. `delivered %` divides the client's value counter, read from its
+once-a-second log line, by the simulator's tick count, read from the
+simulator's own once-a-second log line. The two lines are up to a second
+apart at each window edge. At 100 ms ticks that is up to 10 ticks (100,000
+changes) out of about 590, so ±1.7 % per edge. Across the 12 runs at
+100 ms in `results.jsonl` the figure ranges from 99.2 % to 100.9 % for every
+client. Voltrus' 99.8 % and node-opcua's 100.3 % are both inside that range:
+the counter does not over-count, the window edges move.
+
+To count exactly, Voltrus builds with `VOLTRUS_BENCH_SEQ=1` (benchmark hook,
+off by default, in PR #55) note per tag the last simulator tick they saw.
+`opcua-sim` writes tick n to tag k as n + k·10⁻⁶, so a value names its tick.
+The hook logs, per tick, the distinct changes received from the server, those
+written to the cache, repeats (same tag and tick twice) and changes older
+than one already seen. `bench.py` compares each tick of the window with what
+the simulator changed in it (known exactly: a window of ⌈tags × pct / 100⌉
+tags moving on each tick; the last tag is not monitored). No window edges
+are involved.
+
+Result, 27 runs, three cells, three builds/variants (table below): every
+tick of every run received exactly the changes the simulator made. 0
+missing, 0 extra, 0 repeated, 0 reordered. That is about 5.9 million changes
+per run at 10,000 tags / 100 ms (580–600 ticks of 9,999 changes). So none of the candidate causes
+applies: no monitored-item queue overflow (that would show as missing
+ticks), no publish requests too few, no MaxNotificationsPerPublish cap
+dropping anything, no loss inside Voltrus.
+
+What the exact count does show: at 100 ms only about 60 % of the changes
+reach the live cache. The server sends the changes of two consecutive ticks
+close together; Voltrus' per-tag feed keeps each tag's newest value until the
+cache writer takes it, so the older one is replaced (the existing
+`superseded` counter, about 40,000/s). That is the feed's design: the live
+cache holds the latest value per tag, and the historian and alarms read it
+every 5 s. Every change is received; not every change becomes a separate
+cache write.
+
+### 8.2 Changed-tags-only persistence cycle
+
+PR #55 (stacked on #54) changes the 5 s cycle:
+
+- the historian is offered only readings that are new since the previous
+  cycle (value, quality or the tag's own read time changed) and every reading
+  of a tag with a heartbeat (`history_max_interval_secs`). Polled tags are
+  read on every poll and are stored every cycle as before. An OPC UA tag that
+  reported nothing is no longer stored again with another tag's timestamp;
+- each tag's `source_config` is parsed when it changes, not three times per
+  cycle;
+- alarm evaluation asks the database only about tags over a limit, with an
+  open alarm or with a delay running;
+- each historian batch is inserted in index order.
+
+Same harness, settings and machine as sections 2–4 (1-core quota, 512 MiB,
+20 s warm-up, 60 s window). Voltrus musl builds only: "PR #54" is #54's head
+(83ad380) plus the benchmark hook (12fca50), "PR #55" is e401f2d. The
+"cycle off" row is the #55 build with `persist_interval_secs: 86400`. Medians
+of three, round-robin order. Raw data:
+[`opcua-ingest/results-cycle.jsonl`](opcua-ingest/results-cycle.jsonl).
+
+| Cell | Build | delivered % (window) | delivered, exact | reached the cache | instr/change (median) | instr/change (min–max) | CPU % of one core | latency p99 ms | RSS MiB |
+|---|---|---|---|---|---|---|---|---|---|
+| 10,000 tags, 1 s, 10 % | PR #54 | 98.3 | 100 % (0 missing) | 100 % | 61,350 | 61,263–61,400 | 2.4 | 912 | 36 |
+| | PR #55 | 98.3 | 100 % (0 missing) | 100 % | 36,227 | 33,977–36,704 | 1.2 | 915 | 36 |
+| | PR #55, cycle off | 100.0 | 100 % (0 missing) | 100 % | 4,522 | 4,517–4,522 | 0.4 | 1,004 | 34 |
+| 50,000 tags, 1 s, 10 % | PR #54 | 100.0 | 100 % (0 missing) | 100 % | 61,823 | 59,117–63,447 | 14.6 | 1,002 | 85 |
+| | PR #55 | 101.7 | 100 % (0 missing) | 100 % | 36,867 | 34,355–37,239 | 5.8 | 1,019 | 71 |
+| | PR #55, cycle off | 100.0 | 100 % (0 missing) | 100 % | 3,969 | 3,830–3,972 | 1.3 | 1,000 | 64 |
+| 10,000 tags, 100 ms, 100 % | PR #54 | 100.4 | 100 % (0 missing) | 60.6 % | 3,062 | 3,056–3,075 | 11.6 | 68 | 37 |
+| | PR #55 | 99.8 | 100 % (0 missing) | 60.7 % | 3,122 | 3,107–3,127 | 11.2 | 153 | 36 |
+| | PR #55, cycle off | 99.3 | 100 % (0 missing) | 58.5 % | 2,495 | 2,488–2,510 | 8.9 | 127 | 35 |
+
+What it shows:
+
+- **At 1 s rates the cycle costs 43 % less.** Its share (cycle on minus off)
+  falls from about 57,000 to 32,000 instructions per change at 10,000 and
+  50,000 tags. That is what changed-only should give here: at 10 % per second
+  half the tags change within a 5 s cycle, so the historian writes half the
+  rows. At 50,000 tags CPU went from 14.6 % to 5.8 % of one core.
+- **The historian insert is still most of the cycle.** With the cycle on,
+  Voltrus is still about 89 % cycle at 50,000 tags. A timing of the cycle's
+  phases (#54 build, 50,000 tags) put 95 % of it in `insert_batch`: about
+  6 µs and ~29,000 user-space instructions per SQLite row into `telemetry`
+  and its `(device_id, metric, timestamp)` index. Parsing configs and alarms
+  were negligible in this benchmark, because the imported OPC UA tags have no
+  data sources (only the 12 default Modbus ones do): candidates 1 and 3 of
+  section 5.1 matter for installations with many configured tags, not for
+  this cell. Sorting the batch into index order did not change the
+  instruction count measurably. In a standalone SQLite test with the same
+  schema (50,000 rows per batch, 2 MiB page cache) it cut wall time per row
+  from 21 to 6 µs, mostly kernel page reads, which instructions per change
+  do not count.
+- **No gain at 100 ms / 100 %, as expected.** Every tag changes in every
+  cycle, so there is nothing to skip; 3,062 vs 3,122 instructions per change
+  is within run-to-run spread plus the sort.
+- **p99 latency at 100 ms is load-sensitive.** Per run it scattered between
+  46 and 187 ms for both builds, following the machine's load. Nothing on the
+  ingest path changed between the two builds except the counting hook, which
+  both have.
+- RSS is unchanged at 10,000 tags. At 50,000 tags the median end-of-window
+  RSS is lower with #55 (71 vs 85 MiB): the batch holds half the rows.
+
+Next for the cycle: the per-row cost of the `telemetry` insert itself (a
+clustered `WITHOUT ROWID` table on `(device_id, metric, timestamp)` would
+drop one of the two b-trees; a larger page cache costs RSS), and a heartbeat
+default for flat report-by-exception tags if trends need points between
+changes.
+
+**Machine load.** These runs shared the laptop with other development work
+(test suites and builds in other projects). The 1-minute load average was
+4–48 during the runs, higher than in sections 2–4. Instructions per change
+hardly move with load (min–max columns); CPU % and latency do.

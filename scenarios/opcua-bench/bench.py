@@ -15,7 +15,11 @@ One run:
      "created x/y monitored items" is the connect + create-items time;
   4. waits --warmup seconds, then measures --window seconds between two counter lines of the log: values delivered
      to the cache and dropped, allocations (with --features alloc-count), instructions, CPU, RSS/PSS at the end,
-     and the latency of send_time (simulator send time to cache merge) for p50/p99.
+     and the latency of send_time (simulator send time to cache merge) for p50/p99;
+  5. with a build that has VOLTRUS_BENCH_SEQ (set here), counts every change of the ticks the simulator made in
+     the window by the tick it was made in, and compares each tick with what the simulator changed in it:
+     delivered_exact_pct, seq_missing, seq_repeated, seq_reordered, cached_pct. delivered_pct divides two counters
+     read about a second apart at each window edge and is good to about +-2 %; the per-tick count is exact.
 With --client other than voltrus, step 2-3 start that baseline client (clients/, installed by clients/setup.sh)
 instead, subscribed with the same settings to the same tags; the measured process is the client.
 --cpu-quota / --memory-max run the measured process in a systemd user scope (CPUQuota=, MemoryMax=,
@@ -43,6 +47,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATS = re.compile(r'opcua_bench delivered=(\d+) (?:dropped|superseded)=(\d+) allocs=(\d+)')
 LATENCY = re.compile(r'opcua_bench latency_ms=(-?[\d.]+)')
 SIM_TICKS = re.compile(r'bench ticks=(\d+) produced=(\d+)')
+# VOLTRUS_BENCH_SEQ: per simulator tick, distinct changes received, those that reached the cache, repeats, reordered.
+SEQ = re.compile(r'opcua_bench seq tick=(\d+) received=(\d+) cached=(\d+) repeated=(\d+) reordered=(\d+)')
 CREATED = re.compile(r'OPC-UA device (\S+) created (\d+)/(\d+) monitored items|OPC-UA device (\S+) error: (.*)')
 
 
@@ -260,6 +266,38 @@ def project_yaml(url, tags, devices, rate_ms):
     return '\n'.join(out) + '\n'
 
 
+def changes_in_tick(t, tags, change_pct):
+    """Monitored data tags the simulator changed in tick t (ticks count from 1): opcua-sim changes a window of
+    ceil(tags * pct / 100) tags that moves on by its length each tick; the last tag is not monitored (send_time
+    takes its place)."""
+    per_tick = min(tags, -(-tags * change_pct // 100))
+    per_tick = int(per_tick)
+    start = ((t - 1) * per_tick) % tags
+    return per_tick - (1 if (tags - 1 - start) % tags < per_tick else 0)
+
+
+def seq_delivery(seq, first, last, tags, change_pct):
+    """Every change of ticks first..last against what Voltrus received (VOLTRUS_BENCH_SEQ): exact, whatever the
+    window edges. None when a tick's line is missing."""
+    ticks = range(first, last + 1)
+    if not ticks or any(t not in seq for t in ticks):
+        return None
+    expected = sum(changes_in_tick(t, tags, change_pct) for t in ticks)
+    received = sum(seq[t][0] for t in ticks)
+    return {
+        'seq_ticks': len(ticks),
+        'seq_expected': expected,
+        'seq_received': received,
+        'seq_missing': sum(max(0, changes_in_tick(t, tags, change_pct) - seq[t][0]) for t in ticks),
+        'seq_extra': sum(max(0, seq[t][0] - changes_in_tick(t, tags, change_pct)) for t in ticks),
+        'seq_repeated': sum(seq[t][2] for t in ticks),
+        'seq_reordered': sum(seq[t][3] for t in ticks),
+        'seq_cached': sum(seq[t][1] for t in ticks),
+        'delivered_exact_pct': round(100 * received / expected, 3) if expected else None,
+        'cached_pct': round(100 * sum(seq[t][1] for t in ticks) / expected, 1) if expected else None,
+    }
+
+
 def pct(xs, p):
     if not xs:
         return None
@@ -320,7 +358,7 @@ def main():
                 if a.persist_secs:
                     f.write(f'persist_interval_secs: {a.persist_secs}\n')
             env = {**os.environ, 'NO_COLOR': '1', 'VOLTRUS_BENCH_STATS': '1',
-                   'VOLTRUS_BENCH_LATENCY_TAG': 'send_time'}
+                   'VOLTRUS_BENCH_LATENCY_TAG': 'send_time', 'VOLTRUS_BENCH_SEQ': '1'}
             pc = subprocess.Popen([sys.executable, '-I', os.path.join(HERE, 'perfcount.py'), counter_out, '--'] +
                                   limited([os.path.join(a.bin, 'voltrus'), 'voltrus.yaml'], a),
                                   cwd=work, stdout=open(srv_log, 'w'), stderr=subprocess.STDOUT, env=env,
@@ -398,6 +436,7 @@ def main():
         time.sleep(a.warmup)
         # Start and end the window right after a counter line, so its counts match the window.
         lat = []
+        seq = {}
         log.lines()  # skip what the warm-up logged
         stats0 = log.wait_for(STATS, 10)
         os.kill(pc.pid, signal.SIGUSR1)
@@ -410,6 +449,10 @@ def main():
             m = LATENCY.search(line)
             if m:
                 lat.append(float(m.group(1)))
+            m = SEQ.search(line)
+            if m:
+                tick, *counts = (int(x) for x in m.groups())
+                seq[tick] = counts
 
         rss = []
         while time.time() < t_start + a.window - 1.5:
@@ -461,6 +504,17 @@ def main():
             'latency_p99_ms': pct(lat, 99),
             'latency_samples': len(lat),
         })
+        # Every change of the ticks the simulator made in the window, counted by tick (builds with
+        # VOLTRUS_BENCH_SEQ): a tick is logged once it is 10 ticks old, after the counters stopped.
+        if a.client == 'voltrus' and ticks0 is not None and ticks1 is not None:
+            end = time.time() + 15 * a.rate_ms / 1000 + 5
+            while time.time() < end and ticks1 not in seq:
+                for line in log.lines():
+                    latency(line)
+                time.sleep(0.1)
+            exact = seq_delivery(seq, ticks0 + 1, ticks1, a.tags, a.change_pct) if seq else None
+            if exact:
+                result.update(exact)
         pc.send_signal(signal.SIGTERM)
         pc.wait(timeout=60)
         if not os.path.exists(counter_out):

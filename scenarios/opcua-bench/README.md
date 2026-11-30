@@ -84,6 +84,8 @@ A single baseline run: `bench.py --bin target/release --client node-opcua --tags
 | `rss_anon_mib`, `rss_file_mib` | RSS split into anonymous memory (heap, stacks) and file-backed pages (mostly the executable) |
 | `rss_peak_mib` | Peak RSS of the process over the whole run (VmHWM), including start-up and the project import |
 | `delivered_pct` | Values received ÷ changes the simulator sent in the window (from its once-a-second tick count), in %; window edges give about ±2 % |
+| `delivered_exact_pct`, `seq_missing`, `seq_extra`, `seq_repeated`, `seq_reordered`, `seq_ticks` | Voltrus builds with `VOLTRUS_BENCH_SEQ`: every change of the simulator ticks in the window, counted by the tick it was made in (opcua-sim writes tick n to tag k as n + k·10⁻⁶) and compared tick by tick with what the simulator changed. Exact: no window edge. Missing, extra, repeated (same tag and tick twice) and reordered changes are listed separately |
+| `cached_pct` | The same changes that reached the live cache. The rest were superseded in the per-tag feed by a newer value of the same tag before the cache writer took them |
 | `sim_ticks_pct`, `delivered_pct_nominal` | Ticks the simulator made in % of its nominal rate (below 100 when the machine starves it), and delivered % against the nominal rate |
 | `loadavg_1min` | The machine's 1-minute load average at the start and end of the window |
 | `latency_p50_ms`, `latency_p99_ms` | Simulator send time to cache merge of `send_time`, one sample per tick |
