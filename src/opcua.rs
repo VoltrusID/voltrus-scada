@@ -107,9 +107,125 @@ mod bench {
                         VALUES_SUPERSEDED.load(Ordering::Relaxed),
                         crate::alloc_count::allocations().unwrap_or(0)
                     );
+                    if let Some(seq) = SEQ.as_ref() {
+                        seq.lock().unwrap_or_else(|e| e.into_inner()).log_closed();
+                    }
                 }
             });
         });
+    }
+
+    /// `VOLTRUS_BENCH_SEQ=1`: count every change of the simulator once, by
+    /// the tick it was made in. `opcua-sim --tags` writes tick `n` to tag `k`
+    /// as `n + k * 1e-6`, so the whole part of a value names its tick. Per tag
+    /// the check keeps the last tick it saw, at two points: received from the
+    /// server (the subscription callback) and written to the cache (after the
+    /// feed kept only each tag's newest change). A tick is logged once it is
+    /// [`SEQ_CLOSE_AFTER`] ticks old, as
+    /// `opcua_bench seq tick=N received=R cached=C repeated=D reordered=O`:
+    /// distinct changes received, those that reached the cache, changes seen
+    /// again (same tag, same tick) and changes older than one already seen.
+    /// The benchmark compares `received` with the changes the simulator made
+    /// in each tick, which it knows exactly, so the count does not depend on
+    /// where a time window starts or ends.
+    pub(super) static SEQ: LazyLock<Option<Mutex<SeqCounts>>> = LazyLock::new(|| {
+        std::env::var_os("VOLTRUS_BENCH_SEQ").map(|_| Mutex::new(SeqCounts::default()))
+    });
+
+    /// Ticks this much older than the newest seen are complete and logged.
+    const SEQ_CLOSE_AFTER: u64 = 10;
+
+    /// The tick a benchmark value was made in: `None` for the initial 0 and
+    /// for `SendTime` (Unix ms, far above any tick count).
+    pub(super) fn tick_of(value: f64) -> Option<u64> {
+        (value.is_finite() && (1.0..1e9).contains(&value)).then_some(value as u64)
+    }
+
+    /// Counts per tick: received, cached, repeated, reordered.
+    #[derive(Default)]
+    pub(super) struct SeqCounts {
+        ticks: std::collections::BTreeMap<u64, [u64; 4]>,
+        newest: u64,
+        /// Ticks up to this one have been logged.
+        logged: u64,
+    }
+
+    impl SeqCounts {
+        fn log_closed(&mut self) {
+            let close = self.newest.saturating_sub(SEQ_CLOSE_AFTER);
+            while let Some(entry) = self.ticks.first_entry() {
+                if *entry.key() > close {
+                    break;
+                }
+                let (tick, [received, cached, repeated, reordered]) = entry.remove_entry();
+                tracing::info!(
+                    "opcua_bench seq tick={tick} received={received} cached={cached} repeated={repeated} reordered={reordered}"
+                );
+                self.logged = tick;
+            }
+        }
+    }
+
+    /// One tag stage of the check (received or cached): the last tick per
+    /// tag index, and what one batch added, merged into [`SEQ`] at the end.
+    pub(super) struct SeqStage {
+        last: Vec<u64>,
+        /// 0 = received, 1 = cached.
+        stage: usize,
+        batch: Vec<(u64, [u64; 4])>,
+    }
+
+    impl SeqStage {
+        pub(super) fn new(tags: usize, stage: usize) -> Option<Self> {
+            SEQ.as_ref().map(|_| Self {
+                last: vec![0; tags],
+                stage,
+                batch: Vec::new(),
+            })
+        }
+
+        pub(super) fn see(&mut self, index: u32, value: f64) {
+            let (Some(tick), Some(last)) = (tick_of(value), self.last.get_mut(index as usize))
+            else {
+                return;
+            };
+            let slot = if tick > *last {
+                *last = tick;
+                self.stage
+            } else if tick == *last {
+                2
+            } else {
+                3
+            };
+            match self.batch.iter_mut().find(|(t, _)| *t == tick) {
+                Some((_, counts)) => counts[slot] += 1,
+                None => {
+                    let mut counts = [0; 4];
+                    counts[slot] = 1;
+                    self.batch.push((tick, counts));
+                }
+            }
+        }
+
+        pub(super) fn flush(&mut self) {
+            if self.batch.is_empty() {
+                return;
+            }
+            let Some(seq) = SEQ.as_ref() else { return };
+            let mut seq = seq.lock().unwrap_or_else(|e| e.into_inner());
+            for (tick, counts) in self.batch.drain(..) {
+                // A tick already logged is not reopened: the late change is
+                // missing from its line, the conservative error.
+                if tick <= seq.logged {
+                    continue;
+                }
+                seq.newest = seq.newest.max(tick);
+                let entry = seq.ticks.entry(tick).or_default();
+                for (sum, n) in entry.iter_mut().zip(counts) {
+                    *sum += n;
+                }
+            }
+        }
     }
 }
 
@@ -593,6 +709,8 @@ struct Pending {
     slots: Vec<Option<Change>>,
     /// Tags with a change waiting, in the order they first changed.
     waiting: Vec<u32>,
+    /// `VOLTRUS_BENCH_SEQ`: what the subscription received, per tick.
+    seq: Option<bench::SeqStage>,
 }
 
 impl Pending {
@@ -625,6 +743,7 @@ impl Feed {
             pending: Mutex::new(Pending {
                 slots: vec![None; tags],
                 waiting: Vec::new(),
+                seq: bench::SeqStage::new(tags, 0),
             }),
             wake: tokio::sync::Notify::new(),
             closed: AtomicBool::new(false),
@@ -677,6 +796,9 @@ impl Notifier {
                             .source_timestamp
                             .map(|t| t.as_chrono().timestamp_millis()),
                     };
+                    if let Some(seq) = pending.seq.as_mut() {
+                        seq.see(item.client_handle.wrapping_sub(1), value);
+                    }
                     match pending.set(item.client_handle, change) {
                         Some(replaced) => {
                             received += 1;
@@ -688,6 +810,9 @@ impl Notifier {
                         ),
                     }
                 }
+            }
+            if let Some(seq) = pending.seq.as_mut() {
+                seq.flush();
             }
         }
         if received > 0 {
@@ -719,6 +844,7 @@ async fn write_to_cache(
         .as_deref()
         .and_then(|tag| names.iter().position(|name| name == tag));
     let mut batch: Vec<(u32, Change)> = Vec::new();
+    let mut seq = bench::SeqStage::new(names.len(), 1);
     loop {
         feed.wake.notified().await;
         // Read before taking: a change filed after this is still taken now or
@@ -746,6 +872,12 @@ async fn write_to_cache(
                 && let Some((_, change)) = batch.iter().find(|(index, _)| *index as usize == tag)
             {
                 bench::record_latency(change.value);
+            }
+            if let Some(seq) = seq.as_mut() {
+                for (index, change) in &batch {
+                    seq.see(*index, change.value);
+                }
+                seq.flush();
             }
             batch.clear();
         }
@@ -1752,7 +1884,7 @@ mod tests {
     fn pending_keeps_the_latest_change_per_tag_in_first_change_order() {
         let mut pending = Pending {
             slots: vec![None; 3],
-            waiting: Vec::new(),
+            ..Default::default()
         };
         assert_eq!(pending.set(3, change(1.0)), Some(false));
         assert_eq!(pending.set(1, change(2.0)), Some(false));
@@ -1788,6 +1920,17 @@ mod tests {
             publish_time: opcua::types::DateTime::now(),
             notification_data: Some(vec![opcua::types::ExtensionObject::from_message(changes)]),
         }
+    }
+
+    /// The benchmark's per-tick check reads the tick from a value's whole
+    /// part and ignores the initial 0 and the send time.
+    #[test]
+    fn bench_ticks_come_from_the_whole_part() {
+        assert_eq!(bench::tick_of(17.000_042), Some(17));
+        assert_eq!(bench::tick_of(1.0), Some(1));
+        assert_eq!(bench::tick_of(0.0), None);
+        assert_eq!(bench::tick_of(1_764_000_000_000.0), None);
+        assert_eq!(bench::tick_of(f64::NAN), None);
     }
 
     /// Publish responses go through the feed to the cache by client handle,
