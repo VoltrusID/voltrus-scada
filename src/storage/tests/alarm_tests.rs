@@ -1117,3 +1117,38 @@ async fn renaming_a_tag_keeps_its_active_alarms() {
     );
     assert!(stale.is_empty(), "{stale:?}");
 }
+
+#[tokio::test]
+async fn unresolved_limit_alarm_keys_lists_the_tags_resolve_can_clear() {
+    let storage = Storage::new_in_memory().unwrap();
+    assert!(
+        storage
+            .unresolved_limit_alarm_keys()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    storage
+        .create_alarm_with_type("tank", "critical", 99.0, 95.0, "high", 0.0, "high")
+        .await
+        .unwrap();
+    storage
+        .create_alarm_with_type("pump", "warning", 1.0, 2.0, "low", 0.0, "low")
+        .await
+        .unwrap();
+    // A flow event alarm is never cleared by limit evaluation.
+    storage
+        .create_alarm_with_type("valve", "critical", 0.0, 0.0, "event", 0.0, "event")
+        .await
+        .unwrap();
+    let keys = storage.unresolved_limit_alarm_keys().await.unwrap();
+    assert_eq!(
+        keys,
+        ["tank", "pump"].map(String::from).into_iter().collect()
+    );
+
+    // Once resolved, the tag is no longer listed.
+    storage.resolve_active_alarms("tank", None).await.unwrap();
+    let keys = storage.unresolved_limit_alarm_keys().await.unwrap();
+    assert_eq!(keys, ["pump"].map(String::from).into_iter().collect());
+}
