@@ -260,7 +260,7 @@ pub async fn run_import(
         // Live sessions' edits are written before the import and its rows
         // merged into them after (docs/collaboration.md).
         state.collab.flush_all(state).await;
-        let r = project_yaml::apply_import_as(&state.storage, &doc, mode, &actor, publish).await;
+        let r = project_yaml::apply_import_as(&state.storage, doc, mode, &actor, publish).await;
         state.collab.absorb_all(state).await;
         r
     };
