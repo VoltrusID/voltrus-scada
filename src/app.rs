@@ -428,6 +428,11 @@ pub(crate) async fn serve(
                         &mut changed_limit_inside,
                     )
                     .await;
+                    // Tags with an open alarm, read after the stale ones were
+                    // cleared. None when the read fails: then every tag is
+                    // checked, as before. An alarm raised elsewhere during this
+                    // pass is looked at on the next one.
+                    let open_alarm_keys = storage.unresolved_limit_alarm_keys().await.ok();
                     for source in &sources {
                         // Only real device tags raise alarms, and only on a good
                         // value: a value that is missing, bad or stale leaves the
@@ -581,7 +586,11 @@ pub(crate) async fn serve(
                                 } else {
                                     true
                                 };
+                                let has_open = open_alarm_keys
+                                    .as_ref()
+                                    .is_none_or(|keys| keys.contains(&source.key));
                                 if resolve_now
+                                    && has_open
                                     && let Ok(resolved) = storage
                                         .resolve_active_alarms(&source.key, Some(value))
                                         .await
