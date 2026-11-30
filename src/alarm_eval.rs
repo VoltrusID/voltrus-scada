@@ -14,15 +14,170 @@ pub struct TagValue {
     pub ts_ms: i64,
 }
 
-fn source_config(ds: &DataSource) -> serde_json::Value {
-    serde_json::from_str(&ds.source_config).unwrap_or(serde_json::Value::Null)
+/// What a tag's `source_config` JSON says about where its value is read,
+/// its alarm limits and its history deadband: parsed once, so the
+/// persistence pass does not parse every tag's JSON on every pass (see
+/// [`TagConfigs`]). A config that is not valid JSON reads as empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TagConfig {
+    /// `tag`: the name a protocol poller caches the value under.
+    tag: Option<String>,
+    /// `expression`: the tag is computed from its device's other metrics.
+    expression: Option<String>,
+    /// `warn_enabled` / `crit_enabled`, when they are booleans.
+    warn_enabled: Option<bool>,
+    crit_enabled: Option<bool>,
+    low_warn: Option<f64>,
+    low_crit: Option<f64>,
+    /// `deadband`: the alarm hysteresis.
+    deadband: Option<f64>,
+    /// `history_deadband` and friends (see [`crate::deadband`]).
+    pub history: Option<crate::deadband::HistoryRule>,
 }
 
-/// The expression a tag is computed from, if it has one.
-fn expression_of(cfg: &serde_json::Value) -> Option<&str> {
-    cfg.get("expression")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
+impl TagConfig {
+    pub fn parse(source_config: &str) -> Self {
+        let cfg: serde_json::Value =
+            serde_json::from_str(source_config).unwrap_or(serde_json::Value::Null);
+        let text = |key: &str| {
+            cfg.get(key)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        Self {
+            tag: text("tag"),
+            expression: text("expression"),
+            warn_enabled: cfg.get("warn_enabled").and_then(|v| v.as_bool()),
+            crit_enabled: cfg.get("crit_enabled").and_then(|v| v.as_bool()),
+            low_warn: cfg.get("low_warn").and_then(|v| v.as_f64()),
+            low_crit: cfg.get("low_crit").and_then(|v| v.as_f64()),
+            deadband: cfg.get("deadband").and_then(|v| v.as_f64()),
+            history: crate::deadband::HistoryRule::from_source_config(&cfg),
+        }
+    }
+
+    pub fn of(ds: &DataSource) -> Self {
+        Self::parse(&ds.source_config)
+    }
+}
+
+/// One tag as the persistence pass last saw it, with its parsed config and
+/// cache location.
+struct CachedTag {
+    source_type: String,
+    device_id: String,
+    key: String,
+    source_config: String,
+    config: TagConfig,
+    location: Option<(String, String)>,
+}
+
+impl CachedTag {
+    fn describes(&self, ds: &DataSource) -> bool {
+        self.source_config == ds.source_config
+            && self.key == ds.key
+            && self.device_id == ds.device_id
+            && self.source_type == ds.source_type
+    }
+}
+
+/// The parsed config and cache location of every tag, by data source id,
+/// kept from one persistence pass to the next. [`Self::refresh`] parses a
+/// tag's `source_config` again only when it (or the key, device or type
+/// the location comes from) changed.
+#[derive(Default)]
+pub struct TagConfigs {
+    tags: HashMap<i64, CachedTag>,
+}
+
+impl TagConfigs {
+    /// Bring the cache up to date with `sources`. True when anything was
+    /// added, changed or removed.
+    pub fn refresh(&mut self, sources: &[DataSource]) -> bool {
+        let mut changed = false;
+        for ds in sources {
+            if self.tags.get(&ds.id).is_some_and(|t| t.describes(ds)) {
+                continue;
+            }
+            let config = TagConfig::of(ds);
+            let location = cache_location_with(ds, &config);
+            self.tags.insert(
+                ds.id,
+                CachedTag {
+                    source_type: ds.source_type.clone(),
+                    device_id: ds.device_id.clone(),
+                    key: ds.key.clone(),
+                    source_config: ds.source_config.clone(),
+                    config,
+                    location,
+                },
+            );
+            changed = true;
+        }
+        if self.tags.len() != sources.len() {
+            let ids: std::collections::HashSet<i64> = sources.iter().map(|ds| ds.id).collect();
+            self.tags.retain(|id, _| ids.contains(id));
+            changed = true;
+        }
+        changed
+    }
+
+    /// The parsed config of `ds`, if [`Self::refresh`] has seen it as it is.
+    pub fn get(&self, ds: &DataSource) -> Option<&TagConfig> {
+        self.tags
+            .get(&ds.id)
+            .filter(|t| t.describes(ds))
+            .map(|t| &t.config)
+    }
+
+    /// The history rules of the tags that have one, keyed by where their
+    /// samples are cached (see [`cache_ref`]).
+    pub fn history_rules(
+        &self,
+        sources: &[DataSource],
+    ) -> HashMap<(String, String), crate::deadband::HistoryRule> {
+        sources
+            .iter()
+            .filter_map(|ds| {
+                let tag = self.tags.get(&ds.id).filter(|t| t.describes(ds))?;
+                let rule = tag.config.history?;
+                Some((cache_ref_with(ds, tag.location.as_ref()), rule))
+            })
+            .collect()
+    }
+
+    /// The value of a device tag, as [`resolve`] reads it, from `snapshots`
+    /// indexed by device id.
+    pub fn resolve(
+        &self,
+        ds: &DataSource,
+        snapshots: &HashMap<&str, &DeviceSnapshot>,
+    ) -> Option<TagValue> {
+        match self.tags.get(&ds.id).filter(|t| t.describes(ds)) {
+            Some(tag) => {
+                let (device, metric) = tag.location.as_ref()?;
+                resolve_in(
+                    snapshots.get(device.as_str()).copied()?,
+                    metric,
+                    &tag.config,
+                )
+            }
+            None => {
+                let config = TagConfig::of(ds);
+                let (device, metric) = cache_location_with(ds, &config)?;
+                resolve_in(snapshots.get(device.as_str()).copied()?, &metric, &config)
+            }
+        }
+    }
+
+    /// The alarm limits of `ds`, as [`Thresholds::of`] reads them.
+    pub fn thresholds(&self, ds: &DataSource) -> Thresholds {
+        match self.get(ds) {
+            Some(config) => Thresholds::with_config(ds, config),
+            None => Thresholds::of(ds),
+        }
+    }
 }
 
 /// Whether tags of this `source_type` are read from a device by a poller,
@@ -56,6 +211,11 @@ fn protocol_prefix(source_type: &str) -> Option<&'static str> {
 /// else what follows the first `:` of the key `[s7_]<device name>:<tag name>`,
 /// else the whole key (a tag made through the generic API).
 pub fn cache_location(ds: &DataSource) -> Option<(String, String)> {
+    cache_location_with(ds, &TagConfig::of(ds))
+}
+
+/// [`cache_location`] with the tag's config already parsed.
+fn cache_location_with(ds: &DataSource, config: &TagConfig) -> Option<(String, String)> {
     if ds.source_type == "modbus" {
         return Some((
             ds.device_id.clone(),
@@ -68,11 +228,9 @@ pub fn cache_location(ds: &DataSource) -> Option<(String, String)> {
     } else {
         format!("{prefix}{}", ds.device_id)
     };
-    let metric = source_config(ds)
-        .get("tag")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+    let metric = config
+        .tag
+        .clone()
         .unwrap_or_else(|| match ds.key.split_once(':') {
             Some((_, name)) => name.to_string(),
             None => ds.key.clone(),
@@ -84,7 +242,11 @@ pub fn cache_location(ds: &DataSource) -> Option<(String, String)> {
 /// for a device tag, otherwise the tag's own device id and key, as every
 /// other tag kind has always been looked up.
 pub fn cache_ref(ds: &DataSource) -> (String, String) {
-    cache_location(ds).unwrap_or_else(|| {
+    cache_ref_with(ds, cache_location(ds).as_ref())
+}
+
+fn cache_ref_with(ds: &DataSource, location: Option<&(String, String)>) -> (String, String) {
+    location.cloned().unwrap_or_else(|| {
         (
             ds.device_id.clone(),
             crate::api::data::metric_name(&ds.key, &ds.device_id).to_string(),
@@ -97,9 +259,14 @@ pub fn cache_ref(ds: &DataSource) -> (String, String) {
 /// was ever read, so there is nothing to show or to judge, and no stand-in
 /// value is made up.
 pub fn resolve(ds: &DataSource, snapshots: &[DeviceSnapshot]) -> Option<TagValue> {
-    let (device, metric) = cache_location(ds)?;
+    let config = TagConfig::of(ds);
+    let (device, metric) = cache_location_with(ds, &config)?;
     let snap = snapshots.iter().find(|s| s.device_id == device)?;
-    let metric = metric.as_str();
+    resolve_in(snap, &metric, &config)
+}
+
+/// [`resolve`] once the tag's device snapshot is found.
+fn resolve_in(snap: &DeviceSnapshot, metric: &str, config: &TagConfig) -> Option<TagValue> {
     if snap.status != DeviceStatus::Online {
         return Some(TagValue {
             value: f64::NAN,
@@ -107,8 +274,7 @@ pub fn resolve(ds: &DataSource, snapshots: &[DeviceSnapshot]) -> Option<TagValue
             ts_ms: snap.ts_ms,
         });
     }
-    let cfg = source_config(ds);
-    if let Some(expr) = expression_of(&cfg) {
+    if let Some(expr) = config.expression.as_deref() {
         return Some(evaluate_expression(expr, snap));
     }
     let value = *snap.metrics.get(metric)?;
@@ -187,8 +353,8 @@ pub struct Thresholds {
 /// set", so a tag without the flag keeps that reading (only a limit above 0
 /// counts); a tag saved with the flag uses the column as is, so 0 and
 /// negative limits work. No stored row changes meaning.
-fn high_limit(column: f64, flag: Option<&serde_json::Value>) -> Option<f64> {
-    match flag.and_then(|v| v.as_bool()) {
+fn high_limit(column: f64, flag: Option<bool>) -> Option<f64> {
+    match flag {
         Some(true) => Some(column),
         Some(false) => None,
         None => (column > 0.0).then_some(column),
@@ -197,13 +363,17 @@ fn high_limit(column: f64, flag: Option<&serde_json::Value>) -> Option<f64> {
 
 impl Thresholds {
     pub fn of(ds: &DataSource) -> Self {
-        let cfg = source_config(ds);
+        Self::with_config(ds, &TagConfig::of(ds))
+    }
+
+    /// [`Self::of`] with the tag's config already parsed.
+    pub fn with_config(ds: &DataSource, config: &TagConfig) -> Self {
         Self {
-            high_warn: high_limit(ds.warn_val, cfg.get("warn_enabled")),
-            high_crit: high_limit(ds.crit_val, cfg.get("crit_enabled")),
-            low_warn: cfg.get("low_warn").and_then(|v| v.as_f64()),
-            low_crit: cfg.get("low_crit").and_then(|v| v.as_f64()),
-            deadband: cfg.get("deadband").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            high_warn: high_limit(ds.warn_val, config.warn_enabled),
+            high_crit: high_limit(ds.crit_val, config.crit_enabled),
+            low_warn: config.low_warn,
+            low_crit: config.low_crit,
+            deadband: config.deadband.unwrap_or(0.0),
         }
     }
 

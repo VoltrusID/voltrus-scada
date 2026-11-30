@@ -22,15 +22,20 @@ duplicate timestamps and for `limit` and page offsets.
 ## Write path and deadband
 
 The persistence loop reads the cache every `persist_interval_secs` (5 s by
-default) and writes each device's metrics. Before that, every tag may filter its
-own writes. Put these keys in the tag's `source_config` (in project YAML they sit
+default) and writes the readings that are new since its previous pass: a tag
+whose value, quality or read time changed. A polled tag (Modbus, S7, ...) is
+read again on every poll, so it is written on every pass, changed or not. A tag
+of a report-by-exception source (an OPC UA subscription) is written when the
+server reports it; a tag that reported nothing is not written again with the
+timestamp of another tag on the same device. Rows carry the device's update
+time, as before. Before that, every tag may filter its own writes. Put these keys in the tag's `source_config` (in project YAML they sit
 under `source_config:` next to the tag's other settings):
 
 | Key | Meaning |
 |---|---|
 | `history_deadband` | Store a sample only when it differs from the last *stored* sample by more than this. `0` stores every change. Absent: no filtering. |
 | `history_deadband_type` | `absolute` (tag units, default) or `percent` of the last stored value |
-| `history_max_interval_secs` | Also store a sample at least this often, so a flat signal still has points and a gap in a trend always means "no data" |
+| `history_max_interval_secs` | Also store a sample at least this often, so a flat signal still has points and a gap in a trend always means "no data". It applies to an unchanged report-by-exception tag too, as long as its device keeps updating |
 
 `deadband` (without the `history_` prefix) is the alarm hysteresis and is a
 different setting. `GET /api/v1/compression/deadband` lists the tags that filter
@@ -50,8 +55,8 @@ ones. A `bad*` reading (device unreachable, item error) or an
 `uncertain_stale` one (not refreshed for several poll intervals; it was stored
 when it was read) is not, so the trend shows a gap there.
 
-Tags without `history_deadband` store every sample, with one exception that
-applies to all tags: a sample that repeats the last stored one exactly (same
+Tags without `history_deadband` store every new reading, with one exception
+that applies to all tags: a sample that repeats the last stored one exactly (same
 timestamp and value, which is what the loop sees when a device has stopped
 answering and its cached reading is old) is dropped.
 

@@ -328,17 +328,8 @@ pub(crate) async fn serve(
         let interval = app_config.persist_interval_secs;
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(interval));
-            // ISA-18.2 on/off delay state per source key. Starts empty on
-            // startup and recomputes from the current value — no stale
-            // pendings survive a restart.
-            let mut alarm_delays: std::collections::HashMap<
-                String,
-                crate::alarm_delay::DelayState,
-            > = std::collections::HashMap::new();
-            // Per alarm id: since when the value has been inside a changed
-            // limit, for tags with an off delay (see alarm_eval::stale_alarms).
-            let mut changed_limit_inside: std::collections::HashMap<i64, i64> =
-                std::collections::HashMap::new();
+            let mut alarms = crate::alarm_cycle::AlarmCycle::default();
+            let mut tag_configs = crate::alarm_eval::TagConfigs::default();
             let mut history_filter = crate::deadband::HistoryFilter::new();
             let mut tag_changes = crate::notification::TagChangeTracker::default();
             let tag_change_queue = crate::notification::TagChangeQueue::start(
@@ -368,42 +359,19 @@ pub(crate) async fn serve(
                     }
                     continue;
                 }
-                let mut records = Vec::new();
-                for snap in &snapshots {
-                    for (metric, value) in &snap.metrics {
-                        // A bad value has no number worth keeping and a stale one
-                        // was stored when it was read; history shows a gap.
-                        let quality = snap.quality_of(metric);
-                        if quality.is_bad() || quality == crate::quality::Quality::UncertainStale {
-                            continue;
-                        }
-                        records.push((
-                            snap.device_id.clone(),
-                            snap.timestamp,
-                            metric.clone(),
-                            *value,
-                        ));
-                    }
-                }
-                // Per-tag history deadband (see deadband.rs): the tag list is
-                // read once per cycle and shared with alarm evaluation below.
+                // The tag list is read once per pass and shared with alarm
+                // evaluation below; each tag's config is parsed again only
+                // when it changed.
                 let sources = storage.list_data_sources(None).await;
-                if let Ok(sources) = &sources {
-                    history_filter.set_rules(
-                        sources
-                            .iter()
-                            .filter_map(|source| {
-                                let cfg = serde_json::from_str::<serde_json::Value>(
-                                    &source.source_config,
-                                )
-                                .ok()?;
-                                let rule = crate::deadband::HistoryRule::from_source_config(&cfg)?;
-                                Some((crate::alarm_eval::cache_ref(source), rule))
-                            })
-                            .collect(),
-                    );
+                if let Ok(sources) = &sources
+                    && tag_configs.refresh(sources)
+                {
+                    // Per-tag history deadband (see deadband.rs).
+                    history_filter.set_rules(tag_configs.history_rules(sources));
                 }
-                let records = history_filter.filter(records);
+                // Only the readings that are new since the last pass (and
+                // tags with a heartbeat) are offered to the historian.
+                let records = history_filter.select(&snapshots);
                 if let Err(e) = storage.insert_batch(&records).await {
                     history_filter.reset();
                     tracing::error!("Persistence error: {e}");
@@ -414,193 +382,17 @@ pub(crate) async fn serve(
                     return;
                 }
 
-                // Evaluate alarm thresholds
                 if let Ok(sources) = sources {
-                    // Alarms whose limit was removed or moved past the value, or
-                    // whose tag was deleted, clear now: normal evaluation below
-                    // only clears an alarm once the value is back inside the
-                    // limit it was raised on, which may never happen.
-                    clear_stale_alarms(
-                        &storage,
-                        &sources,
-                        &snapshots,
-                        &alarm_ws_manager,
-                        &mut changed_limit_inside,
-                    )
-                    .await;
-                    // Tags with an open alarm, read after the stale ones were
-                    // cleared. None when the read fails: then every tag is
-                    // checked, as before. An alarm raised elsewhere during this
-                    // pass is looked at on the next one.
-                    let open_alarm_keys = storage.unresolved_limit_alarm_keys().await.ok();
-                    for source in &sources {
-                        // Only real device tags raise alarms, and only on a good
-                        // value: a value that is missing, bad or stale leaves the
-                        // tag's alarms as they are rather than raising or clearing
-                        // them on a number that does not describe the process.
-                        if !crate::alarm_eval::is_device_source_type(&source.source_type) {
-                            continue;
-                        }
-                        let Some(value) = crate::alarm_eval::alarmable(crate::alarm_eval::resolve(
-                            source, &snapshots,
-                        )) else {
-                            continue;
-                        };
-                        let thresholds = crate::alarm_eval::Thresholds::of(source);
-                        let deadband = thresholds.deadband;
-                        let cond = thresholds.condition(value);
-
-                        // ISA-18.2 on/off delays (seconds) from the source's
-                        // threshold config. 0 keeps the immediate behavior.
-                        let now = crate::timeutil::now_secs();
-                        let on_delay = source.on_delay_secs.max(0);
-                        let off_delay = source.off_delay_secs.max(0);
-
-                        match cond {
-                            Some((severity, threshold, alarm_type)) => {
-                                // Non-repeating: suppress while an unresolved alarm of this
-                                // severity exists or while in cooldown.
-                                let has_unresolved = storage
-                                    .has_unresolved_alarm(&source.key, severity)
-                                    .await
-                                    .unwrap_or(false);
-                                let in_cooldown = storage
-                                    .is_in_cooldown(&source.key, severity)
-                                    .await
-                                    .unwrap_or(false);
-                                // ISA-18.2 on delay: the raised condition must persist
-                                // for on_delay seconds before the alarm fires. While
-                                // suppressed by an existing alarm or cooldown, a fresh
-                                // delay starts after it resolves. The condition being
-                                // back also restarts any off delay.
-                                let may_fire = match alarm_delays.get_mut(&source.key) {
-                                    Some(state) => crate::alarm_delay::raised(
-                                        state,
-                                        !has_unresolved && !in_cooldown,
-                                        on_delay,
-                                        now,
-                                    ),
-                                    None if on_delay > 0 => crate::alarm_delay::raised(
-                                        alarm_delays.entry(source.key.clone()).or_default(),
-                                        !has_unresolved && !in_cooldown,
-                                        on_delay,
-                                        now,
-                                    ),
-                                    None => !has_unresolved && !in_cooldown,
-                                };
-                                if may_fire {
-                                    let msg = crate::alarm_eval::alarm_message(
-                                        source, severity, alarm_type, value, threshold,
-                                    );
-                                    match storage
-                                        .create_alarm_with_type(
-                                            &source.key,
-                                            severity,
-                                            value,
-                                            threshold,
-                                            &msg,
-                                            deadband,
-                                            alarm_type,
-                                        )
-                                        .await
-                                    {
-                                        Ok(alarm_id) => {
-                                            let notif_storage = storage.clone();
-                                            let notif_notifier = email_notifier.clone();
-                                            let alarm = crate::models::Alarm {
-                                                id: alarm_id,
-                                                source_key: source.key.clone(),
-                                                source_name: source.name.clone(),
-                                                severity: severity.to_string(),
-                                                priority: severity.to_string(),
-                                                value,
-                                                threshold,
-                                                message: msg.clone(),
-                                                triggered_at: crate::timeutil::now_secs(),
-                                                resolved_at: None,
-                                                acknowledged_at: None,
-                                                acknowledged_by: None,
-                                                cooldown_until: None,
-                                                shelved_until: None,
-                                                shelved_by: None,
-                                                shelved_reason: None,
-                                                deadband,
-                                                state: "active".to_string(),
-                                                alarm_type: alarm_type.to_string(),
-                                            };
-                                            // Broadcast alarm via WebSocket
-                                            alarm_ws_manager.broadcast_alarm(
-                                                crate::ws_types::ServerMessage::Alarm {
-                                                    alarm_id,
-                                                    tag_id: source.key.clone(),
-                                                    severity: severity.to_string(),
-                                                    message: msg,
-                                                    value,
-                                                    ts: alarm.triggered_at,
-                                                },
-                                            );
-                                            tokio::spawn(async move {
-                                                notification::dispatch_alarm_notifications(
-                                                    notif_storage,
-                                                    &alarm,
-                                                    notif_notifier,
-                                                )
-                                                .await;
-                                            });
-                                        }
-                                        Err(e) => tracing::error!("Failed to create alarm: {}", e),
-                                    }
-                                }
-                            }
-                            None => {
-                                // Blip: the raised condition dropped before the on
-                                // delay elapsed — clear the pending, it never fires.
-                                if on_delay > 0
-                                    && let Some(state) = alarm_delays.get_mut(&source.key)
-                                {
-                                    state.pending_since = None;
-                                }
-                                // ISA-18.2 off delay: with off_delay > 0 an active alarm
-                                // stays raised until the normal condition persists that
-                                // long. With off_delay = 0 resolve immediately with
-                                // direction-aware deadband hysteresis (unchanged).
-                                let resolve_now = if off_delay > 0 {
-                                    let any_active = storage
-                                        .has_any_unresolved_alarm(&source.key)
-                                        .await
-                                        .unwrap_or(false);
-                                    if any_active {
-                                        let state =
-                                            alarm_delays.entry(source.key.clone()).or_default();
-                                        crate::alarm_delay::update_delay(
-                                            state, false, 0, off_delay, now,
-                                        ) == crate::alarm_delay::DelayTransition::Resolve
-                                    } else {
-                                        // Nothing to resolve; also drop any stale
-                                        // clear pending from a restart.
-                                        if let Some(state) = alarm_delays.get_mut(&source.key) {
-                                            state.clear_pending_since = None;
-                                        }
-                                        false
-                                    }
-                                } else {
-                                    true
-                                };
-                                let has_open = open_alarm_keys
-                                    .as_ref()
-                                    .is_none_or(|keys| keys.contains(&source.key));
-                                if resolve_now
-                                    && has_open
-                                    && let Ok(resolved) = storage
-                                        .resolve_active_alarms(&source.key, Some(value))
-                                        .await
-                                {
-                                    alarm_ws_manager
-                                        .broadcast_alarm_updates("resolved", None, &resolved);
-                                }
-                            }
-                        }
-                    }
+                    alarms
+                        .evaluate(
+                            &storage,
+                            &sources,
+                            &tag_configs,
+                            &snapshots,
+                            &alarm_ws_manager,
+                            &email_notifier,
+                        )
+                        .await;
                 }
 
                 // ── Outbound webhooks: tag_change events (v0.39.0) ──
@@ -1003,47 +795,6 @@ pub(crate) async fn serve(
 
     tracing::info!("Server shutdown complete");
     Ok(())
-}
-
-/// Resolve the active limit alarms whose condition the tag no longer has
-/// (see [`crate::alarm_eval::stale_alarms`]) and push the change to clients.
-async fn clear_stale_alarms(
-    storage: &Storage,
-    sources: &[crate::models::DataSource],
-    snapshots: &[crate::models::DeviceSnapshot],
-    ws_manager: &crate::ws_manager::WsManager,
-    changed_limit_inside: &mut std::collections::HashMap<i64, i64>,
-) {
-    let active = match storage.list_unresolved_limit_alarms().await {
-        Ok(active) if !active.is_empty() => active,
-        Ok(_) => {
-            changed_limit_inside.clear();
-            return;
-        }
-        Err(e) => {
-            tracing::warn!("Could not list active limit alarms: {e:#}");
-            return;
-        }
-    };
-    let stale = crate::alarm_eval::stale_alarms(
-        &active,
-        sources,
-        snapshots,
-        changed_limit_inside,
-        crate::timeutil::now_secs(),
-    );
-    if stale.is_empty() {
-        return;
-    }
-    match storage.resolve_stale_alarms(&stale).await {
-        Ok(resolved) => {
-            for s in &stale {
-                tracing::info!("Alarm {} resolved: {}", s.alarm_id, s.message);
-            }
-            ws_manager.broadcast_alarm_updates("resolved", None, &resolved);
-        }
-        Err(e) => tracing::error!("Could not resolve stale alarms: {e:#}"),
-    }
 }
 
 /// Before exiting: one last persistence pass for the samples read since the
