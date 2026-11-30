@@ -256,7 +256,15 @@ impl Storage {
         }
 
         let conn = self.conn.clone();
-        let records = records.to_vec();
+        let mut records = records.to_vec();
+        // In index order (device, metric, time): each tag's new row lands at
+        // the end of that tag's run in the index, so in this order the insert
+        // walks the index once from left to right instead of jumping to a
+        // random page for every row, which with more tags than the page cache
+        // holds meant reading most pages back in.
+        records.sort_by(|a, b| {
+            (a.0.as_str(), a.2.as_str(), a.1).cmp(&(b.0.as_str(), b.2.as_str(), b.1))
+        });
 
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap_or_else(|e| { tracing::error!("Storage mutex poisoned: {e}"); e.into_inner() });

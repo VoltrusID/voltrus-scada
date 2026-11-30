@@ -20,8 +20,20 @@
 //! that applies to every tag: a sample identical to the last stored one in
 //! both timestamp and value (the persistence loop re-reads the cache of a
 //! device that stopped answering) is dropped.
+//!
+//! [`HistoryFilter::select`] is what the persistence loop calls: it offers
+//! the filter only the readings that are new since the previous pass (value,
+//! quality or the tag's own read time changed), plus every reading of a tag
+//! with a heartbeat, so the cost of a pass follows the number of changes, not
+//! the number of tags. A polled tag is read again on every poll, so its
+//! reading is new on every pass, as before. A tag of a report-by-exception
+//! source (an OPC UA subscription) that reported nothing is not stored again
+//! with another tag's timestamp.
 
 use std::collections::HashMap;
+
+use crate::models::DeviceSnapshot;
+use crate::quality::Quality;
 
 /// `(device_id, timestamp, metric, value)`, the row shape of `Storage::insert_batch`.
 pub type Record = (String, i64, String, f64);
@@ -74,11 +86,46 @@ impl HistoryRule {
     }
 }
 
+/// A tag's reading as one persistence pass saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    value_bits: u64,
+    quality: Quality,
+    ts_ms: i64,
+}
+
+/// What the filter keeps per tag.
+#[derive(Default)]
+struct TagState {
+    /// Timestamp and value of the last sample let through.
+    stored: Option<(i64, f64)>,
+    /// The reading of the previous pass, for [`HistoryFilter::select`].
+    seen: Option<Seen>,
+}
+
+/// Per device id, per metric: looked up by `&str`, so a pass allocates
+/// nothing for a tag it has seen before.
+type ByTag<T> = HashMap<String, HashMap<String, T>>;
+
+fn get<'a, T>(map: &'a ByTag<T>, device: &str, metric: &str) -> Option<&'a T> {
+    map.get(device)?.get(metric)
+}
+
+fn get_mut<'a, T: Default>(map: &'a mut ByTag<T>, device: &str, metric: &str) -> &'a mut T {
+    if !map.contains_key(device) {
+        map.insert(device.to_owned(), HashMap::new());
+    }
+    let tags = map.get_mut(device).expect("inserted above");
+    if !tags.contains_key(metric) {
+        tags.insert(metric.to_owned(), T::default());
+    }
+    tags.get_mut(metric).expect("inserted above")
+}
+
 #[derive(Default)]
 pub struct HistoryFilter {
-    rules: HashMap<(String, String), HistoryRule>,
-    /// Timestamp and value of the last sample let through, per tag.
-    last: HashMap<(String, String), (i64, f64)>,
+    rules: ByTag<HistoryRule>,
+    tags: ByTag<TagState>,
 }
 
 impl HistoryFilter {
@@ -86,49 +133,103 @@ impl HistoryFilter {
         Self::default()
     }
 
-    /// Replace the rule set (called every cycle from the current tag list).
+    /// Replace the rule set (called whenever the tag list changed).
     /// Tags that lost their rule are forgotten.
     pub fn set_rules(&mut self, rules: HashMap<(String, String), HistoryRule>) {
-        self.rules = rules;
+        self.rules.clear();
+        for ((device, metric), rule) in rules {
+            self.rules.entry(device).or_default().insert(metric, rule);
+        }
     }
 
-    /// Forget what was last stored. Called when a batch failed to reach the
-    /// database, so the next cycle compares against nothing instead of
-    /// against samples that were never saved.
+    /// Forget what was last stored and seen. Called when a batch failed to
+    /// reach the database, so the next cycle offers every reading again and
+    /// compares against nothing instead of against samples that were never
+    /// saved.
     pub fn reset(&mut self) {
-        self.last.clear();
+        self.tags.clear();
     }
 
     /// Keep the records that should be stored, in order.
     pub fn filter(&mut self, records: Vec<Record>) -> Vec<Record> {
-        let mut kept = Vec::with_capacity(records.len());
-        for record in records {
-            let key = (record.0.clone(), record.2.clone());
-            let (ts, value) = (record.1, record.3);
-            let store = match (self.last.get(&key), self.rules.get(&key)) {
-                (None, _) => true,
-                (Some(&(last_ts, last_value)), rule) => {
-                    let repeat = ts == last_ts && value.to_bits() == last_value.to_bits();
-                    if repeat {
-                        false
-                    } else if let Some(rule) = rule {
-                        value.is_nan()
-                            || last_value.is_nan()
-                            || (value - last_value).abs() > rule.threshold(last_value)
-                            || rule
-                                .max_interval_secs
-                                .is_some_and(|max| ts.saturating_sub(last_ts) >= max)
-                    } else {
-                        true
-                    }
+        records
+            .into_iter()
+            .filter(|(device, ts, metric, value)| self.offer(device, *ts, metric, *value))
+            .collect()
+    }
+
+    /// Whether the sample `(ts, value)` of a tag should be stored; if so it
+    /// becomes the tag's last stored sample.
+    fn offer(&mut self, device: &str, ts: i64, metric: &str, value: f64) -> bool {
+        let rule = get(&self.rules, device, metric).copied();
+        let state = get_mut(&mut self.tags, device, metric);
+        let store = match state.stored {
+            None => true,
+            Some((last_ts, last_value)) => {
+                let repeat = ts == last_ts && value.to_bits() == last_value.to_bits();
+                if repeat {
+                    false
+                } else if let Some(rule) = rule {
+                    value.is_nan()
+                        || last_value.is_nan()
+                        || (value - last_value).abs() > rule.threshold(last_value)
+                        || rule
+                            .max_interval_secs
+                            .is_some_and(|max| ts.saturating_sub(last_ts) >= max)
+                } else {
+                    true
                 }
-            };
-            if store {
-                self.last.insert(key, (ts, value));
-                kept.push(record);
+            }
+        };
+        if store {
+            state.stored = Some((ts, value));
+        }
+        store
+    }
+
+    /// The records of one persistence pass over `snapshots`: each tag whose
+    /// reading is new since the previous pass (its value, quality or own
+    /// read time changed) and each tag with a heartbeat
+    /// (`history_max_interval_secs`) is offered to the filter, stamped with
+    /// its device's update time as before; the others cannot pass the filter
+    /// unchanged and are skipped without being looked at again. Bad and
+    /// stale readings are never stored: history shows a gap there.
+    pub fn select(&mut self, snapshots: &[DeviceSnapshot]) -> Vec<Record> {
+        let mut records = Vec::new();
+        for snap in snapshots {
+            for (metric, &value) in &snap.metrics {
+                let quality = snap.quality_of(metric);
+                let reading = Seen {
+                    value_bits: value.to_bits(),
+                    quality,
+                    ts_ms: snap.metric_ts(metric),
+                };
+                let state = get_mut(&mut self.tags, &snap.device_id, metric);
+                let new = state.seen != Some(reading);
+                state.seen = Some(reading);
+                let heartbeat = || {
+                    get(&self.rules, &snap.device_id, metric)
+                        .is_some_and(|rule| rule.max_interval_secs.is_some())
+                };
+                if !new && !heartbeat() {
+                    continue;
+                }
+                // A bad value has no number worth keeping and a stale one
+                // was stored when it was read; history shows a gap.
+                if quality.is_bad() || quality == Quality::UncertainStale {
+                    continue;
+                }
+                if self.offer(&snap.device_id, snap.timestamp, metric, value) {
+                    records.push((
+                        snap.device_id.clone(),
+                        snap.timestamp,
+                        metric.clone(),
+                        value,
+                    ));
+                }
             }
         }
-        kept
+        records
     }
 }
 
@@ -228,6 +329,138 @@ mod tests {
         let kept = f.filter(vec![rec(1, 0.0), other(1, 0.0), rec(2, 1.0), other(2, 1.0)]);
         // `temp` has a band of 10, `other` has none.
         assert_eq!(kept, vec![rec(1, 0.0), other(1, 0.0), other(2, 1.0)]);
+    }
+
+    /// A device snapshot at `ts` (seconds) with `(metric, value, read at ms)`.
+    fn snapshot(ts: i64, metrics: &[(&str, f64, i64)]) -> DeviceSnapshot {
+        DeviceSnapshot {
+            device_id: "dev".into(),
+            status: crate::models::DeviceStatus::Online,
+            timestamp: ts,
+            metrics: metrics
+                .iter()
+                .map(|(m, v, _)| (m.to_string(), *v))
+                .collect(),
+            simulated: false,
+            protocol: None,
+            ts_ms: ts * 1000,
+            quality: HashMap::new(),
+            metric_ts_ms: metrics
+                .iter()
+                .map(|(m, _, at)| (m.to_string(), *at))
+                .collect(),
+        }
+    }
+
+    fn sorted(mut records: Vec<Record>) -> Vec<Record> {
+        records.sort_by(|a, b| a.2.cmp(&b.2));
+        records
+    }
+
+    #[test]
+    fn select_skips_tags_whose_reading_did_not_change() {
+        let mut f = HistoryFilter::new();
+        let first = f.select(&[snapshot(1, &[("temp", 1.0, 1000), ("other", 2.0, 1000)])]);
+        assert_eq!(
+            sorted(first),
+            vec![rec_of("other", 1, 2.0), rec_of("temp", 1, 1.0)]
+        );
+        // `temp` reported a new value; `other` reported nothing (a subscription
+        // only sends changes) and is not stored again with temp's timestamp.
+        let second = f.select(&[snapshot(2, &[("temp", 3.0, 2000), ("other", 2.0, 1000)])]);
+        assert_eq!(second, vec![rec_of("temp", 2, 3.0)]);
+        // Nothing new at all: nothing stored.
+        assert!(
+            f.select(&[snapshot(2, &[("temp", 3.0, 2000), ("other", 2.0, 1000)])])
+                .is_empty()
+        );
+        // The same value read again later is a new reading.
+        assert_eq!(
+            f.select(&[snapshot(3, &[("temp", 3.0, 3000), ("other", 2.0, 1000)])]),
+            vec![rec_of("temp", 3, 3.0)]
+        );
+    }
+
+    #[test]
+    fn select_stores_a_polled_tag_on_every_pass_as_before() {
+        // A poller reads every tag on every poll, so every pass has a new
+        // reading of each, changed or not: the same rows as offering the
+        // filter every cached value.
+        let passes: Vec<DeviceSnapshot> = (1..=6)
+            .map(|t| {
+                snapshot(
+                    t,
+                    &[("temp", (t / 3) as f64, t * 1000), ("other", 7.0, t * 1000)],
+                )
+            })
+            .collect();
+        let mut by_change = HistoryFilter::new();
+        let mut every_value = HistoryFilter::new();
+        for snap in &passes {
+            let all: Vec<Record> = snap
+                .metrics
+                .iter()
+                .map(|(m, v)| (snap.device_id.clone(), snap.timestamp, m.clone(), *v))
+                .collect();
+            assert_eq!(
+                sorted(by_change.select(std::slice::from_ref(snap))),
+                sorted(every_value.filter(all))
+            );
+        }
+    }
+
+    #[test]
+    fn select_still_stores_an_unchanged_tag_on_its_heartbeat() {
+        let mut f = filter_with(absolute(5.0, Some(10)));
+        let mut stored = Vec::new();
+        // `temp` never changes; another tag of the device does, so the device
+        // time moves on every pass.
+        for t in [0, 5, 10, 15, 20, 25] {
+            stored.extend(
+                f.select(&[snapshot(
+                    t,
+                    &[("temp", 1.0, 0), ("other", t as f64, t * 1000)],
+                )])
+                .into_iter()
+                .filter(|r| r.2 == "temp"),
+            );
+        }
+        assert_eq!(stored, vec![rec(0, 1.0), rec(10, 1.0), rec(20, 1.0)]);
+    }
+
+    #[test]
+    fn select_never_stores_bad_or_stale_readings() {
+        let mut f = HistoryFilter::new();
+        let mut snap = snapshot(1, &[("temp", 4.0, 1000)]);
+        assert_eq!(f.select(std::slice::from_ref(&snap)), vec![rec(1, 4.0)]);
+        // The value goes stale: a quality change, but not a sample to keep.
+        snap.timestamp = 2;
+        snap.quality.insert("temp".into(), Quality::UncertainStale);
+        assert!(f.select(std::slice::from_ref(&snap)).is_empty());
+        // A failed read.
+        snap = snapshot(3, &[("temp", f64::NAN, 3000)]);
+        snap.quality.insert("temp".into(), Quality::BadCommFailure);
+        assert!(f.select(std::slice::from_ref(&snap)).is_empty());
+        // Read again: stored.
+        assert_eq!(
+            f.select(&[snapshot(4, &[("temp", 4.0, 4000)])]),
+            vec![rec(4, 4.0)]
+        );
+    }
+
+    #[test]
+    fn select_offers_everything_again_after_a_failed_write() {
+        let mut f = HistoryFilter::new();
+        let snap = snapshot(1, &[("temp", 4.0, 1000)]);
+        assert_eq!(f.select(std::slice::from_ref(&snap)), vec![rec(1, 4.0)]);
+        assert!(f.select(std::slice::from_ref(&snap)).is_empty());
+        // The batch did not reach the database: the next pass stores it.
+        f.reset();
+        assert_eq!(f.select(std::slice::from_ref(&snap)), vec![rec(1, 4.0)]);
+    }
+
+    fn rec_of(metric: &str, ts: i64, v: f64) -> Record {
+        ("dev".into(), ts, metric.into(), v)
     }
 
     #[test]
