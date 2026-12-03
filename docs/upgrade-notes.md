@@ -6,6 +6,29 @@ page is where such changes are written down. Newest release first.
 
 ## Unreleased
 
+### Security fixes: MQTT broker sign-in, `db_encryption_key`, dependencies
+
+* **The embedded MQTT broker now checks usernames and passwords.** With
+  `mqtt_broker.auth.mode: config` and users listed, earlier versions still let
+  any client connect and publish. Now a client must send a listed username
+  and its password, or the connection is refused. Check that every device and
+  gateway publishing to the broker has credentials set before upgrading.
+  `mode: none`, or `config` with no users, still accepts any client (a warning
+  is logged for the second).
+* **`db_encryption_key` never encrypted the database.** The standard build uses
+  plain SQLite, which ignores the key; earlier versions logged "Database
+  encryption key applied successfully" anyway. Now an error is logged at start
+  saying the database is not encrypted. Nothing changes on disk. Use disk
+  encryption (LUKS, BitLocker, FileVault) for data at rest and remove the
+  setting.
+* **Dependencies with published vulnerabilities updated:** lettre 0.11.25
+  (SMTP injection and STARTTLS response injection), rusqlite 0.43 /
+  SQLite via libsqlite3-sys 0.40, cookie 0.18.3, url 2.5.9, calamine 0.39
+  (malformed .xls files), tokio 1.54.1, webpki-roots 1.0.12. A new `Security`
+  workflow checks RustSec and npm advisories on every change and daily.
+* **Releases carry SBOMs and signed build provenance**; see
+  [security/release-integrity.md](security/release-integrity.md).
+
 ### Modbus 32- and 64-bit integer registers
 
 Modbus registers take three more types: `uint32` (2 registers), `int64` and

@@ -182,15 +182,28 @@ impl Storage {
             Connection::open(path).with_context(|| format!("Failed to open database: {path}"))?;
 
         if let Some(key) = encryption_key {
-            if let Err(e) =
-                conn.execute_batch(&format!("PRAGMA key = '{}';", key.replace("'", "''")))
-            {
-                anyhow::bail!(
-                    "Failed to set database encryption key. Database will NOT be created without encryption. Error: {}",
-                    e
+            // Only a SQLCipher build encrypts: plain SQLite (what Voltrus is built
+            // with, rusqlite `bundled`) accepts `PRAGMA key` and ignores it.
+            // SQLCipher answers `PRAGMA cipher_version`; plain SQLite returns no row.
+            let sqlcipher = conn
+                .query_row("PRAGMA cipher_version;", [], |r| r.get::<_, String>(0))
+                .is_ok();
+            if sqlcipher {
+                if let Err(e) =
+                    conn.execute_batch(&format!("PRAGMA key = '{}';", key.replace("'", "''")))
+                {
+                    anyhow::bail!(
+                        "Failed to set database encryption key. Database will NOT be created without encryption. Error: {}",
+                        e
+                    );
+                }
+                tracing::info!("Database encryption key applied (SQLCipher)");
+            } else if !key.is_empty() {
+                tracing::error!(
+                    "db_encryption_key is set but this build uses plain SQLite, which cannot encrypt: \
+                     {path} is NOT encrypted. Remove the setting and use disk encryption \
+                     (LUKS, BitLocker, FileVault) to protect the data at rest."
                 );
-            } else {
-                tracing::info!("Database encryption key applied successfully");
             }
         }
 

@@ -47,6 +47,8 @@ pub struct AppConfig {
     pub oidc_role_claim: String,
     #[serde(default)]
     pub oidc_admin_role: String,
+    /// Encrypts the database only in a SQLCipher build. The standard build
+    /// uses plain SQLite and logs an error at start that the key is ignored.
     #[serde(default)]
     pub db_encryption_key: Option<String>,
     #[serde(default)]

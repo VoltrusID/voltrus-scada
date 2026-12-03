@@ -18,7 +18,16 @@ report involves a live system, do not access data that is not yours.
 
 We aim to acknowledge reports within five business days, keep you updated on
 the fix, and credit you in the release notes if you want. We ask for time to
-ship a fix before details are made public.
+ship a fix before details are made public. Fixed vulnerabilities are published
+as GitHub Security Advisories with a CVE ID; the steps and target times are in
+[docs/security/vulnerability-handling.md](docs/security/vulnerability-handling.md).
+
+## Checking a release
+
+Every release file has signed build provenance and the release includes
+SBOMs (CycloneDX). Check a download with
+`gh attestation verify <file> --repo VoltrusID/voltrus-scada`; details in
+[docs/security/release-integrity.md](docs/security/release-integrity.md).
 
 ## Scope
 
