@@ -13,7 +13,10 @@ pub struct LiveResponse {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct HealthResponse {
     pub status: String,
-    pub devices: HashMap<String, String>,
+    /// Device id to `online`/`offline`; only for a signed-in caller (session,
+    /// API key or device token).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub devices: Option<HashMap<String, String>>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]

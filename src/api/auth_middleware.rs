@@ -253,7 +253,7 @@ pub async fn cookie_auth_middleware(
                 req.extensions_mut().insert(user);
                 req.extensions_mut().insert(key);
                 req.extensions_mut().insert(AuthCredential::ApiKey);
-                return next.run(req).await;
+                return run_authenticated(&state, &client_ip, req, next).await;
             }
             None => {
                 // Failed API key auth — record intrusion and reject immediately.
@@ -261,7 +261,7 @@ pub async fn cookie_auth_middleware(
                 // do not fall through to cookie/JWT auth.
                 state
                     .intrusion_detector
-                    .record_401_with_storage(&client_ip, &state.storage)
+                    .record_401(&state, &client_ip)
                     .await;
                 return (StatusCode::UNAUTHORIZED, "Invalid or expired API key").into_response();
             }
@@ -278,12 +278,12 @@ pub async fn cookie_auth_middleware(
                 req.extensions_mut().insert(user);
                 req.extensions_mut().insert(device);
                 req.extensions_mut().insert(AuthCredential::Device);
-                return next.run(req).await;
+                return run_authenticated(&state, &client_ip, req, next).await;
             }
             None => {
                 state
                     .intrusion_detector
-                    .record_401_with_storage(&client_ip, &state.storage)
+                    .record_401(&state, &client_ip)
                     .await;
                 return (
                     StatusCode::UNAUTHORIZED,
@@ -312,7 +312,7 @@ pub async fn cookie_auth_middleware(
         if disabled {
             state
                 .intrusion_detector
-                .record_401_with_storage(&client_ip, &state.storage)
+                .record_401(&state, &client_ip)
                 .await;
             return (
                 StatusCode::UNAUTHORIZED,
@@ -325,7 +325,7 @@ pub async fn cookie_auth_middleware(
             role: identity.role,
         });
         req.extensions_mut().insert(AuthCredential::Bearer);
-        return next.run(req).await;
+        return run_authenticated(&state, &client_ip, req, next).await;
     }
 
     // 4. Fall back to local cookie auth
@@ -334,7 +334,7 @@ pub async fn cookie_auth_middleware(
     if token.is_empty() {
         state
             .intrusion_detector
-            .record_401_with_storage(&client_ip, &state.storage)
+            .record_401(&state, &client_ip)
             .await;
         return (
             StatusCode::UNAUTHORIZED,
@@ -352,12 +352,12 @@ pub async fn cookie_auth_middleware(
                 role: claims.role,
             });
             req.extensions_mut().insert(AuthCredential::Session);
-            next.run(req).await
+            run_authenticated(&state, &client_ip, req, next).await
         }
         None => {
             state
                 .intrusion_detector
-                .record_401_with_storage(&client_ip, &state.storage)
+                .record_401(&state, &client_ip)
                 .await;
             (
                 StatusCode::UNAUTHORIZED,
@@ -366,6 +366,84 @@ pub async fn cookie_auth_middleware(
                 .into_response()
         }
     }
+}
+
+/// Run the rest of the chain for an authenticated request. A 403 answer is
+/// an authorisation failure (a role tier, or a handler's own check) and goes
+/// to the security log ([`crate::security::IntrusionDetector::record_403`]).
+async fn run_authenticated(
+    state: &AppState,
+    client_ip: &str,
+    req: Request,
+    next: Next,
+) -> axum::response::Response {
+    let (username, role) = req
+        .extensions()
+        .get::<AuthUser>()
+        .map(|u| (u.username.clone(), u.role.clone()))
+        .unwrap_or_default();
+    let path = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|p| p.as_str().to_string())
+        .unwrap_or_else(|| req.uri().path().to_string());
+    let route = format!("{} {path}", req.method());
+    let resp = next.run(req).await;
+    if resp.status() == StatusCode::FORBIDDEN {
+        state
+            .intrusion_detector
+            .record_403(&state.storage, &username, &role, &route, client_ip)
+            .await;
+    }
+    resp
+}
+
+/// The user a request to a public route is signed in as, if its credential
+/// is one [`cookie_auth_middleware`] would accept (an `X-API-Key` header, a
+/// device token, an add-on bearer token, or a session that may do more than
+/// change its password). Records nothing on failure.
+pub(crate) async fn signed_in_user(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Option<AuthUser> {
+    if let Some(key) = headers
+        .get("X-API-Key")
+        .and_then(|h| h.to_str().ok())
+        .filter(|k| !k.is_empty())
+    {
+        return authenticate_api_key(state, key).await.map(|(user, _)| user);
+    }
+    let bearer = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if let Some(token) = bearer {
+        if token.starts_with(crate::storage::DEVICE_TOKEN_PREFIX) {
+            return authenticate_device(state, token)
+                .await
+                .map(|(user, _)| user);
+        }
+        if let Some(identity) = state.ext.authenticate_bearer(token).await {
+            let enabled = matches!(
+                state.storage.get_user_by_username(&identity.username).await,
+                Ok(ref user) if !user.as_ref().is_some_and(|u| u.disabled)
+            );
+            return enabled.then_some(AuthUser {
+                username: identity.username,
+                role: identity.role,
+            });
+        }
+    }
+    let jar = CookieJar::from_headers(headers);
+    let token = jar.get("voltrus_token").map(|c| c.value())?;
+    let (claims, user) = verify_session_user(state, token).await?;
+    if password_change_pending(state, &user) {
+        return None;
+    }
+    Some(AuthUser {
+        username: claims.username,
+        role: claims.role,
+    })
 }
 
 /// Verify an access token and re-read the user from the database: a deleted

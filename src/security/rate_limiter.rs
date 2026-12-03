@@ -163,6 +163,10 @@ pub async fn login_ip_rate_limit_middleware(
     // it after too many wrong passwords.)
     let limited = !is_loopback(&ip);
     if limited && !state.login_rate_limiter.is_ip_allowed(&key) {
+        state
+            .intrusion_detector
+            .record_rate_limited(&state, &ip)
+            .await;
         return (
             StatusCode::TOO_MANY_REQUESTS,
             axum::Json(json!({"error": "Too many login attempts. Please try again later."})),
@@ -460,6 +464,10 @@ pub async fn global_rate_limit_middleware(
 ) -> Response {
     let ip = client_ip(&req);
     if !state.global_rate_limiter.is_allowed(&ip) {
+        state
+            .intrusion_detector
+            .record_rate_limited(&state, &ip)
+            .await;
         return (
             StatusCode::TOO_MANY_REQUESTS,
             axum::Json(json!({"error": "Rate limit exceeded. Please try again later."})),

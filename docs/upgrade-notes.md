@@ -72,6 +72,44 @@ instead of into the current directory.
 * **Releases carry SBOMs and signed build provenance**; see
   [security/release-integrity.md](security/release-integrity.md).
 
+### Security events, detection thresholds, health and sign-in answers
+
+* **`GET /api/v1/health` lists devices only when signed in.** Without a
+  session, API key (`X-API-Key`) or device token the body is just
+  `{"status": "ok"}`; with one it keeps `devices` (device id to
+  `online`/`offline`). Health checks that only look at the status code
+  (Docker `HEALTHCHECK`, `health-check.sh`, CI, the native console) are
+  unchanged. Monitoring that reads `devices` must send an API key.
+* **Locked accounts answer like a wrong password.** A sign-in on an account
+  locked for this address (10 wrong passwords), or from a new address while
+  the account backs off after 50, now answers `401` with the same body as a
+  wrong password or an unknown user: `{"error": "Invalid credentials, or too
+  many attempts: try again later"}`. It used to answer `403 Account locked`
+  or `429`, which told an attacker the account exists. The lock itself and
+  its `login_locked` security event are unchanged; an address locked across
+  all accounts still answers `429`. Scripts that looked for `403` or
+  "locked" in the sign-in answer have to treat `401` as "wrong or locked".
+  The native console's station mode now retries every refused station
+  sign-in after 16 minutes (once a lock would have run out).
+* **New security log events** (`security_log`, Enterprise *Security* tab):
+  `login_success` and `logout` (user, address, user agent; a token refresh is
+  not a sign-in), `access_denied` (a signed-in user or key answered 403, with
+  method, route and role; at most one entry per user and route per minute,
+  the next one counts the refusals left out). A self-service password change
+  writes `change_password` to the audit log.
+* **The IEC 62443 thresholds act.** `failed_login_threshold` (per address and
+  per existing account), `rate_limit_threshold` (requests answered 429 per
+  address) and `suspicious_401_threshold` (per address), each over its
+  `*_window_secs`, now write a `failed_login_threshold`,
+  `rate_limit_threshold` or `auth_401_threshold` event (severity `critical`)
+  when crossed, and raise an alarm on the source `security` that every
+  client and paired phone shows; acknowledging it resolves it. A key alerts
+  once per crossing, again only after it fell below the threshold and 15
+  minutes passed; at most one alarm per kind per minute (every crossing is
+  still logged). Notification rules for the source key `security` send it
+  by e-mail or webhook. The per-401 `auth_401` entries stay as they were.
+  Threshold changes take effect within 10 seconds.
+
 ### Modbus 32- and 64-bit integer registers
 
 Modbus registers take three more types: `uint32` (2 registers), `int64` and
