@@ -1894,10 +1894,35 @@ async fn admin_users_roles_keys_and_notification_rules(url: &str, user: &str, pa
         username: self_name.clone(),
         password: self_pass.clone(),
     });
-    wait_for(&self_events, 30, |event| match event {
+    // A password an admin sets must be changed at the first sign-in; the
+    // console asks before it loads anything.
+    let must_change = wait_for(&self_events, 30, |event| match event {
         Event::SignInFailed { message, .. } => {
             panic!("the throwaway admin's sign-in failed: {message}")
         }
+        Event::SignedIn {
+            must_change_password,
+            ..
+        } => Some(must_change_password),
+        _ => None,
+    })
+    .await
+    .expect("the throwaway admin signs in");
+    assert!(must_change, "an admin-set password must be changed first");
+    self_handle.send(Command::ChangePassword {
+        current: self_pass.clone(),
+        new: format!("{self_pass}-own"),
+    });
+    let changed = wait_for(&self_events, 20, |event| match event {
+        Event::PasswordChanged(result) => Some(result),
+        _ => None,
+    })
+    .await
+    .expect("no answer to the throwaway admin's password change");
+    if let Err(error) = changed {
+        panic!("the throwaway admin's password change failed: {error}");
+    }
+    wait_for(&self_events, 30, |event| match event {
         Event::Tags(list) => Some(list),
         _ => None,
     })
@@ -1965,6 +1990,18 @@ async fn admin_users_roles_keys_and_notification_rules(url: &str, user: &str, pa
         .await
         .expect("the new user signs in");
     assert_eq!(login.role, "viewer");
+    assert!(
+        login.must_change_password,
+        "an admin-set password must be changed first"
+    );
+    let _: serde_json::Value = viewer
+        .send_json(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            &json!({ "old_password": first, "new_password": format!("{first}-own") }),
+        )
+        .await
+        .expect("the new user sets their own password");
     let error = viewer
         .get_json::<Vec<User>>("/api/v1/users")
         .await
@@ -2009,6 +2046,18 @@ async fn admin_users_roles_keys_and_notification_rules(url: &str, user: &str, pa
         .await
         .expect("the new password signs in");
     assert_eq!(login.role, "demo", "the new role from the next sign-in");
+    assert!(
+        login.must_change_password,
+        "an admin reset must be changed first"
+    );
+    let _: serde_json::Value = demo
+        .send_json(
+            Method::POST,
+            "/api/v1/auth/change-password",
+            &json!({ "old_password": second, "new_password": format!("{second}-own") }),
+        )
+        .await
+        .expect("the user sets their own password after the reset");
     let error = demo
         .get_json::<Vec<User>>("/api/v1/users")
         .await
