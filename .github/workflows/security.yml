@@ -1,0 +1,47 @@
+# Known vulnerabilities in what Voltrus ships: RustSec advisories for the
+# Rust dependencies (cargo-deny, rules in deny.toml) and the npm advisory
+# database for the web client. Runs on every change to main and every day,
+# because a new advisory can land on code that has not changed.
+#
+# A failure here means a dependency we ship has a published problem: update
+# it, or, if no fix exists, add it to deny.toml's ignore list with the reason
+# and what would end it. docs/security/vulnerability-handling.md has the steps.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-advisories:
+    name: Rust advisories (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans sources
+
+  npm-advisories:
+    name: Web client advisories (npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm audit
+        working-directory: client
+        run: npm audit --audit-level=moderate
