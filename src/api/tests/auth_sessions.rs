@@ -29,20 +29,11 @@ async fn login(app: &Router, username: &str, password: &str) -> String {
 async fn setup_second_admin() -> (Router, String, i64, String) {
     let app = test_app_with_seeded_admin().await;
     let admin = login(&app, "admin", "admin").await;
-    let (status, created) = send_request(
-        &app,
-        "POST",
-        "/api/v1/users",
-        None,
-        Some(&admin),
-        Some(serde_json::json!({"username": "ops", "password": "pw1", "role": "admin"})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let ops = login(&app, "ops", "pw1").await;
+    let id = create_user_via_api(&app, &admin, "ops", "admin").await;
+    let ops = login(&app, "ops", USER_PASSWORD).await;
     let (status, _) = send_request(&app, "GET", "/api/v1/users", None, Some(&ops), None).await;
     assert_eq!(status, StatusCode::OK, "ops starts as admin");
-    (app, admin, created["id"].as_i64().unwrap(), ops)
+    (app, admin, id, ops)
 }
 
 async fn refresh_status(app: &Router, cookies: &str) -> StatusCode {
@@ -94,7 +85,7 @@ async fn test_password_change_revokes_refresh_tokens() {
         &format!("/api/v1/users/{ops_id}"),
         None,
         Some(&admin),
-        Some(serde_json::json!({"password": "pw2"})),
+        Some(serde_json::json!({"password": "reset-password-2"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -104,14 +95,16 @@ async fn test_password_change_revokes_refresh_tokens() {
 #[tokio::test]
 async fn test_self_password_change_signs_out_the_other_sessions() {
     let (app, _admin, _ops_id, ops_laptop) = setup_second_admin().await;
-    let ops_phone = login(&app, "ops", "pw1").await;
+    let ops_phone = login(&app, "ops", USER_PASSWORD).await;
     let (status, body) = send_request(
         &app,
         "POST",
         "/api/v1/auth/change-password",
         None,
         Some(&ops_laptop),
-        Some(serde_json::json!({"old_password": "pw1", "new_password": "a-new-password-2"})),
+        Some(
+            serde_json::json!({"old_password": USER_PASSWORD, "new_password": "a-new-password-2"}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

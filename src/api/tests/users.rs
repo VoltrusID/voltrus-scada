@@ -19,20 +19,6 @@ async fn login_status(app: &Router, username: &str, password: &str) -> StatusCod
         .status()
 }
 
-async fn create_user(app: &Router, admin: &str, name: &str, role: &str) -> i64 {
-    let (status, created) = send_request(
-        app,
-        "POST",
-        "/api/v1/users",
-        None,
-        Some(admin),
-        Some(serde_json::json!({"username": name, "password": "pw", "role": role})),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{created}");
-    created["id"].as_i64().unwrap()
-}
-
 async fn user_row(app: &Router, admin: &str, id: i64) -> serde_json::Value {
     let (_, users) = send_request(app, "GET", "/api/v1/users", None, Some(admin), None).await;
     users
@@ -49,8 +35,11 @@ async fn user_row(app: &Router, admin: &str, id: i64) -> serde_json::Value {
 async fn test_disabled_user_cannot_sign_in_or_use_a_session() {
     let app = test_app_with_seeded_admin().await;
     let admin = format!("voltrus_token={}", admin_cookie(&app).await);
-    let id = create_user(&app, &admin, "ops", "viewer").await;
-    let ops = format!("voltrus_token={}", login_cookie(&app, "ops", "pw").await);
+    let id = create_user_via_api(&app, &admin, "ops", "viewer").await;
+    let ops = format!(
+        "voltrus_token={}",
+        login_cookie(&app, "ops", USER_PASSWORD).await
+    );
     let (status, _) = send_request(&app, "GET", "/api/v1/auth/me", None, Some(&ops), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(user_row(&app, &admin, id).await["disabled"], false);
@@ -72,7 +61,10 @@ async fn test_disabled_user_cannot_sign_in_or_use_a_session() {
     assert_eq!(me["authenticated"], false);
     let (status, _) = send_request(&app, "GET", "/api/v1/screens", None, Some(&ops), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert_eq!(login_status(&app, "ops", "pw").await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        login_status(&app, "ops", USER_PASSWORD).await,
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         login_status(&app, "ops", "wrong").await,
         StatusCode::UNAUTHORIZED,
@@ -90,7 +82,10 @@ async fn test_disabled_user_cannot_sign_in_or_use_a_session() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(login_status(&app, "ops", "pw").await, StatusCode::OK);
+    assert_eq!(
+        login_status(&app, "ops", USER_PASSWORD).await,
+        StatusCode::OK
+    );
 }
 
 /// SCADA-16 S17: demoting or disabling the last enabled admin was allowed.
@@ -122,7 +117,7 @@ async fn test_last_enabled_admin_cannot_be_demoted_or_disabled() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // A second admin that is disabled does not count as an admin.
-    let spare = create_user(&app, &admin, "spare", "admin").await;
+    let spare = create_user_via_api(&app, &admin, "spare", "admin").await;
     let (status, _) = send_request(
         &app,
         "PUT",
@@ -171,8 +166,11 @@ async fn test_delete_user_with_annotations_and_handovers() {
     let storage = state.storage.clone();
     let app = create_router(state);
     let admin = format!("voltrus_token={}", admin_cookie(&app).await);
-    let id = create_user(&app, &admin, "ops", "demo").await;
-    let ops = format!("voltrus_token={}", login_cookie(&app, "ops", "pw").await);
+    let id = create_user_via_api(&app, &admin, "ops", "demo").await;
+    let ops = format!(
+        "voltrus_token={}",
+        login_cookie(&app, "ops", USER_PASSWORD).await
+    );
 
     let (status, _) = send_request(
         &app,
@@ -225,7 +223,7 @@ async fn test_delete_user_with_annotations_and_handovers() {
 async fn test_get_user_role_reads_back_the_assignment() {
     let app = test_app_with_seeded_admin().await;
     let admin = format!("voltrus_token={}", admin_cookie(&app).await);
-    let id = create_user(&app, &admin, "ops", "operator").await;
+    let id = create_user_via_api(&app, &admin, "ops", "operator").await;
     let uri = format!("/api/v1/users/{id}/role");
 
     let (status, none) = send_request(&app, "GET", &uri, None, Some(&admin), None).await;
@@ -282,10 +280,10 @@ async fn test_get_user_role_reads_back_the_assignment() {
 async fn test_assigned_custom_role_does_not_change_route_access() {
     let app = test_app_with_seeded_admin().await;
     let admin = format!("voltrus_token={}", admin_cookie(&app).await);
-    let viewer = create_user(&app, &admin, "viewer1", "viewer").await;
+    let viewer = create_user_via_api(&app, &admin, "viewer1", "viewer").await;
     let viewer_cookie = format!(
         "voltrus_token={}",
-        login_cookie(&app, "viewer1", "pw").await
+        login_cookie(&app, "viewer1", USER_PASSWORD).await
     );
     let (_, role) = send_request(
         &app,
@@ -372,4 +370,154 @@ async fn test_api_key_permissions_never_lift_the_role() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+async fn post_user(
+    app: &Router,
+    admin: &str,
+    name: &str,
+    password: &str,
+) -> (StatusCode, serde_json::Value) {
+    send_request(
+        app,
+        "POST",
+        "/api/v1/users",
+        None,
+        Some(admin),
+        Some(serde_json::json!({"username": name, "password": password, "role": "operator"})),
+    )
+    .await
+}
+
+/// IEC 62443 CR 1.5/1.7: an admin could set any non-empty password, and the
+/// user never had to replace it. Now 8 characters (not bytes) at least, and
+/// the user picks their own at first sign-in.
+#[tokio::test]
+async fn test_admin_set_password_needs_8_characters() {
+    let app = test_app_with_seeded_admin().await;
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+
+    let (status, body) = post_user(&app, &admin, "short", "pw").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "Password must be at least 8 characters");
+    // 7 characters in 14 bytes is still too short.
+    let (status, _) = post_user(&app, &admin, "short", "äöüäöüä").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = post_user(&app, &admin, "umlaut", "äöüäöüäö").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["id"].as_i64().unwrap();
+
+    let (status, body) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/users/{id}"),
+        None,
+        Some(&admin),
+        Some(serde_json::json!({"password": "1234567"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "Password must be at least 8 characters");
+}
+
+#[tokio::test]
+async fn test_admin_created_user_must_change_password() {
+    let app = test_app_with_seeded_admin().await;
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+    let (status, body) = post_user(&app, &admin, "ops", "admin-chose-this").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["id"].as_i64().unwrap();
+    assert_eq!(
+        user_row(&app, &admin, id).await["must_change_password"],
+        true
+    );
+
+    let ops = format!(
+        "voltrus_token={}",
+        login_cookie(&app, "ops", "admin-chose-this").await
+    );
+    let (_, me) = send_request(&app, "GET", "/api/v1/auth/me", None, Some(&ops), None).await;
+    assert_eq!(me["must_change_password"], true);
+    let (status, _) = send_request(&app, "GET", "/api/v1/screens", None, Some(&ops), None).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "nothing else until it is changed"
+    );
+}
+
+#[tokio::test]
+async fn test_admin_reset_password_must_be_changed() {
+    let app = test_app_with_seeded_admin().await;
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+    let id = create_user_via_api(&app, &admin, "ops", "operator").await;
+    assert_eq!(
+        user_row(&app, &admin, id).await["must_change_password"],
+        false
+    );
+
+    let (status, body) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/users/{id}"),
+        None,
+        Some(&admin),
+        Some(serde_json::json!({"password": "reset-by-admin"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        user_row(&app, &admin, id).await["must_change_password"],
+        true
+    );
+
+    // An admin who sets their own password here is not asked to change it.
+    let admin_id = user_row_by_name(&app, &admin, "admin").await;
+    let (status, _) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/users/{admin_id}"),
+        None,
+        Some(&admin),
+        Some(serde_json::json!({"password": "my-own-admin-pw"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let admin = format!(
+        "voltrus_token={}",
+        login_cookie(&app, "admin", "my-own-admin-pw").await
+    );
+    assert_eq!(
+        user_row(&app, &admin, admin_id).await["must_change_password"],
+        false
+    );
+}
+
+/// A shared demo account's password cannot be changed, so it is never forced.
+#[tokio::test]
+async fn test_shared_account_is_not_forced_to_change() {
+    let mut state = seeded_admin_app_state().await;
+    state.public_demo = Arc::new(crate::api::shared_accounts::PublicDemo {
+        shared_accounts: vec!["guest".to_string()],
+        login_hint: None,
+    });
+    let app = create_router(state);
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+    let (status, body) = send_request(
+        &app,
+        "POST",
+        "/api/v1/users",
+        None,
+        Some(&admin),
+        Some(
+            serde_json::json!({"username": "guest", "password": "voltrus-demo", "role": "viewer"}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["id"].as_i64().unwrap();
+    assert_eq!(
+        user_row(&app, &admin, id).await["must_change_password"],
+        false
+    );
 }

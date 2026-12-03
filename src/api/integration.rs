@@ -122,20 +122,18 @@ pub async fn create_egress_job(
 ) -> Result<impl IntoResponse, AppError> {
     validate_schedule(&req.schedule)?;
     if req.format != "csv" && req.format != "parquet" {
-        return Err(AppError(anyhow::anyhow!(
-            "format must be 'csv' or 'parquet'"
-        )));
+        return Err(AppError::bad_request("format must be 'csv' or 'parquet'"));
     }
     if req.destination.is_empty() {
-        return Err(AppError(anyhow::anyhow!("destination is required")));
+        return Err(AppError::bad_request("destination is required"));
     }
     if !req.destination.starts_with('/')
         && !req.destination.starts_with("./")
         && !req.destination.starts_with("s3://")
     {
-        return Err(AppError(anyhow::anyhow!(
-            "destination must be an absolute path, relative path (./), or S3 URL (s3://bucket/prefix/)"
-        )));
+        return Err(AppError::bad_request(
+            "destination must be an absolute path, relative path (./), or S3 URL (s3://bucket/prefix/)",
+        ));
     }
     egress::parse_time_range(&req.time_range).map_err(AppError)?;
     let id = state
@@ -165,7 +163,7 @@ pub async fn get_egress_job(
 ) -> Result<impl IntoResponse, AppError> {
     match state.storage.get_egress_job(id).await? {
         Some(job) => Ok(Json(job)),
-        None => Err(AppError(anyhow::anyhow!("Egress job not found"))),
+        None => Err(AppError::not_found("Egress job not found")),
     }
 }
 
@@ -181,9 +179,7 @@ pub async fn update_egress_job(
         && format != "csv"
         && format != "parquet"
     {
-        return Err(AppError(anyhow::anyhow!(
-            "format must be 'csv' or 'parquet'"
-        )));
+        return Err(AppError::bad_request("format must be 'csv' or 'parquet'"));
     }
     if let Some(ref time_range) = req.time_range {
         egress::parse_time_range(time_range).map_err(AppError)?;
@@ -221,7 +217,7 @@ pub async fn run_egress_job(
         .storage
         .get_egress_job(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Egress job not found")))?;
+        .ok_or_else(|| AppError::not_found("Egress job not found"))?;
     let storage = state.storage.clone();
     let job_name = job.name.clone();
     let job_id = job.id;
@@ -287,14 +283,14 @@ fn default_timeout() -> u64 {
     10000
 }
 
-/// Lists outbound webhooks. Roles that may not configure see header values
-/// and URL credentials masked.
+/// Lists outbound webhooks. Everyone but an admin sees header values and URL
+/// credentials masked.
 pub async fn list_outbound_webhooks(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthUser>,
 ) -> Result<impl IntoResponse, AppError> {
     let mut webhooks = state.storage.list_outbound_webhooks().await?;
-    if !super::role_allows_configuration(&auth.role) {
+    if auth.role != "admin" {
         use crate::security::redact::{mask_headers_text, mask_url};
         for hook in &mut webhooks {
             if let Some(url) = hook.get("url").and_then(|v| v.as_str()) {
@@ -313,21 +309,18 @@ pub async fn create_outbound_webhook(
     Json(req): Json<CreateOutboundWebhookRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     if !req.url.starts_with("http://") && !req.url.starts_with("https://") {
-        return Err(AppError(anyhow::anyhow!(
-            "URL must start with http:// or https://"
-        )));
+        return Err(AppError::bad_request(
+            "URL must start with http:// or https://",
+        ));
     }
     crate::security::outbound::check_url(&req.url).map_err(AppError::bad_request)?;
-    let events: Vec<String> = serde_json::from_str(&req.events).map_err(|_| {
-        AppError(anyhow::anyhow!(
-            "events must be a JSON array of event types"
-        ))
-    })?;
+    let events: Vec<String> = serde_json::from_str(&req.events)
+        .map_err(|_| AppError::bad_request("events must be a JSON array of event types"))?;
     for event in &events {
         if event != "alarm" && event != "tag_change" {
-            return Err(AppError(anyhow::anyhow!(
-                "event type must be \"alarm\" or \"tag_change\""
-            )));
+            return Err(AppError::bad_request(
+                "event type must be \"alarm\" or \"tag_change\"",
+            ));
         }
     }
     let id = state
@@ -367,7 +360,7 @@ pub async fn test_outbound_webhook(
         .storage
         .get_outbound_webhook(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Outbound webhook not found")))?;
+        .ok_or_else(|| AppError::not_found("Outbound webhook not found"))?;
     let url = webhook
         .get("url")
         .and_then(|v| v.as_str())
@@ -418,23 +411,23 @@ fn validate_schedule(schedule: &str) -> Result<(), AppError> {
             let rest = s.strip_prefix("every_").unwrap();
             if let Some(m) = rest.strip_suffix('m') {
                 m.parse::<u32>()
-                    .map_err(|_| AppError(anyhow::anyhow!("Invalid schedule number")))?;
+                    .map_err(|_| AppError::bad_request("Invalid schedule number"))?;
             } else if let Some(h) = rest.strip_suffix('h') {
                 h.parse::<u32>()
-                    .map_err(|_| AppError(anyhow::anyhow!("Invalid schedule number")))?;
+                    .map_err(|_| AppError::bad_request("Invalid schedule number"))?;
             } else if let Some(d) = rest.strip_suffix('d') {
                 d.parse::<u32>()
-                    .map_err(|_| AppError(anyhow::anyhow!("Invalid schedule number")))?;
+                    .map_err(|_| AppError::bad_request("Invalid schedule number"))?;
             } else {
-                return Err(AppError(anyhow::anyhow!(
-                    "Schedule must be 'hourly', 'daily', 'weekly', or 'every_Nm'/'every_Nh'/'every_Nd'"
-                )));
+                return Err(AppError::bad_request(
+                    "Schedule must be 'hourly', 'daily', 'weekly', or 'every_Nm'/'every_Nh'/'every_Nd'",
+                ));
             }
             Ok(())
         }
-        _ => Err(AppError(anyhow::anyhow!(
-            "Schedule must be 'hourly', 'daily', 'weekly', or 'every_Nm'/'every_Nh'/'every_Nd'"
-        ))),
+        _ => Err(AppError::bad_request(
+            "Schedule must be 'hourly', 'daily', 'weekly', or 'every_Nm'/'every_Nh'/'every_Nd'",
+        )),
     }
 }
 

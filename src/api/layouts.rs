@@ -115,7 +115,7 @@ pub async fn save_twin_layouts(
 ) -> Result<impl IntoResponse, AppError> {
     let arr = body
         .as_array()
-        .ok_or_else(|| anyhow::anyhow!("Expected an array of twin layouts"))?;
+        .ok_or_else(|| AppError::bad_request("Expected an array of twin layouts"))?;
 
     let mut layouts = Vec::new();
     for item in arr {
@@ -168,7 +168,7 @@ pub async fn save_canvas_layouts(
 ) -> Result<impl IntoResponse, AppError> {
     let arr = body
         .as_array()
-        .ok_or_else(|| anyhow::anyhow!("Expected an array of canvas layouts"))?;
+        .ok_or_else(|| AppError::bad_request("Expected an array of canvas layouts"))?;
 
     let mut layouts = Vec::new();
     for item in arr {
@@ -176,7 +176,7 @@ pub async fn save_canvas_layouts(
             screen_id: id.clone(),
             data_source_id: item["data_source_id"]
                 .as_i64()
-                .ok_or_else(|| anyhow::anyhow!("data_source_id is required"))?,
+                .ok_or_else(|| AppError::bad_request("data_source_id is required"))?,
             x: item["x"].as_f64().unwrap_or(0.0),
             y: item["y"].as_f64().unwrap_or(0.0),
             width: item["width"].as_f64().unwrap_or(300.0),
@@ -221,7 +221,7 @@ pub async fn save_twin_connections(
 ) -> Result<impl IntoResponse, AppError> {
     let arr = body
         .as_array()
-        .ok_or_else(|| anyhow::anyhow!("Expected an array of twin connections"))?;
+        .ok_or_else(|| AppError::bad_request("Expected an array of twin connections"))?;
 
     let mut connections = Vec::new();
     for item in arr {

@@ -28,12 +28,12 @@ pub(crate) async fn load_ai_settings(state: &AppState) -> Result<AiSettings, App
         .get_ai_setting("provider")
         .await?
         .ok_or_else(|| {
-            AppError(anyhow::anyhow!(
-                "AI provider not configured. Please set up AI Copilot in settings."
-            ))
+            AppError::bad_request(
+                "AI provider not configured. Please set up AI Copilot in settings.",
+            )
         })?;
     let provider = AiProviderType::from_str(&provider_str)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Invalid AI provider: {}", provider_str)))?;
+        .ok_or_else(|| AppError::bad_request(format!("Invalid AI provider: {}", provider_str)))?;
     let api_key = match crate::ai_copilot::key_store::load(&state.storage, &state.auth_secret)
         .await?
     {
@@ -41,9 +41,9 @@ pub(crate) async fn load_ai_settings(state: &AppState) -> Result<AiSettings, App
         // Optional for OpenAI-compatible servers; `validate` below catches the rest.
         crate::ai_copilot::key_store::StoredKey::None => String::new(),
         crate::ai_copilot::key_store::StoredKey::Unreadable => {
-            return Err(AppError(anyhow::anyhow!(
-                "The stored API key cannot be decrypted (auth_secret changed?); enter it again in the AI settings"
-            )));
+            return Err(AppError::bad_request(
+                "The stored API key cannot be decrypted (auth_secret changed?); enter it again in the AI settings",
+            ));
         }
     };
     let default_model = state
@@ -237,12 +237,15 @@ async fn call<R: IntoResponse>(result: Result<R, AppError>) -> Result<Value, Ref
     if status.is_success() {
         return Ok(body);
     }
-    let message = body
+    let mut message = body
         .get("error")
         .and_then(Value::as_str)
         .map(str::to_string)
         .or_else(|| body.as_str().map(str::to_string))
         .unwrap_or_else(|| body.to_string());
+    if let Some(id) = body.get("error_id").and_then(Value::as_str) {
+        message.push_str(&format!(" (error ID {id})"));
+    }
     Err(Refused { status, message })
 }
 

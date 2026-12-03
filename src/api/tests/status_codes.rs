@@ -84,3 +84,126 @@ async fn test_unknown_command_answers_404() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["error"], "Command not found");
 }
+
+/// IEC 62443 CR 3.7: a 500 answered the whole error chain (SQL, file paths).
+/// It now answers a generic message and an ID that is also in the log.
+#[tokio::test]
+async fn test_internal_error_hides_the_chain() {
+    let state = seeded_admin_app_state().await;
+    state
+        .storage
+        .with_conn(|c| Ok(c.execute_batch("ALTER TABLE devices RENAME TO devices_gone")?))
+        .await
+        .unwrap();
+    let app = create_router(state);
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+
+    let (status, body) =
+        send_request(&app, "GET", "/api/v1/screens", None, Some(&cookie), None).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["error"], "Internal server error");
+    let id = body["error_id"].as_str().unwrap();
+    assert_eq!(id.len(), 12);
+    assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!body.to_string().contains("devices"), "{body}");
+
+    // Two failures get two IDs.
+    let (_, again) = send_request(&app, "GET", "/api/v1/screens", None, Some(&cookie), None).await;
+    assert_ne!(again["error_id"], body["error_id"]);
+}
+
+/// Refusals written for the user keep their message and status.
+#[tokio::test]
+async fn test_refusals_keep_their_message() {
+    use axum::response::IntoResponse;
+    let resp = crate::api::AppError(anyhow::anyhow!(
+        "no such table: secrets at /var/lib/voltrus.db"
+    ))
+    .into_response();
+    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["error"], "Internal server error");
+    assert!(!json.to_string().contains("voltrus.db"));
+
+    for (err, status, message) in [
+        (
+            crate::api::AppError::bad_request("Device name is required"),
+            StatusCode::BAD_REQUEST,
+            "Device name is required",
+        ),
+        (
+            crate::api::AppError::not_found("Device not found"),
+            StatusCode::NOT_FOUND,
+            "Device not found",
+        ),
+        (
+            crate::api::AppError::forbidden("needs a licence"),
+            StatusCode::FORBIDDEN,
+            "needs a licence",
+        ),
+        (
+            crate::api::AppError::bad_gateway("BACnet browse failed: timeout"),
+            StatusCode::BAD_GATEWAY,
+            "BACnet browse failed: timeout",
+        ),
+    ] {
+        let resp = err.into_response();
+        assert_eq!(resp.status(), status);
+        let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"], message);
+        assert!(json.get("error_id").is_none());
+    }
+}
+
+/// Validation messages that used to be 500s are now 400/404 and keep their text.
+#[tokio::test]
+async fn test_validation_messages_are_client_errors() {
+    let app = test_app_with_seeded_admin().await;
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+
+    let (status, body) = send_request(
+        &app,
+        "POST",
+        "/api/v1/assets",
+        None,
+        Some(&cookie),
+        Some(json!({"name": " ", "type": "plc"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "Asset name is required");
+
+    let (status, body) = send_request(
+        &app,
+        "GET",
+        "/api/v1/assets/999999",
+        None,
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "Asset not found");
+}
+
+/// MCP tool errors follow the same rule as REST answers.
+#[cfg(feature = "mcp")]
+#[test]
+fn test_mcp_tool_error_hides_internal_text() {
+    use crate::mcp::tools::ToolError;
+    let internal = ToolError::from(anyhow::anyhow!("disk I/O error at /data/voltrus.db"));
+    assert!(
+        internal.0.starts_with("Internal server error (error ID "),
+        "{}",
+        internal.0
+    );
+    assert!(!internal.0.contains("voltrus.db"));
+    let refusal = ToolError::from(crate::api::AppError::bad_request("Tag name is required"));
+    assert_eq!(refusal.0, "Tag name is required");
+}

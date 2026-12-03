@@ -49,7 +49,7 @@ pub async fn generate_from_template(
     let template = templates
         .into_iter()
         .find(|t| t.id == body.template_id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Template not found")))?;
+        .ok_or_else(|| AppError::not_found("Template not found"))?;
 
     let prefix = body.prefix.as_deref().unwrap_or(&template.equipment_type);
 

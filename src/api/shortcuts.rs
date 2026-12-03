@@ -21,7 +21,7 @@ pub async fn get_shortcuts(
         .storage
         .get_user_by_username(&auth.username)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
     let shortcuts = state.storage.get_user_shortcuts(user.id).await?;
     // Return as map: {data_source_id: shortcut}
     let mut map = serde_json::Map::new();
@@ -49,17 +49,17 @@ pub async fn save_shortcuts(
         .storage
         .get_user_by_username(&auth.username)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
     let obj = body
         .as_object()
-        .ok_or_else(|| anyhow::anyhow!("Expected a JSON object"))?;
+        .ok_or_else(|| AppError::bad_request("Expected a JSON object"))?;
 
     // Collect as owned strings first
     let mut owned_entries: Vec<(i64, Option<String>)> = Vec::new();
     for (data_source_id_str, value) in obj {
-        let data_source_id: i64 = data_source_id_str
-            .parse()
-            .map_err(|_| anyhow::anyhow!("Invalid data_source_id: {}", data_source_id_str))?;
+        let data_source_id: i64 = data_source_id_str.parse().map_err(|_| {
+            AppError::bad_request(format!("Invalid data_source_id: {}", data_source_id_str))
+        })?;
         match value {
             serde_json::Value::Null => {
                 owned_entries.push((data_source_id, None));
@@ -103,7 +103,7 @@ pub async fn get_nav_shortcuts(
         .storage
         .get_user_by_username(&auth.username)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
 
     // Build defaults from screens
     let screens = state.storage.list_devices().await?;
@@ -153,10 +153,10 @@ pub async fn save_nav_shortcuts(
         .storage
         .get_user_by_username(&auth.username)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
     let obj = body
         .as_object()
-        .ok_or_else(|| anyhow::anyhow!("Expected a JSON object"))?;
+        .ok_or_else(|| AppError::bad_request("Expected a JSON object"))?;
 
     let mut owned_entries: Vec<(String, Option<String>)> = Vec::new();
     for (target, value) in obj {

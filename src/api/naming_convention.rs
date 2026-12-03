@@ -89,7 +89,7 @@ pub async fn update_naming_convention(
     let valid_template = BUILTIN_TEMPLATES.iter().any(|(t, _, _)| *t == template);
 
     if !valid_template {
-        return Err(AppError(anyhow::anyhow!(
+        return Err(AppError::bad_request(format!(
             "Invalid template. Available: {}",
             BUILTIN_TEMPLATES
                 .iter()
@@ -106,7 +106,7 @@ pub async fn update_naming_convention(
 
     if template == "custom" && !custom_regex.is_empty() && regex::Regex::new(custom_regex).is_err()
     {
-        return Err(AppError(anyhow::anyhow!("Invalid regex pattern")));
+        return Err(AppError::bad_request("Invalid regex pattern"));
     }
 
     state

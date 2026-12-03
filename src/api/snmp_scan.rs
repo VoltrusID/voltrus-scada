@@ -32,11 +32,11 @@ pub async fn start_scan(
     Json(body): Json<SnmpScanRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     if SCAN_STATE.is_scanning() {
-        return Err(AppError(anyhow::anyhow!("SNMP scan already in progress")));
+        return Err(AppError::conflict("SNMP scan already in progress"));
     }
 
     if body.subnet.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Subnet (CIDR) is required")));
+        return Err(AppError::bad_request("Subnet (CIDR) is required"));
     }
 
     // Clear previous scan results
@@ -142,7 +142,7 @@ pub async fn import_scanned_device(
         .asset()
         .get_scan_result(&ip)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("No scan result for IP {}", ip)))?;
+        .ok_or_else(|| AppError::not_found(format!("No scan result for IP {}", ip)))?;
 
     let asset_type = detect_asset_type(result.vendor.as_deref(), result.model.as_deref());
 

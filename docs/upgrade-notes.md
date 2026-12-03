@@ -6,6 +6,39 @@ page is where such changes are written down. Newest release first.
 
 ## Unreleased
 
+### Security fixes from the IEC 62443-4-2 review
+
+* **500 responses no longer carry the error text.** The body is now
+  `{"error": "Internal server error", "error_id": "<12 hex digits>"}`; the
+  full error is in the server log next to the same ID. MCP tool errors read
+  `Internal server error (error ID …)`. Many refusals that used to come back
+  as 500 now have their proper status with the same message: 400 for invalid
+  input, 404 for a missing record, 409 for a conflict (an SNMP scan already
+  running, changing the MQTT broker while it runs), 502 when a device or the
+  SMTP server failed (BACnet discover and browse, EtherNet/IP browse, SMTP
+  test). A failed AI proposal apply still answers 500 with its message.
+* **Admin-set passwords follow the password rules.** Creating a user or
+  resetting a password in `POST /api/v1/users` and `PUT /api/v1/users/{id}`
+  needs at least 8 characters (counted as characters, not bytes), and the
+  Enterprise password policy applies there as it does to self-service
+  changes. The user then has to set a new password at first sign-in. Not for
+  an admin who sets their own password this way, nor for shared demo
+  accounts (`shared_accounts`). Scripts that create users and sign in with
+  them have to change the password first (`POST /api/v1/auth/change-password`).
+* **Admin only now:** SMTP settings and test mail (`/api/v1/settings/smtp*`),
+  saving and testing the AI provider settings (`PUT /api/v1/ai/settings`,
+  `POST /api/v1/ai/settings/test`), egress jobs (`/api/v1/egress/jobs*`),
+  creating, deleting and testing outbound webhooks, the audit log and its
+  export (`/api/v1/audit`, `/api/v1/audit/export`), and MQTT broker
+  configuration, start and stop. The `demo` role and `integration` API keys
+  get 403 there; they keep the rest of the configuration they had. Webhook
+  lists show header values and URL credentials masked to everyone but admins.
+  The web client hides these pages from demo users.
+* **SMTP password must be typed again when the server changes.** Saving the
+  SMTP settings with the masked password (`********`) or no password keeps
+  the stored password only if host, port, user name and encryption are
+  unchanged. Otherwise the answer is 400 and the password has to be entered
+  again, so the stored password cannot be sent to another server.
 ### `voltrus restore` after a crash restored nothing
 
 If the server had been killed or lost power, the database's `-wal` and `-shm`

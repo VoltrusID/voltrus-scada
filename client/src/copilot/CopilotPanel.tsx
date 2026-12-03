@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAiProposals } from '../queries/copilot'
+import { useRole } from '../RoleContext'
 import { AiSettingsForm } from './AiSettingsForm'
 import { ProposalReview } from './ProposalReview'
 import { AlarmThresholdWizard } from './AlarmThresholdWizard'
@@ -40,6 +41,9 @@ export function CopilotPanel({ onClose }: { onClose: () => void }) {
   const [selectedProposal, setSelectedProposal] = useState<AiProposal | null>(null)
   const [statusFilter, setStatusFilter] = useState<string>('')
   const { data: proposals, isLoading } = useAiProposals(undefined, statusFilter || undefined)
+  // The provider settings hold the API key: admins only.
+  const { isAdmin } = useRole()
+  const tabs = TABS.filter(t => t !== 'settings' || isAdmin)
 
   // If a proposal was just generated, switch to proposals tab
   const goToProposals = () => { setTab('proposals'); setSelectedProposal(null) }
@@ -61,7 +65,7 @@ export function CopilotPanel({ onClose }: { onClose: () => void }) {
 
         {/* Main tabs */}
         <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
-          {TABS.map(t => (
+          {tabs.map(t => (
             <button key={t} onClick={() => { setTab(t); setSelectedProposal(null) }}
               style={{ flex: 1, padding: '10px 0', border: 'none', background: 'none', color: tab === t ? 'var(--primary)' : 'var(--muted)', fontWeight: tab === t ? 600 : 400, cursor: 'pointer', fontSize: 13, textTransform: 'capitalize', borderBottom: tab === t ? '2px solid var(--primary)' : '2px solid transparent' }}>
               {t}
@@ -71,7 +75,7 @@ export function CopilotPanel({ onClose }: { onClose: () => void }) {
 
         {/* Content */}
         <div style={{ flex: 1, overflow: 'auto' }}>
-          {tab === 'settings' && <AiSettingsForm />}
+          {tab === 'settings' && isAdmin && <AiSettingsForm />}
 
           {tab === 'generate' && (
             <div>

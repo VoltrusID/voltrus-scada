@@ -199,6 +199,7 @@ function AddUserDialog({ onSave, onClose, error, roles }: { onSave: (d: { userna
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <input placeholder="Username" value={username} onChange={e => setUsername(e.target.value)} style={inputStyle} autoFocus />
           <input placeholder="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} />
+          <p style={{ fontSize: 12, color: 'var(--muted)' }}>At least 8 characters. The user sets a new password at first sign-in.</p>
           <select value={role} onChange={e => setRole(e.target.value)} style={inputStyle}>
             {roles.map(r => (
               <option key={r.id} value={r.name.toLowerCase()}>{r.name}</option>
@@ -232,6 +233,7 @@ function EditUserDialog({ user, onSave, onClose, error, roles }: { user: UserIte
           </select>
           <label style={{ fontSize: 12, color: 'var(--muted)' }}>New Password (leave blank to keep current)</label>
           <input placeholder="New password" type="password" value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} />
+          {password && <p style={{ fontSize: 12, color: 'var(--muted)' }}>At least 8 characters. The user sets a new password at next sign-in.</p>}
           {error && <p style={{ fontSize: 12, color: 'var(--crit)' }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button style={btnStyle} onClick={onClose}>Cancel</button>

@@ -195,7 +195,7 @@ pub async fn add_screen_sensor(
 ) -> Result<impl IntoResponse, AppError> {
     let data_source_id = body["data_source_id"]
         .as_i64()
-        .ok_or_else(|| anyhow::anyhow!("data_source_id is required"))?;
+        .ok_or_else(|| AppError::bad_request("data_source_id is required"))?;
 
     // Get max sort_order for this screen's data sources
     let existing = state.storage.list_data_sources(Some(&id)).await?;
@@ -228,7 +228,7 @@ pub async fn update_screen_sensor(
 ) -> Result<impl IntoResponse, AppError> {
     let sort_order = body["sort_order"]
         .as_i64()
-        .ok_or_else(|| anyhow::anyhow!("sort_order is required"))?;
+        .ok_or_else(|| AppError::bad_request("sort_order is required"))?;
 
     state
         .storage

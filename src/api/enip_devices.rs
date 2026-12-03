@@ -72,10 +72,10 @@ pub async fn create_device(
     }
 
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device name is required")));
+        return Err(AppError::bad_request("Device name is required"));
     }
     if req.url.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device URL is required")));
+        return Err(AppError::bad_request("Device URL is required"));
     }
 
     super::check_poll_interval(req.interval_ms)?;
@@ -280,15 +280,15 @@ pub async fn add_tag(
     }
 
     if req.tag_name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Tag name is required")));
+        return Err(AppError::bad_request("Tag name is required"));
     }
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Name is required")));
+        return Err(AppError::bad_request("Name is required"));
     }
 
     // Validate tag name format
     if let Err(e) = validate_tag_name(&req.tag_name) {
-        return Err(AppError(anyhow::anyhow!("Invalid tag name: {}", e)));
+        return Err(AppError::bad_request(format!("Invalid tag name: {}", e)));
     }
 
     // Look up device name for data source key generation
@@ -296,7 +296,7 @@ pub async fn add_tag(
     let device = devices
         .iter()
         .find(|d| d.id == device_id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let id = state
         .storage
@@ -313,7 +313,7 @@ pub async fn add_tag(
         .await
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed") {
-                AppError(anyhow::anyhow!("Tag already exists on this device"))
+                AppError::bad_request("Tag already exists on this device")
             } else {
                 AppError(e)
             }
@@ -392,19 +392,19 @@ pub async fn browse_device(
     let device = devices
         .iter()
         .find(|d| d.id == id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     // Connect and browse
     let mut client = EthernetIpClient::new(&device.url);
     client
         .connect()
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("EtherNet/IP connection failed: {}", e)))?;
+        .map_err(|e| AppError::bad_gateway(format!("EtherNet/IP connection failed: {}", e)))?;
 
     let tags = client
         .browse_tags()
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("EtherNet/IP browse failed: {}", e)))?;
+        .map_err(|e| AppError::bad_gateway(format!("EtherNet/IP browse failed: {}", e)))?;
 
     client.disconnect().await.ok();
 
@@ -460,21 +460,21 @@ pub async fn start_device(
     let device = devices
         .iter()
         .find(|d| d.id == id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!(
-            "Device is disabled. Enable it first before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device is disabled. Enable it first before starting.",
+        ));
     }
 
     // Load tags for device
     let tags = state.storage.list_enip_tags(device.id).await?;
 
     if tags.is_empty() {
-        return Err(AppError(anyhow::anyhow!(
-            "Device has no tags configured. Add tags before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device has no tags configured. Add tags before starting.",
+        ));
     }
 
     // Convert to runtime config

@@ -104,7 +104,7 @@ pub async fn get_template(
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let template = definitions::get_template(&id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Template not found: {}", id)))?;
+        .ok_or_else(|| AppError::not_found(format!("Template not found: {}", id)))?;
 
     Ok(Json(template))
 }
@@ -123,7 +123,7 @@ pub async fn instantiate_template(
     Json(body): Json<InstantiateRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     let template = definitions::get_template(&id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Template not found: {}", id)))?;
+        .ok_or_else(|| AppError::not_found(format!("Template not found: {}", id)))?;
 
     let instance_counts = body
         .instance_counts
@@ -159,7 +159,7 @@ pub async fn preview_template(
     Json(body): Json<PreviewRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     let template = definitions::get_template(&body.template_id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Template not found: {}", body.template_id)))?;
+        .ok_or_else(|| AppError::not_found(format!("Template not found: {}", body.template_id)))?;
 
     let instance_counts = body
         .instance_counts
