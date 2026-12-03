@@ -321,7 +321,16 @@ pub async fn delete_user_handler(
     {
         return Ok(last_admin_refused("delete"));
     }
-    state.storage.delete_user(id).await?;
+    if let Err(e) = state.storage.delete_user(id).await {
+        // Handovers, notifications and other rows that name the user have no
+        // cascade: the user stays, and the caller is told why.
+        if format!("{e:#}").contains("FOREIGN KEY") {
+            return Err(AppError::conflict(
+                "User cannot be deleted: shift handovers, notifications or other records still name them (FOREIGN KEY)",
+            ));
+        }
+        return Err(e.into());
+    }
     state
         .storage
         .revoke_all_user_refresh_tokens(&user.username)

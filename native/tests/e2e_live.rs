@@ -777,17 +777,32 @@ async fn shell_preferences_notifications_and_edition(url: &str, user: &str, pass
     let operator = format!("e2e_ops_{suffix}");
     let viewer = format!("e2e_view_{suffix}");
     let secret = format!("E2e-{suffix}-notify-pass");
+    let first = format!("E2e-{suffix}-first-pass");
     let mut made = Vec::new();
     for (name, role) in [(&operator, "demo"), (&viewer, "viewer")] {
         let answer: serde_json::Value = admin
             .send_json(
                 Method::POST,
                 "/api/v1/users",
-                &serde_json::json!({ "username": name, "password": secret, "role": role }),
+                &serde_json::json!({ "username": name, "password": first, "role": role }),
             )
             .await
             .expect("create a user");
         made.push(answer["id"].as_i64().expect("the new user's id"));
+        // A password an admin sets must be changed at the first sign-in.
+        let mut fresh = VoltrusApi::new(url);
+        fresh
+            .login(name, &first)
+            .await
+            .expect("the new user signs in with the admin's password");
+        let _: serde_json::Value = fresh
+            .send_json(
+                Method::POST,
+                "/api/v1/auth/change-password",
+                &serde_json::json!({ "old_password": first, "new_password": secret }),
+            )
+            .await
+            .expect("the new user sets their own password");
     }
     let mut ops = VoltrusApi::new(url);
     ops.login(&operator, &secret)
