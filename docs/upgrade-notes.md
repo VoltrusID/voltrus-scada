@@ -4,7 +4,7 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Unreleased
+## v0.54.0
 
 ### Security fixes from the IEC 62443-4-2 review
 
