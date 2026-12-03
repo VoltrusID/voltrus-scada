@@ -6,6 +6,16 @@ page is where such changes are written down. Newest release first.
 
 ## Unreleased
 
+### `voltrus restore` after a crash restored nothing
+
+If the server had been killed or lost power, the database's `-wal` and `-shm`
+files were left next to it. `voltrus restore` replaced `data.db` but left
+those files, and on the next start SQLite applied them to the restored file:
+the server came back with the old data (or a corrupt database) although the
+restore had reported success. Restore now removes the replaced database's
+`-wal` and `-shm` after taking the pre-restore backup. The pre-restore backup
+(`voltrus-pre-restore-<time>.tar.gz`) is now written next to the database
+instead of into the current directory.
 ### Security fixes: MQTT broker sign-in, `db_encryption_key`, dependencies
 
 * **The embedded MQTT broker now checks usernames and passwords.** With

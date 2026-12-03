@@ -106,7 +106,14 @@ pub fn run_restore(opts: RestoreOptions) -> Result<()> {
     // 7. Create pre-restore backup of current state.
     if Path::new(&opts.db_path).exists() {
         println!("Creating pre-restore backup...");
-        let pre_restore_path = format!("voltrus-pre-restore-{}.tar.gz", chrono_now_timestamp());
+        // Next to the database: the current directory of a service is often `/`.
+        let pre_restore_name = format!("voltrus-pre-restore-{}.tar.gz", chrono_now_timestamp());
+        let pre_restore_path = match Path::new(&opts.db_path).parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => {
+                dir.join(&pre_restore_name).to_string_lossy().into_owned()
+            }
+            _ => pre_restore_name,
+        };
         let pre_restore_opts = BackupOptions {
             config_path: opts.config_path.clone(),
             db_path: opts.db_path.clone(),
@@ -194,6 +201,21 @@ pub fn run_restore(opts: RestoreOptions) -> Result<()> {
     let temp_target = format!("{}.restoring", opts.db_path);
     fs::copy(&extracted_db, &temp_target)
         .with_context(|| format!("Failed to prepare database at {}", temp_target))?;
+    // The replaced database's WAL and shared-memory files belong to it, not to
+    // the restored file: left in place, SQLite would apply their frames to the
+    // restored database on the next open and corrupt it. The pre-restore
+    // backup above has already read through them.
+    for suffix in ["-wal", "-shm"] {
+        let stale = format!("{}{suffix}", opts.db_path);
+        match fs::remove_file(&stale) {
+            Ok(()) => println!("  Removed {stale} of the replaced database"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                let _ = fs::remove_file(&temp_target);
+                return Err(e).with_context(|| format!("Failed to remove {stale}"));
+            }
+        }
+    }
     fs::rename(&temp_target, &opts.db_path)
         .with_context(|| format!("Failed to replace database at {}", opts.db_path))?;
 
