@@ -33,14 +33,20 @@ pub async fn get_live(State(state): State<AppState>) -> Json<LiveResponse> {
 #[utoipa::path(
     get,
     path = "/api/v1/health",
-    responses((status = 200, description = "Health check", body = crate::models::HealthResponse)),
+    responses((status = 200, description = "Health check; `devices` only for a signed-in caller", body = crate::models::HealthResponse)),
     tag = "System"
 )]
-pub async fn get_health(State(state): State<AppState>) -> Json<HealthResponse> {
-    let statuses = state.cache.get_statuses().await;
+pub async fn get_health(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Json<HealthResponse> {
+    let devices = match super::auth_middleware::signed_in_user(&state, &headers).await {
+        Some(_) => Some(state.cache.get_statuses().await),
+        None => None,
+    };
     Json(HealthResponse {
         status: "ok".to_string(),
-        devices: statuses,
+        devices,
     })
 }
 

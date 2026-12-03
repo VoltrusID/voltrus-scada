@@ -413,7 +413,7 @@ pub async fn pair_with_code(
     let Some(username) = state.storage.take_mobile_pairing(code).await? else {
         state
             .intrusion_detector
-            .record_401_with_storage(&client_ip, &state.storage)
+            .record_401(&state, &client_ip)
             .await;
         return Ok(unauthorized());
     };

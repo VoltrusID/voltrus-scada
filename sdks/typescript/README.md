@@ -21,7 +21,7 @@ const client = new VoltrusClient({
 });
 
 const health = await client.system.getHealth();
-console.log("online devices:", Object.values(health.devices).filter((s) => s === "online").length);
+console.log("online devices:", Object.values(health.devices ?? {}).filter((s) => s === "online").length);
 
 const live = await client.system.getLive();
 for (const device of live.devices) {

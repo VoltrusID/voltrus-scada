@@ -2,8 +2,8 @@
 
 export interface HealthResponse {
   status: string;
-  /** device id → status ("online" | "offline") */
-  devices: Record<string, string>;
+  /** device id → status ("online" | "offline"); only when signed in (API key or session) */
+  devices?: Record<string, string>;
 }
 
 export interface DeviceSnapshot {
