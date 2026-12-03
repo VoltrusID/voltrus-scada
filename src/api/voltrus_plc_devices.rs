@@ -50,10 +50,10 @@ pub async fn create_device(
     }
 
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device name is required")));
+        return Err(AppError::bad_request("Device name is required"));
     }
     if req.url.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device URL is required")));
+        return Err(AppError::bad_request("Device URL is required"));
     }
 
     super::check_poll_interval(req.interval_ms)?;
@@ -109,7 +109,7 @@ pub async fn get_device(
         .storage
         .get_voltrus_plc_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let tags = state.storage.list_voltrus_plc_tags(id).await?;
     Ok(Json(json!({
@@ -232,7 +232,7 @@ pub async fn create_tag(
     }
 
     if req.variable_name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Variable name is required")));
+        return Err(AppError::bad_request("Variable name is required"));
     }
 
     // Validate variable name — no path traversal or injection characters
@@ -240,9 +240,9 @@ pub async fn create_tag(
         .variable_name
         .contains(|c: char| c.is_whitespace() || c == '/' || c == '\\' || c == '\0' || c == '&')
     {
-        return Err(AppError(anyhow::anyhow!(
-            "Variable name contains invalid characters"
-        )));
+        return Err(AppError::bad_request(
+            "Variable name contains invalid characters",
+        ));
     }
 
     // Look up device name for data source key generation
@@ -250,7 +250,7 @@ pub async fn create_tag(
         .storage
         .get_voltrus_plc_device(device_id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let id = state
         .storage
@@ -264,7 +264,7 @@ pub async fn create_tag(
         .await
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed") {
-                AppError(anyhow::anyhow!("Tag already exists on this device"))
+                AppError::bad_request("Tag already exists on this device")
             } else {
                 AppError(e)
             }
@@ -306,10 +306,10 @@ pub async fn start_device(
         .storage
         .get_voltrus_plc_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!("Device is disabled")));
+        return Err(AppError::bad_request("Device is disabled"));
     }
 
     let tags = state.storage.list_voltrus_plc_tags(id).await?;
@@ -373,10 +373,10 @@ pub async fn restart_device(
         .storage
         .get_voltrus_plc_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!("Device is disabled")));
+        return Err(AppError::bad_request("Device is disabled"));
     }
 
     let tags = state.storage.list_voltrus_plc_tags(id).await?;
@@ -447,14 +447,14 @@ pub async fn write_variable(
         .storage
         .get_voltrus_plc_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let variable_name = body["variable"]
         .as_str()
-        .ok_or_else(|| AppError(anyhow::anyhow!("'variable' field is required")))?;
+        .ok_or_else(|| AppError::bad_request("'variable' field is required"))?;
     let value = body["value"]
         .as_f64()
-        .ok_or_else(|| AppError(anyhow::anyhow!("'value' field must be a number")))?;
+        .ok_or_else(|| AppError::bad_request("'value' field must be a number"))?;
     let reason = body["reason"].as_str().map(str::to_string);
     let signature: Option<crate::models::SignatureInput> = match body.get("signature") {
         Some(v) if !v.is_null() => Some(

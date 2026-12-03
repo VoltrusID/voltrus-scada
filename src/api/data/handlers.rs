@@ -341,19 +341,19 @@ pub async fn export_data(
         .as_deref()
         .map(helpers::parse_time_param)
         .transpose()
-        .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+        .map_err(AppError::bad_request)?;
 
     let to_ts = params
         .to
         .as_deref()
         .map(helpers::parse_time_param)
         .transpose()
-        .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+        .map_err(AppError::bad_request)?;
 
     // Validate aggregation
     let agg = params.aggregation.as_deref().unwrap_or("");
     if !agg.is_empty() && !helpers::validate_aggregation(agg) {
-        return Err(AppError(anyhow::anyhow!(
+        return Err(AppError::bad_request(format!(
             "Invalid aggregation '{}'. Must be one of: avg, min, max, count, sum",
             agg
         )));
@@ -363,12 +363,12 @@ pub async fn export_data(
     // Validate interval — required when aggregation is specified
     let intv = params.interval.as_deref().unwrap_or("");
     if aggregation.is_some() && intv.is_empty() {
-        return Err(AppError(anyhow::anyhow!(
-            "Interval is required when aggregation is specified. Use one of: 1m, 5m, 15m, 1h, 1d"
-        )));
+        return Err(AppError::bad_request(
+            "Interval is required when aggregation is specified. Use one of: 1m, 5m, 15m, 1h, 1d",
+        ));
     }
     if !intv.is_empty() && !helpers::validate_interval(intv) {
-        return Err(AppError(anyhow::anyhow!(
+        return Err(AppError::bad_request(format!(
             "Invalid interval '{}'. Must be one of: 1m, 5m, 15m, 1h, 1d",
             intv
         )));

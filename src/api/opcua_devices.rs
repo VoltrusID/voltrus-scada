@@ -74,15 +74,15 @@ pub async fn create_device(
     }
 
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device name is required")));
+        return Err(AppError::bad_request("Device name is required"));
     }
     if req.url.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device URL is required")));
+        return Err(AppError::bad_request("Device URL is required"));
     }
     if !req.url.starts_with("opc.tcp://") {
-        return Err(AppError(anyhow::anyhow!(
-            "Device URL must start with opc.tcp://"
-        )));
+        return Err(AppError::bad_request(
+            "Device URL must start with opc.tcp://",
+        ));
     }
 
     super::check_poll_interval(req.interval_ms)?;
@@ -158,9 +158,9 @@ pub async fn update_device(
         && !url.is_empty()
         && !url.starts_with("opc.tcp://")
     {
-        return Err(AppError(anyhow::anyhow!(
-            "Device URL must start with opc.tcp://"
-        )));
+        return Err(AppError::bad_request(
+            "Device URL must start with opc.tcp://",
+        ));
     }
 
     if let Some(interval_ms) = req.interval_ms {
@@ -290,10 +290,10 @@ pub async fn add_node(
     }
 
     if req.node_id.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Node ID is required")));
+        return Err(AppError::bad_request("Node ID is required"));
     }
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Node name is required")));
+        return Err(AppError::bad_request("Node name is required"));
     }
 
     // Look up device name for data source key generation
@@ -301,7 +301,7 @@ pub async fn add_node(
     let device = devices
         .iter()
         .find(|d| d.id == device_id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let id = state
         .storage
@@ -316,7 +316,7 @@ pub async fn add_node(
         .await
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed") {
-                AppError(anyhow::anyhow!("Node already exists on this device"))
+                AppError::bad_request("Node already exists on this device")
             } else {
                 AppError(e)
             }
@@ -454,21 +454,21 @@ pub async fn start_device(
     let device = devices
         .iter()
         .find(|d| d.id == id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!(
-            "Device is disabled. Enable it first before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device is disabled. Enable it first before starting.",
+        ));
     }
 
     // Load nodes for device
     let nodes = state.storage.list_opcua_nodes(device.id).await?;
 
     if nodes.is_empty() {
-        return Err(AppError(anyhow::anyhow!(
-            "Device has no nodes configured. Add nodes before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device has no nodes configured. Add nodes before starting.",
+        ));
     }
 
     // Convert to runtime config

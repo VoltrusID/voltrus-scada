@@ -161,11 +161,11 @@ pub async fn reorder_data_sources(
 ) -> Result<impl IntoResponse, AppError> {
     let order: Vec<i64> = body["order"]
         .as_array()
-        .ok_or_else(|| anyhow::anyhow!("order array is required"))?
+        .ok_or_else(|| AppError::bad_request("order array is required"))?
         .iter()
         .map(|v| {
             v.as_i64()
-                .ok_or_else(|| anyhow::anyhow!("order must contain integer IDs"))
+                .ok_or_else(|| AppError::bad_request("order must contain integer IDs"))
         })
         .collect::<Result<Vec<_>, _>>()?;
 

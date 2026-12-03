@@ -645,18 +645,14 @@ pub async fn change_password(
             crate::api::shared_accounts::SHARED_ACCOUNT_REFUSAL,
         ));
     }
-    if body.new_password.len() < 8 {
-        return Ok((
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "Password must be at least 8 characters"})),
-        )
-            .into_response());
+    if let Err(message) = check_password_length(&body.new_password) {
+        return Ok((StatusCode::BAD_REQUEST, Json(json!({"error": message}))).into_response());
     }
     let user = state
         .storage
         .get_user_by_username(&auth.username)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
 
     // Guesses of the current password are counted like wrong signature
     // passwords, so a session left open cannot be used to find it.
@@ -723,9 +719,23 @@ pub async fn change_password(
     Ok(Json(json!({"ok": true})).into_response())
 }
 
-/// The add-on edition's password policy ([`crate::edition::Extension::validate_new_password`]);
-/// the core's own minimum length is checked by each caller first. `Err` is
-/// the message for the user.
+/// Fewest characters (not bytes) a new password may have.
+pub(crate) const MIN_PASSWORD_CHARS: usize = 8;
+
+/// The core's minimum length. `Err` is the message for the user.
+pub(crate) fn check_password_length(new_password: &str) -> Result<(), String> {
+    if new_password.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(format!(
+            "Password must be at least {MIN_PASSWORD_CHARS} characters"
+        ));
+    }
+    Ok(())
+}
+
+/// The policy for every password set through the API, by the user or by an
+/// admin: the core's minimum length, then the add-on edition's policy
+/// ([`crate::edition::Extension::validate_new_password`]). `Err` is the
+/// message for the user.
 pub(crate) async fn check_password_policy(
     state: &AppState,
     username: &str,
@@ -733,6 +743,7 @@ pub(crate) async fn check_password_policy(
     new_password: &str,
     kind: crate::edition::PasswordChangeKind,
 ) -> Result<(), String> {
+    check_password_length(new_password)?;
     let check = crate::edition::PasswordCheck {
         username: username.to_string(),
         role: role.to_string(),

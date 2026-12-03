@@ -38,7 +38,7 @@ pub async fn discover_network(
 
     let discovered = crate::bacnet::discover_devices(timeout_secs)
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("BACnet discover failed: {}", e)))?;
+        .map_err(|e| AppError::bad_gateway(format!("BACnet discover failed: {}", e)))?;
 
     let device_list: Vec<serde_json::Value> = discovered
         .iter()

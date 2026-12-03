@@ -11,6 +11,7 @@ import {
 } from './queries'
 import type { TopicTree, TopicInfo, RecentMessage } from './queries'
 import { inputStyle, btnStyle, tabStyle } from './styles'
+import { useRole } from './RoleContext'
 
 type Tab = 'overview' | 'topics' | 'messages' | 'publish'
 
@@ -143,6 +144,8 @@ function OverviewTab() {
   const startMut = useStartMqttBroker()
   const stopMut = useStopMqttBroker()
   const isRunning = status?.status === 'running'
+  // Start, stop and the configuration are for admins only.
+  const { isAdmin } = useRole()
 
   if (isLoading) {
     return <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>Loading broker status...</div>
@@ -165,7 +168,7 @@ function OverviewTab() {
             </div>
           </div>
         </div>
-        <button
+        {isAdmin && <button
           onClick={() => isRunning ? stopMut.mutate() : startMut.mutate()}
           disabled={startMut.isPending || stopMut.isPending}
           style={{
@@ -177,7 +180,7 @@ function OverviewTab() {
           {startMut.isPending || stopMut.isPending
             ? (isRunning ? 'Stopping...' : 'Starting...')
             : (isRunning ? 'Stop' : 'Start')}
-        </button>
+        </button>}
       </div>
 
       {/* Connected Clients */}
@@ -696,6 +699,7 @@ export function MqttBrokerPanel({ onClose, embedded }: { onClose: () => void; em
   const [tab, setTab] = useState<Tab>('overview')
   const [showConfig, setShowConfig] = useState(false)
   const { data: status } = useMqttBrokerStatus()
+  const { isAdmin } = useRole()
   const isRunning = status?.status === 'running'
 
   const tabs: { key: Tab; label: string; disabled?: boolean }[] = [
@@ -731,12 +735,14 @@ export function MqttBrokerPanel({ onClose, embedded }: { onClose: () => void; em
             </button>
           ))}
         </div>
-        <button style={{ ...btnStyle, fontSize: 12 }} onClick={() => setShowConfig(s => !s)}>
-          {showConfig ? 'Hide Config' : 'Config'}
-        </button>
+        {isAdmin && (
+          <button style={{ ...btnStyle, fontSize: 12 }} onClick={() => setShowConfig(s => !s)}>
+            {showConfig ? 'Hide Config' : 'Config'}
+          </button>
+        )}
       </div>
 
-      {showConfig ? (
+      {showConfig && isAdmin ? (
         <ConfigPanel show={showConfig} onClose={() => setShowConfig(false)} />
       ) : (
         <div style={{ flex: 1, overflow: 'auto' }}>

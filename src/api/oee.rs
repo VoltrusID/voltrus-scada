@@ -7,7 +7,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::api::AppState;
+use crate::api::{AppError, AppState};
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct OeeMetricsQuery {
@@ -60,11 +60,7 @@ pub async fn get_oee_metrics(
                     .map(str::to_string);
             (HttpStatus::OK, Json(json!(metrics))).into_response()
         }
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to calculate OEE: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to calculate OEE")).into_response(),
     }
 }
 
@@ -90,11 +86,7 @@ pub async fn list_downtime(
         .await
     {
         Ok(events) => (HttpStatus::OK, Json(json!(events))).into_response(),
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to list downtime events: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to list downtime events")).into_response(),
     }
 }
 
@@ -148,17 +140,9 @@ pub async fn create_downtime(
                 Json(json!({"error": "Downtime event created but could not be retrieved"})),
             )
                 .into_response(),
-            Err(e) => (
-                HttpStatus::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": format!("Failed to retrieve downtime event: {}", e)})),
-            )
-                .into_response(),
+            Err(e) => AppError(e.context("Failed to retrieve downtime event")).into_response(),
         },
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to create downtime event: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to create downtime event")).into_response(),
     }
 }
 
@@ -189,11 +173,7 @@ pub async fn close_downtime(
         .await
     {
         Ok(()) => (HttpStatus::OK, Json(json!({"ok": true, "id": id}))).into_response(),
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to close downtime event: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to close downtime event")).into_response(),
     }
 }
 
@@ -211,11 +191,7 @@ pub async fn close_downtime(
 pub async fn list_shifts(State(state): State<AppState>) -> impl IntoResponse {
     match state.storage.list_shifts().await {
         Ok(shifts) => (HttpStatus::OK, Json(json!(shifts))).into_response(),
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to list shifts: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to list shifts")).into_response(),
     }
 }
 
@@ -300,17 +276,9 @@ pub async fn create_shift(
                         .into_response(),
                 }
             }
-            Err(e) => (
-                HttpStatus::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": format!("Failed to retrieve shifts: {}", e)})),
-            )
-                .into_response(),
+            Err(e) => AppError(e.context("Failed to retrieve shifts")).into_response(),
         },
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to create shift: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to create shift")).into_response(),
     }
 }
 
@@ -331,10 +299,6 @@ pub async fn create_shift(
 pub async fn delete_shift(State(state): State<AppState>, Path(id): Path<i64>) -> impl IntoResponse {
     match state.storage.delete_shift(id).await {
         Ok(()) => (HttpStatus::NO_CONTENT, "").into_response(),
-        Err(e) => (
-            HttpStatus::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to delete shift: {}", e)})),
-        )
-            .into_response(),
+        Err(e) => AppError(e.context("Failed to delete shift")).into_response(),
     }
 }

@@ -4,6 +4,7 @@ import { ShortcutsConfigPanel } from '../ShortcutsConfigPanel'
 import type { BrandingSettings } from '../edition'
 import type { Screen } from '../types'
 import { UnifiedBell } from './UnifiedBell'
+import { useRole } from '../RoleContext'
 
 const useIsMobile = () => {
   const [mobile, setMobile] = useState(window.innerWidth <= 768)
@@ -278,6 +279,8 @@ export function AppHeader({
   onAddSource, canAddSource, onAutoArrange,
   editLabel, onToggleEditMode,
 }: Props) {
+  // `isAdmin` above is any role that configures; the audit log is for admins only.
+  const { isAdmin: isStrictAdmin } = useRole()
   const isMobile = useIsMobile()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const closeDrawer = useCallback(() => setDrawerOpen(false), [])
@@ -311,8 +314,8 @@ export function AppHeader({
       { label: 'Node-RED Import', icon: Icons.layers, onClick: onNodeRedWizardClick },
       { label: 'MQTT Broker', icon: Icons.mail, onClick: onMqttPanelClick },
       { label: 'EDR Compat', icon: Icons.shield, onClick: onEdrPanelClick },
-      { label: 'Audit Log', icon: Icons.audit, onClick: onAuditPanelToggle },
     )
+    if (isStrictAdmin) actionItems.push({ label: 'Audit Log', icon: Icons.audit, onClick: onAuditPanelToggle })
   } else if (canOperate) {
     actionItems.push(flowsItem)
   }
@@ -662,9 +665,11 @@ export function AppHeader({
                 <button style={drawerItemStyle} onClick={() => { closeDrawer(); onEdrPanelClick(); }}>
                   {Icons.shield}<span>EDR Compat</span>
                 </button>
-                <button style={drawerItemStyle} onClick={() => { closeDrawer(); onAuditPanelToggle(); }}>
-                  {Icons.audit}<span>Audit Log</span>
-                </button>
+                {isStrictAdmin && (
+                  <button style={drawerItemStyle} onClick={() => { closeDrawer(); onAuditPanelToggle(); }}>
+                    {Icons.audit}<span>Audit Log</span>
+                  </button>
+                )}
               </>
             )}
           </div>

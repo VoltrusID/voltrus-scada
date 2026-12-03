@@ -35,7 +35,9 @@ pub fn role_allows_operation(role: &str) -> bool {
 
 /// Roles that may change the configuration (devices, tags, screens, flows,
 /// recipes, settings): admin, demo, and the write-capable "integration" API
-/// key role. Plain "api" keys stay read-only.
+/// key role. Plain "api" keys stay read-only. Settings that hold secrets
+/// (SMTP, AI provider, webhooks, MQTT broker), egress jobs and the audit log
+/// are admin-only routes.
 pub fn role_allows_configuration(role: &str) -> bool {
     matches!(role, "admin" | "demo" | "integration")
 }

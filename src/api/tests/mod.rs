@@ -44,6 +44,7 @@ mod scada_layout;
 mod scan_network;
 mod screen_round_trip;
 mod scripts;
+mod secret_settings;
 mod secrets;
 mod security_rules;
 mod shared_accounts;

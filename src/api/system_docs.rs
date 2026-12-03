@@ -553,13 +553,13 @@ pub async fn get_config_diff(
         .get_config_snapshot(query.from)
         .await
         .map_err(AppError)?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Snapshot {} not found", query.from)))?;
+        .ok_or_else(|| AppError::not_found(format!("Snapshot {} not found", query.from)))?;
     let to = state
         .storage
         .get_config_snapshot(query.to)
         .await
         .map_err(AppError)?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Snapshot {} not found", query.to)))?;
+        .ok_or_else(|| AppError::not_found(format!("Snapshot {} not found", query.to)))?;
 
     let from_data: serde_json::Value =
         serde_json::from_str(&from.snapshot_data).unwrap_or_default();

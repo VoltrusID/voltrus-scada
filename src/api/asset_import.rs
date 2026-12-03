@@ -114,7 +114,7 @@ pub async fn upload_import(
         }
     }
 
-    let bytes = file_bytes.ok_or_else(|| AppError(anyhow::anyhow!("No file uploaded")))?;
+    let bytes = file_bytes.ok_or_else(|| AppError::bad_request("No file uploaded"))?;
     let original_name = file_name.unwrap_or_else(|| "unknown".to_string());
 
     let rows = if original_name.to_lowercase().ends_with(".xlsx")
@@ -187,11 +187,17 @@ fn parse_csv(bytes: &[u8]) -> Result<Vec<HashMap<String, String>>, AppError> {
         .flexible(true)
         .from_reader(content.as_bytes());
 
-    let headers: Vec<String> = reader.headers()?.iter().map(|h| h.to_string()).collect();
+    let headers: Vec<String> = reader
+        .headers()
+        .map_err(|e| AppError::bad_request(format!("Could not read the CSV: {e}")))?
+        .iter()
+        .map(|h| h.to_string())
+        .collect();
 
     let mut rows = Vec::new();
     for record in reader.records() {
-        let record = record?;
+        let record =
+            record.map_err(|e| AppError::bad_request(format!("Could not read the CSV: {e}")))?;
         let mut row = HashMap::new();
         for (i, val) in record.iter().enumerate() {
             if let Some(header) = headers.get(i)
@@ -212,8 +218,8 @@ fn parse_xlsx(bytes: &[u8]) -> Result<Vec<HashMap<String, String>>, AppError> {
     use calamine::{DataType, Reader, open_workbook_from_rs};
 
     let cursor = std::io::Cursor::new(bytes);
-    let mut workbook: calamine::Xlsx<_> =
-        open_workbook_from_rs(cursor).map_err(|e| anyhow::anyhow!("{}", e))?;
+    let mut workbook: calamine::Xlsx<_> = open_workbook_from_rs(cursor)
+        .map_err(|e| AppError::bad_request(format!("Could not read the workbook: {e}")))?;
 
     let sheet_names = workbook.sheet_names().to_vec();
     if sheet_names.is_empty() {
@@ -222,7 +228,7 @@ fn parse_xlsx(bytes: &[u8]) -> Result<Vec<HashMap<String, String>>, AppError> {
 
     let range = workbook
         .worksheet_range(&sheet_names[0])
-        .map_err(|e| anyhow::anyhow!("{}", e))?;
+        .map_err(|e| AppError::bad_request(format!("Could not read the workbook: {e}")))?;
 
     let mut rows = Vec::new();
     let mut headers: Vec<Option<String>> = Vec::new();
@@ -280,11 +286,11 @@ pub async fn confirm_import(
         let entry = store
             .as_mut()
             .and_then(|s| s.remove(import_id))
-            .ok_or_else(|| AppError(anyhow::anyhow!("Import preview not found or expired")))?;
+            .ok_or_else(|| AppError::not_found("Import preview not found or expired"))?;
 
         // Check expiry
         if entry.created_at.elapsed().as_secs() > PREVIEW_TTL_SECS {
-            return Err(AppError(anyhow::anyhow!("Import preview has expired")));
+            return Err(AppError::bad_request("Import preview has expired"));
         }
 
         entry.rows

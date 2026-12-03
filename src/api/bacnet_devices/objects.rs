@@ -68,7 +68,7 @@ pub async fn add_object(
         "multiStateValue",
     ];
     if !valid_types.contains(&req.object_type.as_str()) {
-        return Err(AppError(anyhow::anyhow!(
+        return Err(AppError::bad_request(format!(
             "Invalid object_type '{}'. Must be one of: {}",
             req.object_type,
             valid_types.join(", ")
@@ -80,7 +80,7 @@ pub async fn add_object(
     let device = devices
         .iter()
         .find(|d| d.id == device_id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let id = state
         .storage
@@ -97,7 +97,7 @@ pub async fn add_object(
         .await
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed") {
-                AppError(anyhow::anyhow!("Object already exists on this device"))
+                AppError::bad_request("Object already exists on this device")
             } else {
                 AppError(e)
             }
@@ -190,11 +190,11 @@ pub async fn browse_device(
     let device = devices
         .iter()
         .find(|d| d.id == id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let objects = crate::bacnet::browse_objects(&device.ip, device.port, device.device_instance)
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("BACnet browse failed: {}", e)))?;
+        .map_err(|e| AppError::bad_gateway(format!("BACnet browse failed: {}", e)))?;
 
     let object_list: Vec<serde_json::Value> = objects
         .iter()

@@ -86,7 +86,15 @@ impl ToolError {
 
 impl From<anyhow::Error> for ToolError {
     fn from(e: anyhow::Error) -> Self {
-        Self(format!("{e:#}"))
+        use crate::api::{Forbidden, Rejected, RejectedJson};
+        if e.downcast_ref::<Forbidden>().is_some()
+            || e.downcast_ref::<Rejected>().is_some()
+            || e.downcast_ref::<RejectedJson>().is_some()
+        {
+            return Self(format!("{e:#}"));
+        }
+        let error_id = crate::api::log_internal_error(&e);
+        Self(format!("Internal server error (error ID {error_id})"))
     }
 }
 

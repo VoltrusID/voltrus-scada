@@ -115,7 +115,9 @@ export async function fetchOk(url: string, init?: RequestInit): Promise<Response
   const r = await fetchSigned(url, init)
   if (!r.ok) {
     const body = await r.json().catch(() => ({}))
-    throw new Error(body.error || `Request failed: ${r.status}`)
+    const message = body.error || `Request failed: ${r.status}`
+    // A 500 carries an ID to quote; the details are in the server log.
+    throw new Error(body.error_id ? `${message} (error ID ${body.error_id})` : message)
   }
   return r
 }

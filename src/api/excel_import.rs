@@ -88,7 +88,7 @@ pub async fn import_excel(
         }
     }
 
-    let bytes = file_bytes.ok_or_else(|| AppError(anyhow::anyhow!("No file uploaded")))?;
+    let bytes = file_bytes.ok_or_else(|| AppError::bad_request("No file uploaded"))?;
     let original_name = file_name.unwrap_or_else(|| "data.xlsx".to_string());
 
     let lower_name = original_name.to_lowercase();
@@ -106,7 +106,7 @@ pub async fn import_excel(
 
     let cursor = Cursor::new(bytes);
     let mut workbook = open_workbook_auto_from_rs(cursor)
-        .map_err(|e| AppError(anyhow::anyhow!("Failed to open Excel file: {}", e)))?;
+        .map_err(|e| AppError::bad_request(format!("Failed to open Excel file: {}", e)))?;
 
     let available_sheets: Vec<String> = workbook.sheet_names().to_vec();
 
@@ -137,11 +137,7 @@ pub async fn import_excel(
     };
 
     let range = workbook.worksheet_range(&sheet_name).map_err(|e| {
-        AppError(anyhow::anyhow!(
-            "Failed to read sheet '{}': {}",
-            sheet_name,
-            e
-        ))
+        AppError::bad_request(format!("Failed to read sheet '{}': {}", sheet_name, e))
     })?;
 
     let mut rows_iter = range.rows();
@@ -161,7 +157,9 @@ pub async fn import_excel(
     let column_mapping = match &params.column_mapping {
         Some(json_str) => {
             let provided: std::collections::HashMap<String, usize> = serde_json::from_str(json_str)
-                .map_err(|e| AppError(anyhow::anyhow!("Invalid column_mapping JSON: {}", e)))?;
+                .map_err(|e| {
+                    AppError::bad_request(format!("Invalid column_mapping JSON: {}", e))
+                })?;
             for (key, &idx) in &provided {
                 if idx >= headers.len() {
                     return Ok((

@@ -115,14 +115,13 @@ pub async fn create_modbus_device(
     let endianness = body["endianness"].as_str().unwrap_or("big").to_string();
 
     if id.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device ID is required")));
+        return Err(AppError::bad_request("Device ID is required"));
     }
     if ip.is_empty() {
-        return Err(AppError(anyhow::anyhow!("IP address is required")));
+        return Err(AppError::bad_request("IP address is required"));
     }
 
-    let registers =
-        ModbusRegisterInput::parse_all(&body).map_err(|e| AppError(anyhow::anyhow!(e)))?;
+    let registers = ModbusRegisterInput::parse_all(&body).map_err(AppError::bad_request)?;
 
     state
         .storage
@@ -200,9 +199,7 @@ pub async fn update_modbus_device(
     // only its current registers (an editor sending the whole device back).
     let registers = match body.get("registers") {
         None | Some(serde_json::Value::Null) => None,
-        Some(_) => {
-            Some(ModbusRegisterInput::parse_all(&body).map_err(|e| AppError(anyhow::anyhow!(e)))?)
-        }
+        Some(_) => Some(ModbusRegisterInput::parse_all(&body).map_err(AppError::bad_request)?),
     };
     let write_registers = match &registers {
         Some(regs) => super::template_links::registers_to_write(&state, &id, regs).await?,
@@ -286,8 +283,7 @@ pub async fn replace_registers(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, AppError> {
     super::strict::check_items(&body, "registers", &super::strict::MODBUS_REGISTER)?;
-    let registers =
-        ModbusRegisterInput::parse_all(&body).map_err(|e| AppError(anyhow::anyhow!(e)))?;
+    let registers = ModbusRegisterInput::parse_all(&body).map_err(AppError::bad_request)?;
     if !super::template_links::registers_to_write(&state, &id, &registers).await? {
         return Ok(Json(json!({"ok": true})));
     }
@@ -326,7 +322,7 @@ pub async fn restart_poller(
     let configs = state.storage.get_all_device_configs().await?;
     let dc = match configs.iter().find(|c| c.id == id) {
         Some(c) => c,
-        None => return Err(AppError(anyhow::anyhow!("Device not found"))),
+        None => return Err(AppError::not_found("Device not found")),
     };
     state.poller_manager.restart(dc.clone()).await;
     Ok(Json(json!({"ok": true})))

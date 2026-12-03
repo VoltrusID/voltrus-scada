@@ -137,18 +137,18 @@ pub async fn get_spc(
         "cusum" => {
             let result =
                 analytics::spc::spc_calculations::cusum(&values, 0.0, 0.5, 4.0, &timestamps)
-                    .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+                    .map_err(AppError::bad_request)?;
             serde_json::to_value(result).unwrap_or_default()
         }
         "ewma" => {
             let result = analytics::spc::spc_calculations::ewma(&values, 0.0, 0.2, &timestamps)
-                .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+                .map_err(AppError::bad_request)?;
             serde_json::to_value(result).unwrap_or_default()
         }
         _ => {
             let (xbar, r) =
                 analytics::spc::spc_calculations::xbar_r(&values, q.subgroup_size, &timestamps)
-                    .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+                    .map_err(AppError::bad_request)?;
             serde_json::json!({"xbar": xbar, "r": r})
         }
     };
@@ -195,7 +195,7 @@ pub async fn get_histogram(
     let values: Vec<f64> = rows.iter().map(|(_, v)| *v).collect();
 
     let result = analytics::histogram::compute_histogram(&values, q.bins, q.lsl, q.usl)
-        .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+        .map_err(AppError::bad_request)?;
 
     Ok(Json(result))
 }
@@ -232,7 +232,7 @@ pub async fn get_run_chart(
     let timestamps: Vec<i64> = rows.iter().map(|(t, _)| *t).collect();
 
     let result = analytics::runchart::compute_run_chart(&values, &timestamps)
-        .map_err(|e| AppError(anyhow::anyhow!(e)))?;
+        .map_err(AppError::bad_request)?;
 
     Ok(Json(result))
 }

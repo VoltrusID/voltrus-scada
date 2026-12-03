@@ -120,7 +120,7 @@ pub async fn get_annotation(
         .storage
         .get_annotation(id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("Annotation not found"))?;
+        .ok_or_else(|| AppError::not_found("Annotation not found"))?;
 
     Ok(Json(json!(annotation)))
 }
@@ -149,7 +149,7 @@ pub async fn update_annotation(
         .storage
         .get_annotation(id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("Annotation not found"))?;
+        .ok_or_else(|| AppError::not_found("Annotation not found"))?;
 
     state.storage.update_annotation(id, &req).await?;
 
@@ -178,7 +178,7 @@ pub async fn delete_annotation(
         .storage
         .get_annotation(id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("Annotation not found"))?;
+        .ok_or_else(|| AppError::not_found("Annotation not found"))?;
 
     state.storage.delete_annotation(id).await?;
 
