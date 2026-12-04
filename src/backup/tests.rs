@@ -368,3 +368,89 @@ fn test_restore_creates_pre_restore_backup() {
     let cfg = fs::read_to_string(&existing_config).unwrap();
     assert!(cfg.contains("server_port: 8080"));
 }
+
+#[test]
+fn test_restore_ignores_stale_wal_of_replaced_database() {
+    // A server killed (or a power cut) leaves data.db-wal and -shm next to
+    // the database. Restore must not let SQLite apply those frames to the
+    // restored file.
+    let tmp_dir = tempfile::tempdir().unwrap();
+    let existing_db = tmp_dir.path().join("data.db");
+    let existing_config = tmp_dir.path().join("config.yaml");
+    let conn = Connection::open(&existing_db).unwrap();
+    conn.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+         CREATE TABLE existing (val TEXT);",
+    )
+    .unwrap();
+    for i in 0..200 {
+        conn.execute(
+            "INSERT INTO existing (val) VALUES (?1)",
+            [format!("old_{i:0>400}")],
+        )
+        .unwrap();
+    }
+    // Leave the WAL behind as a crashed process would.
+    std::mem::forget(conn);
+    assert!(tmp_dir.path().join("data.db-wal").exists());
+    fs::write(&existing_config, "server_port: 9999\n").unwrap();
+
+    let backup_dir = tempfile::tempdir().unwrap();
+    let source_db = backup_dir.path().join("data.db");
+    let source_config = backup_dir.path().join("config.yaml");
+    let conn2 = Connection::open(&source_db).unwrap();
+    conn2
+        .execute_batch(
+            "CREATE TABLE test (id INTEGER PRIMARY KEY, val TEXT);
+             INSERT INTO test (val) VALUES ('new_data');",
+        )
+        .unwrap();
+    drop(conn2);
+    fs::write(&source_config, "server_port: 8080\n").unwrap();
+    let archive_path = backup_dir.path().join("backup.tar.gz");
+    run_backup(BackupOptions {
+        config_path: source_config.to_str().unwrap().to_string(),
+        db_path: source_db.to_str().unwrap().to_string(),
+        output_path: Some(archive_path.to_str().unwrap().to_string()),
+    })
+    .unwrap();
+
+    run_restore(RestoreOptions {
+        archive_path: archive_path.to_str().unwrap().to_string(),
+        config_path: existing_config.to_str().unwrap().to_string(),
+        db_path: existing_db.to_str().unwrap().to_string(),
+        force: true,
+    })
+    .unwrap();
+
+    let conn3 = Connection::open(&existing_db).unwrap();
+    let check: String = conn3
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    let val: String = conn3
+        .query_row("SELECT val FROM test WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(val, "new_data");
+    let old_tables: i64 = conn3
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'existing'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(old_tables, 0);
+
+    // The pre-restore backup goes next to the database, not into the
+    // current directory.
+    let pre: Vec<_> = fs::read_dir(tmp_dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("voltrus-pre-restore-")
+        })
+        .collect();
+    assert_eq!(pre.len(), 1);
+}

@@ -7,22 +7,36 @@ targets = [
 [advisories]
 version = 2
 yanked = "warn"
-# REVIEW QUARTERLY — Last reviewed: May 2026
+# Every entry says why it is accepted and what would end it. CI runs this
+# check on every push and nightly (ci.yml, job "deny"), so a new advisory
+# fails the build instead of waiting for this review.
+# REVIEW QUARTERLY. Last reviewed: 2026-12-03. Next: 2027-03.
 # Check each advisory for upstream fixes at https://rustsec.org/advisories/
 ignore = [
-    # rsa: Marvin Attack — no fix available, transitive dep
-    # Review: check if rsa crate has patched version
+    # rsa: Marvin Attack (timing side channel in RSA decryption). No fixed
+    # release. Transitive via async-opcua-crypto for OPC UA security policies.
+    # Review: rsa 0.10 or an async-opcua release that moves to another crate.
     "RUSTSEC-2023-0071",
-    # atomic-polyfill: unmaintained — transitive via opcua
-    # Review: check if opcua has migrated away from atomic-polyfill
-    "RUSTSEC-2023-0089",
-    # rustls-pemfile is unmaintained — upstream dependency of reqwest/rustls
-    # Review: check if reqwest has updated
+    # rustls-pemfile is unmaintained. Transitive via reqwest/rustls.
+    # Review: check if reqwest has updated.
     "RUSTSEC-2025-0134",
-    # crossbeam-epoch: invalid pointer dereference — transitive via rumqttd
+    # crossbeam-epoch: invalid pointer dereference. Transitive via rumqttd
     # (embedded broker). No fix: rumqttd 0.20 pins crossbeam-epoch 0.9.x.
     # Review: check rumqttd releases for a crossbeam-epoch bump.
     "RUSTSEC-2026-0204",
+    # chrono is unmaintained (no vulnerability). Used by async-opcua and
+    # bacnet-rs. Review: replacement by those crates (jiff or time).
+    "RUSTSEC-2026-0543",
+    # pin-utils is unmaintained (no vulnerability). Transitive via
+    # futures-util. Review: futures-util release without it.
+    "RUSTSEC-2026-0441",
+    # smallstr is unmaintained (no vulnerability). Transitive via yrs
+    # (Designer collaboration). Review: yrs releases.
+    "RUSTSEC-2026-0215",
+    # unsafe-libyaml is unmaintained (no vulnerability). Via serde_yaml_neo,
+    # which parses config.yaml and project files written by the operator.
+    # Review: move to a maintained YAML parser.
+    "RUSTSEC-2024-0449",
 ]
 
 [bans]

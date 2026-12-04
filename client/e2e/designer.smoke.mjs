@@ -395,14 +395,18 @@ await shot('21-published-indicator')
 step('operators see the published screen, not later draft edits')
 const opName = `smoke-operator-${Date.now()}`
 const opPassword = 'Smoke-Operator-2026!'
-const created = await context.request.post(`${BASE}/api/v1/users`, { data: { username: opName, password: opPassword, role: 'operator' } })
+const opFirst = 'Smoke-Operator-first-2026!'
+const created = await context.request.post(`${BASE}/api/v1/users`, { data: { username: opName, password: opFirst, role: 'operator' } })
 assert.equal(created.status(), 200, `operator created: ${await created.text()}`)
 const opId = (await created.json()).id
 // Its own cookies: a second browser context.
 const operator = await browser.newContext()
 try {
-  const opLogin = await operator.request.post(`${BASE}/api/v1/auth/login`, { data: { username: opName, password: opPassword } })
+  const opLogin = await operator.request.post(`${BASE}/api/v1/auth/login`, { data: { username: opName, password: opFirst } })
   assert.equal(opLogin.status(), 200, 'operator login')
+  // A password an admin sets must be changed at the first sign-in.
+  const opChange = await operator.request.post(`${BASE}/api/v1/auth/change-password`, { data: { old_password: opFirst, new_password: opPassword } })
+  assert.equal(opChange.status(), 200, `operator sets their own password: ${await opChange.text()}`)
   let opView = await layoutRows(SCREEN, operator.request)
   assert.equal(opView.view, 'published')
   assert.equal(xOf(opView), x0 + 10)

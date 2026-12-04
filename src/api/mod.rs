@@ -76,6 +76,8 @@ mod tag_tree;
 mod telemetry_delete;
 #[cfg(feature = "modbus")]
 pub(crate) mod template_links;
+#[cfg(feature = "modbus")]
+pub(crate) mod traffic;
 pub(crate) mod ui;
 mod user_notifications;
 mod vertical_templates;
@@ -158,8 +160,10 @@ impl std::fmt::Display for Forbidden {
 
 impl std::error::Error for Forbidden {}
 
-/// Marker error for a request answered with a client-error status other than
-/// 403 (see [`AppError::bad_request`], [`AppError::not_found`]).
+/// Marker error answered with its status and message as is: a client error
+/// other than 403 (see [`AppError::bad_request`], [`AppError::not_found`]), or
+/// a 5xx whose message was written for the user. Any other error is answered
+/// 500 with a generic message.
 #[derive(Debug)]
 pub struct Rejected(pub StatusCode, pub String);
 
@@ -202,6 +206,23 @@ impl AppError {
     pub fn not_found(message: impl Into<String>) -> Self {
         AppError(anyhow::Error::new(Rejected(
             StatusCode::NOT_FOUND,
+            message.into(),
+        )))
+    }
+
+    /// An error answered with 409 and `{"error": message}`.
+    pub fn conflict(message: impl Into<String>) -> Self {
+        AppError(anyhow::Error::new(Rejected(
+            StatusCode::CONFLICT,
+            message.into(),
+        )))
+    }
+
+    /// An error answered with 502 and `{"error": message}`: a device or
+    /// server this one talks to failed, and the message says how.
+    pub fn bad_gateway(message: impl Into<String>) -> Self {
+        AppError(anyhow::Error::new(Rejected(
+            StatusCode::BAD_GATEWAY,
             message.into(),
         )))
     }
@@ -295,10 +316,24 @@ impl AppError {
         } else if let Some(Rejected(status, _)) = self.0.downcast_ref::<Rejected>() {
             *status
         } else {
-            StatusCode::INTERNAL_SERVER_ERROR
+            let error_id = log_internal_error(&self.0);
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": "Internal server error", "error_id": error_id})),
+            )
+                .into_response();
         };
         (status, Json(json!({"error": format!("{:#}", self.0)}))).into_response()
     }
+}
+
+/// Log an unexpected error under a fresh ID and return the ID, for the client
+/// to quote. The error chain can hold SQL, file paths and other internals, so
+/// it goes to the log only.
+pub(crate) fn log_internal_error(err: &anyhow::Error) -> String {
+    let error_id = hex::encode(rand::random::<[u8; 6]>());
+    tracing::error!(error_id = %error_id, "request failed: {err:#}");
+    error_id
 }
 
 impl<E: Into<anyhow::Error>> From<E> for AppError {
@@ -370,6 +405,19 @@ async fn node_role_middleware(req: Request, next: Next) -> axum::response::Respo
 }
 
 // --- Protocol route helper functions (cfg-gated) ---
+
+/// Protocol traffic (docs/traffic.md). It can carry setpoints and other plant
+/// data, so it is for the roles that operate the plant: operators read it when
+/// troubleshooting a device; viewers and read-only `api` keys may not.
+fn operator_traffic_routes() -> Router<AppState> {
+    let r = Router::new();
+    #[cfg(feature = "modbus")]
+    let r = r.route(
+        "/api/v1/devices/{id}/traffic",
+        get(traffic::get_device_traffic),
+    );
+    r
+}
 
 #[cfg(feature = "modbus")]
 fn modbus_routes() -> Router<AppState> {
@@ -662,8 +710,9 @@ fn mqtt_broker_routes() -> Router<AppState> {
     Router::new().route("/api/v1/mqtt-broker/status", get(mqtt_broker::get_status))
 }
 
+/// Broker configuration (user passwords included), start and stop: admin only.
 #[cfg(feature = "mqtt-broker")]
-fn mqtt_broker_admin_routes() -> Router<AppState> {
+fn mqtt_broker_control_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/v1/mqtt-broker/config",
@@ -671,6 +720,11 @@ fn mqtt_broker_admin_routes() -> Router<AppState> {
         )
         .route("/api/v1/mqtt-broker/start", post(mqtt_broker::start_broker))
         .route("/api/v1/mqtt-broker/stop", post(mqtt_broker::stop_broker))
+}
+
+#[cfg(feature = "mqtt-broker")]
+fn mqtt_broker_admin_routes() -> Router<AppState> {
+    Router::new()
         .route("/api/v1/mqtt-broker/topics", get(mqtt_broker::get_topics))
         .route(
             "/api/v1/mqtt-broker/topics/{topic}/messages",
@@ -1176,6 +1230,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/v1/oee/downtime", post(oee::create_downtime))
         .route("/api/v1/oee/downtime/{id}/close", put(oee::close_downtime))
         .merge(ext_routes.operate)
+        .merge(operator_traffic_routes())
         .layer(middleware::from_fn(operator_allowed_middleware))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -1195,16 +1250,8 @@ pub fn create_router(state: AppState) -> Router {
             put(analytics::update_custom_metric).delete(analytics::delete_custom_metric),
         )
         .route(
-            "/api/v1/settings/smtp",
-            get(smtp_settings::get_smtp_config).put(smtp_settings::update_smtp_config),
-        )
-        .route(
             "/api/v1/mobile/settings",
             get(mobile::get_settings).put(mobile::put_settings),
-        )
-        .route(
-            "/api/v1/settings/smtp/test",
-            post(smtp_settings::test_smtp_connection),
         )
         .route(
             "/api/v1/settings/alarm-cooldown",
@@ -1320,9 +1367,6 @@ pub fn create_router(state: AppState) -> Router {
             patch(firmware_catalog::update_firmware_catalog)
                 .delete(firmware_catalog::delete_firmware_catalog),
         )
-        // Audit log routes
-        .route("/api/v1/audit", get(audit_log::list_audit_logs))
-        .route("/api/v1/audit/export", get(audit_log::export_audit_csv))
         // Annotation routes
         .route("/api/v1/annotations", post(annotations::create_annotation))
         .route(
@@ -1340,11 +1384,6 @@ pub fn create_router(state: AppState) -> Router {
             post(import_nodered::import_node_red),
         )
         // AI Copilot: these call the configured LLM and spend its credit.
-        .route("/api/v1/ai/settings", put(ai_copilot::update_ai_settings))
-        .route(
-            "/api/v1/ai/settings/test",
-            post(ai_copilot::test_ai_settings),
-        )
         .route(
             "/api/v1/ai/generate/register-map",
             post(ai_copilot::generate_register_map),
@@ -1368,33 +1407,6 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/api/v1/ai/generate/from-template",
             post(ai_copilot::generate_from_template),
-        )
-        // Integration admin routes
-        .route(
-            "/api/v1/egress/jobs",
-            get(integration::list_egress_jobs).post(integration::create_egress_job),
-        )
-        .route(
-            "/api/v1/egress/jobs/{id}",
-            get(integration::get_egress_job)
-                .put(integration::update_egress_job)
-                .delete(integration::delete_egress_job),
-        )
-        .route(
-            "/api/v1/egress/jobs/{id}/run",
-            post(integration::run_egress_job),
-        )
-        .route(
-            "/api/v1/integration/webhooks/outbound",
-            post(integration::create_outbound_webhook),
-        )
-        .route(
-            "/api/v1/integration/webhooks/outbound/{id}",
-            delete(integration::delete_outbound_webhook),
-        )
-        .route(
-            "/api/v1/integration/webhooks/outbound/{id}/test",
-            post(integration::test_outbound_webhook),
         )
         .route(
             "/api/v1/ai/proposals/{id}/approve",
@@ -1629,10 +1641,56 @@ pub fn create_router(state: AppState) -> Router {
             cookie_auth_middleware,
         ));
 
-    // Strictly admin-only routes (users, roles, API keys, security, compliance)
+    // Strictly admin-only routes (users, roles, API keys, security, compliance,
+    // and settings that hold secrets or reach outside the plant network).
     // Demo users CANNOT access these.
     let admin_protected = Router::new()
+        .route("/api/v1/audit", get(audit_log::list_audit_logs))
+        .route("/api/v1/audit/export", get(audit_log::export_audit_csv))
         .route("/api/v1/audit/verify", get(audit_log::verify_audit_chain))
+        // Settings that hold a secret (SMTP password, AI provider key), and
+        // the test calls that use it.
+        .route(
+            "/api/v1/settings/smtp",
+            get(smtp_settings::get_smtp_config).put(smtp_settings::update_smtp_config),
+        )
+        .route(
+            "/api/v1/settings/smtp/test",
+            post(smtp_settings::test_smtp_connection),
+        )
+        .route("/api/v1/ai/settings", put(ai_copilot::update_ai_settings))
+        .route(
+            "/api/v1/ai/settings/test",
+            post(ai_copilot::test_ai_settings),
+        )
+        // Egress jobs write files at any path and upload to S3; outbound
+        // webhooks carry header secrets.
+        .route(
+            "/api/v1/egress/jobs",
+            get(integration::list_egress_jobs).post(integration::create_egress_job),
+        )
+        .route(
+            "/api/v1/egress/jobs/{id}",
+            get(integration::get_egress_job)
+                .put(integration::update_egress_job)
+                .delete(integration::delete_egress_job),
+        )
+        .route(
+            "/api/v1/egress/jobs/{id}/run",
+            post(integration::run_egress_job),
+        )
+        .route(
+            "/api/v1/integration/webhooks/outbound",
+            post(integration::create_outbound_webhook),
+        )
+        .route(
+            "/api/v1/integration/webhooks/outbound/{id}",
+            delete(integration::delete_outbound_webhook),
+        )
+        .route(
+            "/api/v1/integration/webhooks/outbound/{id}/test",
+            post(integration::test_outbound_webhook),
+        )
         .route(
             "/api/v1/settings/mcp",
             get(settings::get_mcp_settings).put(settings::update_mcp_settings),
@@ -1716,6 +1774,9 @@ pub fn create_router(state: AppState) -> Router {
                 .route_layer(audited.clone()),
         )
         .merge(ext_routes.admin);
+    #[cfg(feature = "mqtt-broker")]
+    let admin_protected =
+        admin_protected.merge(mqtt_broker_control_routes().route_layer(audited.clone()));
 
     let admin_protected = admin_protected
         .layer(middleware::from_fn(admin_only_middleware))

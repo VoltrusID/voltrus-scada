@@ -1864,3 +1864,84 @@ async fn equipment_problems_are_named() {
         assert!(got.contains(want), "{to}: want {want:?} in\n{got}");
     }
 }
+
+// ── Large OPC UA devices (scenarios/opcua-bench imports 10,000 tags this way) ──
+
+fn opcua_project(tags: usize, renamed: Option<usize>) -> String {
+    let mut out = String::from(
+        "format: voltrus-project/1\nopcua_devices:\n- name: bench0\n  url: 'opc.tcp://127.0.0.1:4840'\n  interval_ms: 1000\n  nodes:\n",
+    );
+    for k in 0..tags {
+        let name = if renamed == Some(k) {
+            format!("renamed{k}")
+        } else {
+            format!("t{k:06}")
+        };
+        out.push_str(&format!(
+            "  - {{node_id: 'ns=2;s=Bench.T{k:06}', name: {name}}}\n"
+        ));
+    }
+    out
+}
+
+async fn opcua_node_names(s: &Storage) -> Vec<String> {
+    s.with_conn(|conn| {
+        let mut stmt = conn.prepare("SELECT name FROM opcua_nodes ORDER BY created_at, id")?;
+        let names = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(names)
+    })
+    .await
+    .unwrap()
+}
+
+/// The import takes the document by value and compares a device's tags
+/// without copying them: a device's tags are still written in order, rewritten
+/// when one changes and left alone when none does.
+#[tokio::test]
+async fn opcua_device_tags_import_in_order_and_update_only_on_change() {
+    let s = fresh();
+    let actor = crate::storage::DesignActor::system("test");
+    let plan = apply_import_as(
+        &s,
+        doc_of(&opcua_project(300, None)),
+        Mode::Merge,
+        &actor,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(plan.totals.create, 1);
+    let names = opcua_node_names(&s).await;
+    assert_eq!(names.len(), 300);
+    assert_eq!(names[0], "t000000");
+    assert_eq!(names[299], "t000299");
+
+    let plan = apply_import_as(
+        &s,
+        doc_of(&opcua_project(300, Some(7))),
+        Mode::Merge,
+        &actor,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(plan.totals.update, 1);
+    let names = opcua_node_names(&s).await;
+    assert_eq!(names.len(), 300);
+    assert_eq!(names[7], "renamed7");
+    assert_eq!(names[8], "t000008");
+
+    let plan = apply_import_as(
+        &s,
+        doc_of(&opcua_project(300, Some(7))),
+        Mode::Merge,
+        &actor,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(!plan.has_changes());
+    assert_eq!(opcua_node_names(&s).await.len(), 300);
+}

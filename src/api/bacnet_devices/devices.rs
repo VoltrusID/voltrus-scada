@@ -67,10 +67,10 @@ pub async fn create_device(
     }
 
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device name is required")));
+        return Err(AppError::bad_request("Device name is required"));
     }
     if req.ip.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device IP is required")));
+        return Err(AppError::bad_request("Device IP is required"));
     }
 
     crate::api::check_poll_interval(req.interval_ms)?;
@@ -247,21 +247,21 @@ pub async fn start_device(
     let device = devices
         .iter()
         .find(|d| d.id == id)
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!(
-            "Device is disabled. Enable it first before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device is disabled. Enable it first before starting.",
+        ));
     }
 
     // Load objects for device
     let objects = state.storage.list_bacnet_objects(device.id).await?;
 
     if objects.is_empty() {
-        return Err(AppError(anyhow::anyhow!(
-            "Device has no objects configured. Add objects before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device has no objects configured. Add objects before starting.",
+        ));
     }
 
     // Build runtime config

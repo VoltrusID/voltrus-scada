@@ -85,10 +85,20 @@ async fn an_attacker_address_is_locked_while_the_user_signs_in_from_another() {
     let (status, body, _) = login(&app, "ops", "wrong", attacker).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 
-    // Locked for the attacker's address, even with the right password.
+    // Locked for the attacker's address, even with the right password, and
+    // answered like an unknown user, so the lock does not say the account exists.
     let (status, body, _) = login(&app, "ops", OPS_PW, attacker).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    assert_eq!(body["error"], "Account locked. Please try again later.");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"], crate::api::auth::LOGIN_REFUSED);
+    let (unknown_status, unknown_body, _) = login(&app, "nobody", "x", attacker).await;
+    assert_eq!((status, &body), (unknown_status, &unknown_body));
+    let locked = state
+        .storage
+        .list_security_events(Some("login_locked"), None, None, None, 10, 0)
+        .await
+        .unwrap();
+    assert_eq!(locked.len(), 1, "the lock is still logged");
+    assert_eq!(locked[0].username.as_deref(), Some("ops"));
 
     // The operator at their station is not affected.
     let (status, body, _) = login(&app, "ops", OPS_PW, "10.20.0.5").await;
@@ -155,9 +165,11 @@ async fn a_distributed_attack_slows_new_addresses_but_not_known_ones() {
         fail(&state, Some("ops"), &format!("198.51.100.{i}"), per_address).await;
     }
 
-    // A new address has to wait, even with the right password...
+    // A new address has to wait, even with the right password (answered
+    // like a wrong password: only existing accounts back off)...
     let (status, body, _) = login(&app, "ops", OPS_PW, "10.20.0.99").await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"], crate::api::auth::LOGIN_REFUSED);
     // ...the station the operator works at does not.
     let (status, body, _) = login(&app, "ops", OPS_PW, station).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -179,9 +191,9 @@ async fn an_admin_password_reset_clears_every_lock_of_the_account() {
         .await;
     }
     let (status, _, _) = login(&app, "ops", OPS_PW, ip).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _, _) = login(&app, "ops", OPS_PW, "10.20.0.10").await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     let (_, _, admin) = login(&app, "admin", "admin", "10.0.0.1").await;
     let id = state
@@ -378,7 +390,7 @@ async fn ipv6_addresses_count_per_64() {
     .await;
     // Another address of the same /64 is the same attacker.
     let (status, body, _) = login(&app, "ops", OPS_PW, "2001:db8:1:2:aaaa::9").await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     // The next /64 is not.
     let (status, body, _) = login(&app, "ops", OPS_PW, "2001:db8:1:3::1").await;
     assert_eq!(status, StatusCode::OK, "{body}");

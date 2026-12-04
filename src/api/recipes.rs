@@ -92,7 +92,7 @@ pub async fn get_recipe(
         .storage
         .get_recipe(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Recipe not found")))?;
+        .ok_or_else(|| AppError::not_found("Recipe not found"))?;
     Ok(Json(recipe))
 }
 

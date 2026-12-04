@@ -450,6 +450,25 @@ fn a_locked_station_account_is_tried_again_once_the_lock_runs_out(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_refusal_that_may_be_a_lock_is_tried_again_once_a_lock_would_run_out(cx: &mut TestAppContext) {
+    let dir = station_dir("maybe-locked", true);
+    let mut h = at_station(cx, &dir);
+    station_up(&mut h, 1);
+    h.event(Event::SignInFailed {
+        message: "Invalid credentials, or too many attempts: try again later".into(),
+        refused: true,
+    });
+    assert!(matches!(station_status(&mut h), Some(Status::Refused(_))));
+    h.cx.executor().advance_clock(Duration::from_secs(10 * 60));
+    h.cx.run_until_parked();
+    assert!(health_checks(&mut h).is_empty());
+    h.cx.executor().advance_clock(Duration::from_secs(10 * 60));
+    h.cx.run_until_parked();
+    assert_eq!(health_checks(&mut h), [2]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[gpui::test]
 fn a_station_account_asked_for_a_new_password_signs_out_and_says_how(cx: &mut TestAppContext) {
     let dir = station_dir("expired", true);
     let mut h = at_station(cx, &dir);

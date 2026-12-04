@@ -4,7 +4,126 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Unreleased
+## v0.54.0
+
+### Security fixes from the IEC 62443-4-2 review
+
+* **500 responses no longer carry the error text.** The body is now
+  `{"error": "Internal server error", "error_id": "<12 hex digits>"}`; the
+  full error is in the server log next to the same ID. MCP tool errors read
+  `Internal server error (error ID …)`. Many refusals that used to come back
+  as 500 now have their proper status with the same message: 400 for invalid
+  input, 404 for a missing record, 409 for a conflict (an SNMP scan already
+  running, changing the MQTT broker while it runs), 502 when a device or the
+  SMTP server failed (BACnet discover and browse, EtherNet/IP browse, SMTP
+  test). A failed AI proposal apply still answers 500 with its message.
+* **Admin-set passwords follow the password rules.** Creating a user or
+  resetting a password in `POST /api/v1/users` and `PUT /api/v1/users/{id}`
+  needs at least 8 characters (counted as characters, not bytes), and the
+  Enterprise password policy applies there as it does to self-service
+  changes. The user then has to set a new password at first sign-in. Not for
+  an admin who sets their own password this way, nor for shared demo
+  accounts (`shared_accounts`). Scripts that create users and sign in with
+  them have to change the password first (`POST /api/v1/auth/change-password`).
+* **Admin only now:** SMTP settings and test mail (`/api/v1/settings/smtp*`),
+  saving and testing the AI provider settings (`PUT /api/v1/ai/settings`,
+  `POST /api/v1/ai/settings/test`), egress jobs (`/api/v1/egress/jobs*`),
+  creating, deleting and testing outbound webhooks, the audit log and its
+  export (`/api/v1/audit`, `/api/v1/audit/export`), and MQTT broker
+  configuration, start and stop. The `demo` role and `integration` API keys
+  get 403 there; they keep the rest of the configuration they had. Webhook
+  lists show header values and URL credentials masked to everyone but admins.
+  The web client hides these pages from demo users.
+* **SMTP password must be typed again when the server changes.** Saving the
+  SMTP settings with the masked password (`********`) or no password keeps
+  the stored password only if host, port, user name and encryption are
+  unchanged. Otherwise the answer is 400 and the password has to be entered
+  again, so the stored password cannot be sent to another server.
+### `voltrus restore` after a crash restored nothing
+
+If the server had been killed or lost power, the database's `-wal` and `-shm`
+files were left next to it. `voltrus restore` replaced `data.db` but left
+those files, and on the next start SQLite applied them to the restored file:
+the server came back with the old data (or a corrupt database) although the
+restore had reported success. Restore now removes the replaced database's
+`-wal` and `-shm` after taking the pre-restore backup. The pre-restore backup
+(`voltrus-pre-restore-<time>.tar.gz`) is now written next to the database
+instead of into the current directory.
+### Security fixes: MQTT broker sign-in, `db_encryption_key`, dependencies
+
+* **The embedded MQTT broker now checks usernames and passwords.** With
+  `mqtt_broker.auth.mode: config` and users listed, earlier versions still let
+  any client connect and publish. Now a client must send a listed username
+  and its password, or the connection is refused. Check that every device and
+  gateway publishing to the broker has credentials set before upgrading.
+  `mode: none`, or `config` with no users, still accepts any client (a warning
+  is logged for the second).
+* **`db_encryption_key` never encrypted the database.** The standard build uses
+  plain SQLite, which ignores the key; earlier versions logged "Database
+  encryption key applied successfully" anyway. Now an error is logged at start
+  saying the database is not encrypted. Nothing changes on disk. Use disk
+  encryption (LUKS, BitLocker, FileVault) for data at rest and remove the
+  setting.
+* **Dependencies with published vulnerabilities updated:** lettre 0.11.25
+  (SMTP injection and STARTTLS response injection), rusqlite 0.43 /
+  SQLite via libsqlite3-sys 0.40, cookie 0.18.3, url 2.5.9, calamine 0.39
+  (malformed .xls files), tokio 1.54.1, webpki-roots 1.0.12. A new `Security`
+  workflow checks RustSec and npm advisories on every change and daily.
+* **Releases carry SBOMs and signed build provenance**; see
+  [security/release-integrity.md](security/release-integrity.md).
+
+### Security events, detection thresholds, health and sign-in answers
+
+* **`GET /api/v1/health` lists devices only when signed in.** Without a
+  session, API key (`X-API-Key`) or device token the body is just
+  `{"status": "ok"}`; with one it keeps `devices` (device id to
+  `online`/`offline`). Health checks that only look at the status code
+  (Docker `HEALTHCHECK`, `health-check.sh`, CI, the native console) are
+  unchanged. Monitoring that reads `devices` must send an API key.
+* **Locked accounts answer like a wrong password.** A sign-in on an account
+  locked for this address (10 wrong passwords), or from a new address while
+  the account backs off after 50, now answers `401` with the same body as a
+  wrong password or an unknown user: `{"error": "Invalid credentials, or too
+  many attempts: try again later"}`. It used to answer `403 Account locked`
+  or `429`, which told an attacker the account exists. The lock itself and
+  its `login_locked` security event are unchanged; an address locked across
+  all accounts still answers `429`. Scripts that looked for `403` or
+  "locked" in the sign-in answer have to treat `401` as "wrong or locked".
+  The native console's station mode now retries every refused station
+  sign-in after 16 minutes (once a lock would have run out).
+* **New security log events** (`security_log`, Enterprise *Security* tab):
+  `login_success` and `logout` (user, address, user agent; a token refresh is
+  not a sign-in), `access_denied` (a signed-in user or key answered 403, with
+  method, route and role; at most one entry per user and route per minute,
+  the next one counts the refusals left out). A self-service password change
+  writes `change_password` to the audit log.
+* **The IEC 62443 thresholds act.** `failed_login_threshold` (per address and
+  per existing account), `rate_limit_threshold` (requests answered 429 per
+  address) and `suspicious_401_threshold` (per address), each over its
+  `*_window_secs`, now write a `failed_login_threshold`,
+  `rate_limit_threshold` or `auth_401_threshold` event (severity `critical`)
+  when crossed, and raise an alarm on the source `security` that every
+  client and paired phone shows; acknowledging it resolves it. A key alerts
+  once per crossing, again only after it fell below the threshold and 15
+  minutes passed; at most one alarm per kind per minute (every crossing is
+  still logged). Notification rules for the source key `security` send it
+  by e-mail or webhook. The per-401 `auth_401` entries stay as they were.
+  Threshold changes take effect within 10 seconds.
+
+### Modbus 32- and 64-bit integer registers
+
+Modbus registers take three more types: `uint32` (2 registers), `int64` and
+`uint64` (4 registers), in the device's word order like `int32` and
+`float64`. They are accepted everywhere a register type is (REST, MCP,
+project files, device templates, device file import, the AI register mapper).
+Before, an unsigned 32-bit value had to be read as `int32` (wrong above
+2147483647) and a 64-bit counter could not be read at all. Values are still
+64-bit floats inside Voltrus, so a 64-bit integer is exact only up to 2^53
+(9 007 199 254 740 992); larger ones are rounded. A script that relied on
+`uint32` being refused gets it accepted now. The built-in device templates now
+map the simulators' 64-bit counters (`uint64`) instead of leaving them out, and
+the Schneider PM5560 template has the meter's energy registers (see
+[device-templates.md](device-templates.md#schneider-pm5560)).
 
 ### Designer live collaboration
 

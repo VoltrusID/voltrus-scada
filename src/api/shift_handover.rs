@@ -215,7 +215,7 @@ pub async fn get_shift_handover(
         .storage
         .get_shift_handover(id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("Shift handover not found"))?;
+        .ok_or_else(|| AppError::not_found("Shift handover not found"))?;
 
     Ok(Json(json!(handover)))
 }

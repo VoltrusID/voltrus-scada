@@ -41,7 +41,7 @@ Linux x86_64 (use `aarch64` on a Raspberry Pi; Windows and macOS builds are
 on the [releases page](https://github.com/VoltrusID/voltrus-scada/releases/latest)):
 
 ```bash
-V=v0.53.0
+V=v0.54.0
 curl -L https://github.com/VoltrusID/voltrus-scada/releases/download/$V/voltrus-core-$V-linux-x86_64.tar.gz | tar xz
 cd voltrus-core-$V-linux-x86_64 && cp config.yaml.example config.yaml
 ./modbus-sim &          # a simulated Schneider PM5560 power meter on port 5020
@@ -110,6 +110,11 @@ from source.
   second confirming call by default, calls are rate limited per key, and
   `mcp.read_only: true` turns every write tool off. See
   [docs/mcp.md](docs/mcp.md).
+* **Protocol traffic:** per-device view of the Modbus TCP requests and
+  responses, decoded with Wireshark's field names, paired and timed, with
+  exceptions explained (02: check the base-0/base-1 offset) and each frame
+  linked to its tags; also over MCP (`get_device_traffic`). Checked against
+  tshark in the tests. See [docs/traffic.md](docs/traffic.md).
 * **AI copilot (optional):** drafts register maps, dashboards, alarm
   thresholds and flows for an engineer to review. Bring your own provider:
   OpenAI, Anthropic, or any OpenAI-compatible server at a base URL you set
@@ -162,8 +167,8 @@ level, and this table says where each one stands so you can plan around it.
 
 | Area | Status |
 |---|---|
-| Modbus TCP | Production: batched reads, timeouts, reconnect with backoff; queued writes in the register's type, scale, area and word order, coils included |
-| OPC UA | Reads through subscriptions; writes through the live session in the node's data type. Secure modes need the server certificate in `pki/trusted` |
+| Modbus TCP | Production: batched reads, timeouts, reconnect with backoff; queued writes in the register's type, scale, area and word order, coils included. Register types int16, uint16, int32, uint32, int64, uint64, float32, float64 (64-bit integers exact up to 2^53) |
+| OPC UA | Reads through subscriptions; writes through the live session in the node's data type. Secure modes need the server certificate in `pki/trusted`, for polling and for Browse alike; a refused one is saved to `pki/rejected`, and an administrator moves it to `pki/trusted` to accept it |
 | Siemens S7 | Reads split to the negotiated PDU size; writes in the tag's type (BOOL to REAL, INT/DINT). Tested against the bundled simulator, not yet a real PLC |
 | EtherNet/IP | Reads and writes in the tag's CIP type (BOOL to LREAL), 5 s timeouts. Unconnected messaging only; not yet tested on a real controller |
 | DNP3 | Beta: own IEEE 1815 master (integrity and event polls, unsolicited responses, select-before-operate and direct operate, time sync). Tested only against the bundled outstation simulator |
@@ -222,7 +227,7 @@ client is inside the executable. On Linux x86_64 (use the file name of the
 latest release, and `aarch64` on a Pi):
 
 ```bash
-V=v0.53.0
+V=v0.54.0
 curl -LO https://github.com/VoltrusID/voltrus-scada/releases/download/$V/voltrus-core-$V-linux-x86_64.tar.gz
 tar xzf voltrus-core-$V-linux-x86_64.tar.gz && cd voltrus-core-$V-linux-x86_64
 cp config.yaml.example config.yaml   # set auth_secret and your devices

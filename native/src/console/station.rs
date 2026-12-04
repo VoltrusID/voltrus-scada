@@ -34,7 +34,10 @@ const HEALTH: &str = "station.health";
 const SHORT_SESSION: Duration = Duration::from_secs(60);
 /// A locked account is tried again this long after the refusal, once its
 /// lock has run out (the server locks for 15 minutes); a locked account's
-/// refusal does not count as another failed attempt.
+/// refusal does not count as another failed attempt. Servers that answer a
+/// lock like a wrong password ("…or too many attempts") get the same retry:
+/// one wrong password per 16 minutes stays below any lock (failures count
+/// for 15 minutes).
 const LOCKED_RETRY: Duration = Duration::from_secs(16 * 60);
 
 /// The station as the console knows it.
@@ -300,7 +303,8 @@ pub fn sign_in_failed(
     };
     console.busy = false;
     if refused {
-        let locked = error.to_lowercase().contains("locked");
+        let error_lower = error.to_lowercase();
+        let locked = error_lower.contains("locked") || error_lower.contains("too many attempts");
         let mut reason = format!("The server refused the station's sign-in: {error}");
         if locked {
             reason.push_str(" It is tried again once the lock has run out.");

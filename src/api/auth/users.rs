@@ -122,6 +122,14 @@ pub async fn create_user_handler(
         .storage
         .create_user(&body.username, &password_hash, "", &body.role)
         .await?;
+    // The admin chose the password, so the user picks their own at first
+    // sign-in. Shared demo accounts are exempt: their password cannot change.
+    if !state.public_demo.is_shared(&body.username, &body.role) {
+        state
+            .storage
+            .set_must_change_password(&body.username, true)
+            .await?;
+    }
     state
         .ext
         .password_changed(
@@ -165,7 +173,7 @@ pub async fn update_user_handler(
         .storage
         .get_user_by_id(id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
     if user.username == crate::storage::DELETED_USER {
         return Ok(reserved_account());
     }
@@ -219,6 +227,7 @@ pub async fn update_user_handler(
     }
 
     let mut details = Vec::new();
+    let new_role = body.role.clone();
     if let Some(role) = body.role {
         state.storage.update_user_role(id, &role).await?;
         details.push(format!("role={}", role));
@@ -226,6 +235,14 @@ pub async fn update_user_handler(
     if let Some(password) = body.password {
         let hash = hash_password(&password);
         state.storage.update_user_password(id, &hash).await?;
+        // Reset by an admin: the user picks their own at next sign-in.
+        let role = new_role.as_deref().unwrap_or(&user.role);
+        if user.username != auth.username && !state.public_demo.is_shared(&user.username, role) {
+            state
+                .storage
+                .set_must_change_password(&user.username, true)
+                .await?;
+        }
         if user.username == "admin" {
             crate::storage::remove_initial_admin_password(state.storage.db_path());
         }
@@ -287,7 +304,7 @@ pub async fn delete_user_handler(
         .storage
         .get_user_by_id(id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
     if user.username == crate::storage::DELETED_USER {
         return Ok(reserved_account());
     }
@@ -304,7 +321,16 @@ pub async fn delete_user_handler(
     {
         return Ok(last_admin_refused("delete"));
     }
-    state.storage.delete_user(id).await?;
+    if let Err(e) = state.storage.delete_user(id).await {
+        // Handovers, notifications and other rows that name the user have no
+        // cascade: the user stays, and the caller is told why.
+        if format!("{e:#}").contains("FOREIGN KEY") {
+            return Err(AppError::conflict(
+                "User cannot be deleted: shift handovers, notifications or other records still name them (FOREIGN KEY)",
+            ));
+        }
+        return Err(e.into());
+    }
     state
         .storage
         .revoke_all_user_refresh_tokens(&user.username)

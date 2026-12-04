@@ -12,8 +12,17 @@ name: Release
 # workflow or the Windows installer, it is a dry run: everything is built,
 # named after the version in Cargo.toml and kept as workflow artifacts, the
 # Windows installer is installed and uninstalled on the runner, and nothing
-# is published. No signing secrets are used: the Windows installer and the
-# macOS app are not code-signed.
+# is published.
+#
+# Supply chain (docs/security/release-integrity.md): every release carries
+# CycloneDX SBOMs for the server, the native console and the web client (the
+# `sbom` job), and the publish job attests every published file with GitHub's
+# build provenance (Sigstore, keyless: no signing secrets in this repository).
+# Anyone can check a download came from this workflow with
+#   gh attestation verify <file> --repo VoltrusID/voltrus-scada
+# The Windows installer and the macOS app are still not code-signed
+# (Authenticode, Apple notarisation): SmartScreen and Gatekeeper ask before
+# the first run.
 
 on:
   push:
@@ -267,20 +276,86 @@ jobs:
             dist/*-setup.exe.sha256
           if-no-files-found: error
 
+  # Software bills of materials (CycloneDX 1.5 JSON): what each published
+  # program is built from, with versions and licences. Dependencies for every
+  # target platform are listed, so one file covers all the archives.
+  sbom:
+    name: SBOMs
+    needs: client
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.client.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Generate
+        run: |
+          mkdir -p dist
+          # One file per workspace member, named after the override.
+          cargo cyclonedx --format json --spec-version 1.5 --target all \
+            --override-filename sbom
+          cp sbom.json "dist/voltrus-core-${RELEASE_TAG}-sbom.cdx.json"
+          cp native/sbom.json "dist/voltrus-native-${RELEASE_TAG}-sbom.cdx.json"
+          cd client
+          npm ci --ignore-scripts
+          # npm sbom needs a version on the root package; client/package.json has none.
+          npm pkg set "version=${RELEASE_TAG#v}"
+          npm sbom --sbom-format cyclonedx --omit dev \
+            > "../dist/voltrus-web-client-${RELEASE_TAG}-sbom.cdx.json"
+      - name: Check
+        run: |
+          for f in dist/*.cdx.json; do
+            n=$(jq '.components | length' "$f")
+            echo "$f: $n components"
+            [ "$n" -gt 0 ] || { echo "::error::$f lists no components"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: dist/*.cdx.json
+          if-no-files-found: error
+
   release:
     name: Publish release
-    needs: [build, native-macos, native-windows]
+    needs: [build, native-macos, native-windows, sbom]
     # A tag push only: a run started by hand is a dry run, even on a tag.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Build provenance: a Sigstore certificate for this workflow run
+      # (id-token) and the attestation stored on the repository.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           pattern: "*-*"
           merge-multiple: true
+      - name: Checksums
+        run: |
+          cd artifacts
+          sha256sum -- *.tar.gz *.zip *.exe *.cdx.json > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            artifacts/*.tar.gz
+            artifacts/*.zip
+            artifacts/*.exe
+            artifacts/*.cdx.json
+            artifacts/SHA256SUMS
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -289,4 +364,4 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "Voltrus SCADA Core ${GITHUB_REF_NAME}" \
             --generate-notes \
-            --notes "Open-source Core under AGPL-3.0-or-later. These binaries are Core only (no Enterprise add-on, no licence key needed). The Windows installer and the macOS app are not code-signed: SmartScreen and Gatekeeper ask before the first run."
+            --notes "Open-source Core under AGPL-3.0-or-later. These binaries are Core only (no Enterprise add-on, no licence key needed). Every file has signed build provenance: check a download with \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY}\`. SBOMs (CycloneDX) are the *-sbom.cdx.json files. The Windows installer and the macOS app are not code-signed: SmartScreen and Gatekeeper ask before the first run."

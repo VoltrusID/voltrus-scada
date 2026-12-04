@@ -48,8 +48,18 @@ async function person(username, password) {
 }
 
 const admin = await person('admin', PASSWORD)
-const created = await admin.request.post(`${BASE}/api/v1/users`, { data: { username: SECOND, password: SECOND_PASSWORD, role: 'admin' } })
+const SECOND_FIRST = `${SECOND_PASSWORD}-first`
+const created = await admin.request.post(`${BASE}/api/v1/users`, { data: { username: SECOND, password: SECOND_FIRST, role: 'admin' } })
 assert.ok([200, 201, 409].includes(created.status()), `second user: ${created.status()} ${await created.text()}`)
+if (created.status() !== 409) {
+  // A password an admin sets must be changed at the first sign-in.
+  const first = await browser.newContext()
+  const login = await first.request.post(`${BASE}/api/v1/auth/login`, { data: { username: SECOND, password: SECOND_FIRST } })
+  assert.equal(login.status(), 200, `${SECOND} first login`)
+  const change = await first.request.post(`${BASE}/api/v1/auth/change-password`, { data: { old_password: SECOND_FIRST, new_password: SECOND_PASSWORD } })
+  assert.equal(change.status(), 200, `${SECOND} sets their own password: ${await change.text()}`)
+  await first.close()
+}
 const bea = await person(SECOND, SECOND_PASSWORD)
 
 const shot = async (p, name) => { if (shots) await p.page.screenshot({ path: join(shots, `${name}.png`) }) }

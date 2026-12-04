@@ -73,10 +73,10 @@ pub async fn create_device(
     }
 
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device name is required")));
+        return Err(AppError::bad_request("Device name is required"));
     }
     if req.url.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device URL is required")));
+        return Err(AppError::bad_request("Device URL is required"));
     }
 
     super::check_poll_interval(req.interval_ms)?;
@@ -305,18 +305,17 @@ pub async fn add_tag(
     }
 
     if req.tag_address.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Tag address is required")));
+        return Err(AppError::bad_request("Tag address is required"));
     }
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Tag name is required")));
+        return Err(AppError::bad_request("Tag name is required"));
     }
 
     // Validate tag address can be parsed
     if let Err(e) = S7Client::parse_tag_address(&req.tag_address) {
-        return Err(AppError(anyhow::anyhow!(
+        return Err(AppError::bad_request(format!(
             "Invalid S7 tag address '{}': {}",
-            req.tag_address,
-            e
+            req.tag_address, e
         )));
     }
 
@@ -325,7 +324,7 @@ pub async fn add_tag(
         .storage
         .get_s7_device(device_id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let id = state
         .storage
@@ -340,7 +339,7 @@ pub async fn add_tag(
         .await
         .map_err(|e| {
             if e.to_string().contains("UNIQUE constraint failed") {
-                AppError(anyhow::anyhow!("Tag already exists on this device"))
+                AppError::bad_request("Tag already exists on this device")
             } else {
                 AppError(e)
             }
@@ -418,21 +417,21 @@ pub async fn start_device(
         .storage
         .get_s7_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!(
-            "Device is disabled. Enable it first before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device is disabled. Enable it first before starting.",
+        ));
     }
 
     // Load tags for device
     let tags = state.storage.list_s7_tags(device.id).await?;
 
     if tags.is_empty() {
-        return Err(AppError(anyhow::anyhow!(
-            "Device has no tags configured. Add tags before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device has no tags configured. Add tags before starting.",
+        ));
     }
 
     // Convert to runtime config
@@ -442,10 +441,9 @@ pub async fn start_device(
         match runtime_tag(tag_row) {
             Ok(s7_tag) => s7_tags.push(s7_tag),
             Err(e) => {
-                return Err(AppError(anyhow::anyhow!(
+                return Err(AppError::bad_request(format!(
                     "Failed to parse tag '{}': {}",
-                    tag_row.tag_address,
-                    e
+                    tag_row.tag_address, e
                 )));
             }
         }
@@ -545,7 +543,7 @@ pub async fn browse_device(
         .storage
         .get_s7_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     // Attempt to connect and list common areas
     let mut client = S7Client::new(&device.url, device.rack, device.slot);

@@ -12,8 +12,10 @@
 
 pub mod ai_copilot;
 pub mod alarm_chatter;
+pub mod alarm_cycle;
 pub mod alarm_delay;
 pub mod alarm_eval;
+pub mod alloc_count;
 pub mod analytics;
 pub mod api;
 pub mod asset;
@@ -84,6 +86,7 @@ pub mod station;
 pub mod storage;
 pub mod system_docs;
 pub mod timeutil;
+pub mod traffic;
 pub mod vertical_templates;
 pub mod voltrus_plc;
 pub mod widget_sdk;

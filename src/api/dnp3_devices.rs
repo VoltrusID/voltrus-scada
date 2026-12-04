@@ -85,10 +85,10 @@ pub async fn create_device(
         return Err(AppError::forbidden("Admin access required"));
     }
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device name is required")));
+        return Err(AppError::bad_request("Device name is required"));
     }
     if req.ip.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Device IP is required")));
+        return Err(AppError::bad_request("Device IP is required"));
     }
 
     let id = state
@@ -151,7 +151,7 @@ pub async fn get_device(
     }
 
     let device = state.storage.get_dnp3_device(id).await?;
-    let device = device.ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+    let device = device.ok_or_else(|| AppError::not_found("Device not found"))?;
     let points = state.storage.list_dnp3_points(id).await?;
     Ok(Json(json!({ "device": device, "points": points })))
 }
@@ -199,7 +199,7 @@ pub async fn update_device(
         .await?;
 
     if !updated {
-        return Err(AppError(anyhow::anyhow!("Device not found")));
+        return Err(AppError::not_found("Device not found"));
     }
     Ok(Json(json!({ "ok": true })))
 }
@@ -230,7 +230,7 @@ pub async fn delete_device(
 
     let deleted = state.storage.delete_dnp3_device(id).await?;
     if !deleted {
-        return Err(AppError(anyhow::anyhow!("Device not found")));
+        return Err(AppError::not_found("Device not found"));
     }
 
     // Stop poller if running
@@ -272,12 +272,12 @@ pub async fn add_point(
         return Err(AppError::forbidden("Admin access required"));
     }
     if req.name.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Point name is required")));
+        return Err(AppError::bad_request("Point name is required"));
     }
 
     // Verify device exists
     let device = state.storage.get_dnp3_device(id).await?;
-    device.ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+    device.ok_or_else(|| AppError::not_found("Device not found"))?;
 
     let point_id = state
         .storage
@@ -326,7 +326,7 @@ pub async fn remove_point(
 
     let deleted = state.storage.delete_dnp3_point(point_id).await?;
     if !deleted {
-        return Err(AppError(anyhow::anyhow!("Point not found")));
+        return Err(AppError::not_found("Point not found"));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -363,21 +363,21 @@ pub async fn start_device(
         .storage
         .get_dnp3_device(id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+        .ok_or_else(|| AppError::not_found("Device not found"))?;
 
     if !device.enabled {
-        return Err(AppError(anyhow::anyhow!(
-            "Device is disabled. Enable it first before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device is disabled. Enable it first before starting.",
+        ));
     }
 
     // Load points for device
     let points = state.storage.list_dnp3_points(id).await?;
 
     if points.is_empty() {
-        return Err(AppError(anyhow::anyhow!(
-            "Device has no points configured. Add points before starting."
-        )));
+        return Err(AppError::bad_request(
+            "Device has no points configured. Add points before starting.",
+        ));
     }
 
     // Build runtime config
@@ -498,7 +498,7 @@ pub async fn trigger_integrity(
 
     // Verify device exists
     let device = state.storage.get_dnp3_device(id).await?;
-    device.ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+    device.ok_or_else(|| AppError::not_found("Device not found"))?;
 
     Ok(Json(
         json!({ "ok": true, "message": "Integrity poll triggered" }),
@@ -530,7 +530,7 @@ pub async fn trigger_freeze(
 
     // Verify device exists
     let device = state.storage.get_dnp3_device(id).await?;
-    device.ok_or_else(|| AppError(anyhow::anyhow!("Device not found")))?;
+    device.ok_or_else(|| AppError::not_found("Device not found"))?;
 
     Ok(Json(json!({ "ok": true, "message": "Freeze triggered" })))
 }

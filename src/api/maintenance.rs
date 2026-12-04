@@ -28,7 +28,7 @@ pub async fn list_maintenance(
         .asset()
         .get_asset(&id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Asset not found")))?;
+        .ok_or_else(|| AppError::not_found("Asset not found"))?;
 
     let logs = state.storage.asset().list_maintenance_logs(&id).await?;
     Ok(Json(logs))
@@ -61,10 +61,10 @@ pub async fn create_maintenance(
         .asset()
         .get_asset(&id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Asset not found")))?;
+        .ok_or_else(|| AppError::not_found("Asset not found"))?;
 
     if body.description.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Description is required")));
+        return Err(AppError::bad_request("Description is required"));
     }
 
     if body
@@ -74,11 +74,11 @@ pub async fn create_maintenance(
         .unwrap_or("")
         .is_empty()
     {
-        return Err(AppError(anyhow::anyhow!("Technician is required")));
+        return Err(AppError::bad_request("Technician is required"));
     }
 
     if body.performed_at.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Performed-at date is required")));
+        return Err(AppError::bad_request("Performed-at date is required"));
     }
 
     let log = state

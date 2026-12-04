@@ -253,11 +253,13 @@ pub async fn apply_proposal(
                         tracing::error!(
                             "AI proposal {id}: could not set it back to approved: {e:#}"
                         );
-                        AppError(anyhow::anyhow!(
+                        apply_failed(format!(
                             "{message}. Nothing was changed, but the proposal could not be set back to approved ({e:#}); it stays 'applying' and is marked failed at the next start"
                         ))
-                    } else {
+                    } else if is_refusal(&err) {
                         err
+                    } else {
+                        apply_failed(message)
                     }
                 }
                 // Part of it may be in the configuration: a person has to look.
@@ -273,7 +275,7 @@ pub async fn apply_proposal(
                     {
                         tracing::error!("AI proposal {id}: could not mark it failed: {e:#}");
                     }
-                    AppError(anyhow::anyhow!("{message}"))
+                    apply_failed(message)
                 }
             });
         }
@@ -301,7 +303,7 @@ pub async fn apply_proposal(
         {
             tracing::error!("AI proposal {id}: could not mark it failed either: {e2:#}");
         }
-        return Err(AppError(anyhow::anyhow!("{message}")));
+        return Err(apply_failed(message));
     }
 
     audit("ai_proposal_applied", json!({"result": result}));
@@ -311,8 +313,23 @@ pub async fn apply_proposal(
 
 /// An error answered with 409 and `{"error": message}`.
 fn conflict(message: &str) -> AppError {
+    AppError::conflict(message)
+}
+
+/// A failed apply, answered 500 with its message: the person applying needs
+/// it to fix the proposal or check the configuration, and the same text is in
+/// the audit log and on the proposal.
+fn apply_failed(message: String) -> AppError {
     AppError(anyhow::Error::new(super::super::Rejected(
-        axum::http::StatusCode::CONFLICT,
-        message.to_string(),
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        message,
     )))
+}
+
+/// The apply was refused with a client error (bad input, not found, ...).
+fn is_refusal(err: &AppError) -> bool {
+    use super::super::{Forbidden, Rejected, RejectedJson};
+    err.0.downcast_ref::<Forbidden>().is_some()
+        || err.0.downcast_ref::<Rejected>().is_some()
+        || err.0.downcast_ref::<RejectedJson>().is_some()
 }

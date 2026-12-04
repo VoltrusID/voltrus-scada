@@ -21,7 +21,7 @@ pub async fn import_node_red(
     while let Some(field) = multipart
         .next_field()
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("Multipart error: {}", e)))?
+        .map_err(|e| AppError::bad_request(format!("Multipart error: {}", e)))?
     {
         let name = field.name().unwrap_or_default().to_string();
         if name == "file" || name == "flows" {
@@ -29,20 +29,20 @@ pub async fn import_node_red(
                 field
                     .text()
                     .await
-                    .map_err(|e| AppError(anyhow::anyhow!("Failed to read file: {}", e)))?,
+                    .map_err(|e| AppError::bad_request(format!("Failed to read file: {}", e)))?,
             );
             break;
         }
     }
 
     let json_str = json_content.ok_or_else(|| {
-        AppError(anyhow::anyhow!(
-            "No 'file' field found in upload. Send flows.json as multipart field named 'file'."
-        ))
+        AppError::bad_request(
+            "No 'file' field found in upload. Send flows.json as multipart field named 'file'.",
+        )
     })?;
 
     let parse_result =
-        parser::parse_flows(&json_str).map_err(|e| AppError(anyhow::anyhow!("{}", e)))?;
+        parser::parse_flows(&json_str).map_err(|e| AppError::bad_request(e.to_string()))?;
 
     let conversion = converter::convert(&parse_result);
 

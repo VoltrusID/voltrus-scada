@@ -55,13 +55,13 @@ pub async fn create_firmware_catalog(
     Json(body): Json<CreateFirmwareCatalogRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     if body.vendor.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Vendor is required")));
+        return Err(AppError::bad_request("Vendor is required"));
     }
     if body.model.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Model is required")));
+        return Err(AppError::bad_request("Model is required"));
     }
     if body.latest_version.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Latest version is required")));
+        return Err(AppError::bad_request("Latest version is required"));
     }
 
     let entry = state

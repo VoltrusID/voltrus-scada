@@ -794,7 +794,7 @@ async fn handle_project(args: &[String], legacy_config: bool) -> bool {
         } else {
             None
         };
-        crate::project_yaml::apply_import_as(&storage, &doc, mode, &actor, publish).await
+        crate::project_yaml::apply_import_as(&storage, doc, mode, &actor, publish).await
     };
     match result {
         Ok(plan) => {

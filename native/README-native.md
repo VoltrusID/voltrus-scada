@@ -426,7 +426,10 @@ another role under Users; `station init` keeps the role it finds.
   locking the account (10 within 15 minutes): the screen shows the server's
   reason, and Retry reads `station.toml` again and tries once. A locked
   account is tried again by itself once its lock has run out (after 16
-  minutes), so an unattended station comes back. A session that ends right
+  minutes), so an unattended station comes back. Servers that answer a lock
+  like a wrong password ("Invalid credentials, or too many attempts") get
+  that retry for every such refusal; one attempt per 16 minutes never
+  locks. A session that ends right
   after its sign-in (within a minute) is signed in again after the back-off,
   not at once. When the server asks for a new password for `station` (it
   expired under an add-on edition's policy, or an administrator reset it),

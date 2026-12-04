@@ -182,15 +182,28 @@ impl Storage {
             Connection::open(path).with_context(|| format!("Failed to open database: {path}"))?;
 
         if let Some(key) = encryption_key {
-            if let Err(e) =
-                conn.execute_batch(&format!("PRAGMA key = '{}';", key.replace("'", "''")))
-            {
-                anyhow::bail!(
-                    "Failed to set database encryption key. Database will NOT be created without encryption. Error: {}",
-                    e
+            // Only a SQLCipher build encrypts: plain SQLite (what Voltrus is built
+            // with, rusqlite `bundled`) accepts `PRAGMA key` and ignores it.
+            // SQLCipher answers `PRAGMA cipher_version`; plain SQLite returns no row.
+            let sqlcipher = conn
+                .query_row("PRAGMA cipher_version;", [], |r| r.get::<_, String>(0))
+                .is_ok();
+            if sqlcipher {
+                if let Err(e) =
+                    conn.execute_batch(&format!("PRAGMA key = '{}';", key.replace("'", "''")))
+                {
+                    anyhow::bail!(
+                        "Failed to set database encryption key. Database will NOT be created without encryption. Error: {}",
+                        e
+                    );
+                }
+                tracing::info!("Database encryption key applied (SQLCipher)");
+            } else if !key.is_empty() {
+                tracing::error!(
+                    "db_encryption_key is set but this build uses plain SQLite, which cannot encrypt: \
+                     {path} is NOT encrypted. Remove the setting and use disk encryption \
+                     (LUKS, BitLocker, FileVault) to protect the data at rest."
                 );
-            } else {
-                tracing::info!("Database encryption key applied successfully");
             }
         }
 
@@ -256,22 +269,37 @@ impl Storage {
         }
 
         let conn = self.conn.clone();
-        let records = records.to_vec();
+        let mut records = records.to_vec();
+        // In index order (device, metric, time): each tag's new row lands at
+        // the end of that tag's run in the index, so in this order the insert
+        // walks the index once from left to right instead of jumping to a
+        // random page for every row, which with more tags than the page cache
+        // holds meant reading most pages back in.
+        records.sort_by(|a, b| {
+            (a.0.as_str(), a.2.as_str(), a.1).cmp(&(b.0.as_str(), b.2.as_str(), b.1))
+        });
 
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap_or_else(|e| { tracing::error!("Storage mutex poisoned: {e}"); e.into_inner() });
             let tx = conn.unchecked_transaction().context("Begin tx failed")?;
-            // A failed read is cached as NaN. It is a gap in the history, not a
-            // sample: storing it would hit the NOT NULL column and roll back the
-            // whole batch, every device's samples with it.
-            for (device_id, timestamp, metric, value) in
-                records.iter().filter(|(_, _, _, v)| !v.is_nan())
             {
-                tx.execute(
-                    "INSERT INTO telemetry (device_id, timestamp, metric, value) VALUES (?1, ?2, ?3, ?4)",
-                    rusqlite::params![device_id, timestamp, metric, value],
-                )
-                .context("Insert failed")?;
+                // One compiled statement for the whole batch: compiling the
+                // INSERT once per row was a large part of every persist pass.
+                let mut insert = tx
+                    .prepare_cached(
+                        "INSERT INTO telemetry (device_id, timestamp, metric, value) VALUES (?1, ?2, ?3, ?4)",
+                    )
+                    .context("Prepare insert failed")?;
+                // A failed read is cached as NaN. It is a gap in the history, not a
+                // sample: storing it would hit the NOT NULL column and roll back the
+                // whole batch, every device's samples with it.
+                for (device_id, timestamp, metric, value) in
+                    records.iter().filter(|(_, _, _, v)| !v.is_nan())
+                {
+                    insert
+                        .execute(rusqlite::params![device_id, timestamp, metric, value])
+                        .context("Insert failed")?;
+                }
             }
             tx.commit().context("Commit failed")
         })

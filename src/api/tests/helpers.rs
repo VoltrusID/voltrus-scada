@@ -279,3 +279,38 @@ pub fn test_app_with_license_status(license_status: crate::license::LicenseStatu
     };
     create_router(state)
 }
+
+/// The password users made by [`create_user_via_api`] end up with.
+pub const USER_PASSWORD: &str = "user-password-1";
+
+/// Create a user through `POST /api/v1/users` as `admin` (a cookie header),
+/// then sign in once as them and replace the admin-set password with
+/// [`USER_PASSWORD`], as the user must at first sign-in. Returns the user id.
+pub async fn create_user_via_api(app: &Router, admin: &str, username: &str, role: &str) -> i64 {
+    let initial = "admin-set-password";
+    let (status, created) = send_request(
+        app,
+        "POST",
+        "/api/v1/users",
+        None,
+        Some(admin),
+        Some(serde_json::json!({"username": username, "password": initial, "role": role})),
+    )
+    .await;
+    assert_eq!(status, http::StatusCode::OK, "{created}");
+    let cookie = format!(
+        "voltrus_token={}",
+        login_cookie(app, username, initial).await
+    );
+    let (status, body) = send_request(
+        app,
+        "POST",
+        "/api/v1/auth/change-password",
+        None,
+        Some(&cookie),
+        Some(serde_json::json!({"old_password": initial, "new_password": USER_PASSWORD})),
+    )
+    .await;
+    assert_eq!(status, http::StatusCode::OK, "{body}");
+    created["id"].as_i64().unwrap()
+}

@@ -131,6 +131,28 @@ impl Storage {
         .context("Task join failed")?
     }
 
+    /// Source keys that have an unresolved alarm `resolve_active_alarms` could
+    /// clear (high, low, or no type). Read once per evaluation pass, so tags
+    /// without one skip that query (one per tag per pass before, a large part
+    /// of the pass with tens of thousands of tags and few open alarms).
+    pub async fn unresolved_limit_alarm_keys(&self) -> Result<std::collections::HashSet<String>> {
+        let conn = self.conn.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().unwrap();
+            let mut stmt = conn.prepare_cached(
+                "SELECT DISTINCT source_key FROM alarms
+                 WHERE resolved_at IS NULL
+                   AND (alarm_type IS NULL OR alarm_type IN ('high', 'low'))",
+            )?;
+            let keys = stmt
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(keys)
+        })
+        .await
+        .context("Task join failed")?
+    }
+
     /// Check if there is any unresolved alarm for this source_key+severity.
     /// Uses `resolved_at IS NULL` (regardless of acknowledgment status) so that
     /// a new alarm cannot fire until the previous one is fully resolved.

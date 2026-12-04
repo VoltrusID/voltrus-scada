@@ -9,6 +9,7 @@ import { SmtpSettingsPanel } from './SmtpSettingsPanel'
 import { StorageSettings } from './StorageSettings'
 import { TabList, TabPanel } from './TabList'
 import { useTranslation } from 'react-i18next'
+import { useRole } from '../RoleContext'
 
 type SystemTab = 'overview' | 'docs' | 'templates' | 'config' | 'wizard' | 'health' | 'storage' | 'smtp' | 'tools'
 
@@ -20,7 +21,9 @@ export function SystemPanel({ systemInfo }: Props) {
   const { t } = useTranslation()
   const [tab, setTab] = useState<SystemTab>('overview')
 
-  const ids: SystemTab[] = ['overview', 'docs', 'templates', 'wizard', 'health', 'storage', 'config', 'smtp', 'tools']
+  const { isAdmin } = useRole()
+  // SMTP settings hold the mail password: admins only.
+  const ids: SystemTab[] = ['overview', 'docs', 'templates', 'wizard', 'health', 'storage', 'config', ...(isAdmin ? ['smtp' as const] : []), 'tools']
   const tabs = ids.map(id => ({ id, label: t(`system.tabs.${id}`) }))
 
   return (
@@ -35,7 +38,7 @@ export function SystemPanel({ systemInfo }: Props) {
         {tab === 'health' && <HealthCheckPanel />}
         {tab === 'storage' && <StorageSettings />}
         {tab === 'config' && <ConfigSnapshotPanel />}
-        {tab === 'smtp' && <SmtpSettingsPanel />}
+        {tab === 'smtp' && isAdmin && <SmtpSettingsPanel />}
         {tab === 'tools' && <ToolsPanel />}
       </TabPanel>
     </div>

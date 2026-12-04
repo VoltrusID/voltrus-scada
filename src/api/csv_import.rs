@@ -95,7 +95,7 @@ pub async fn import_csv(
         }
     }
 
-    let bytes = file_bytes.ok_or_else(|| AppError(anyhow::anyhow!("No file uploaded")))?;
+    let bytes = file_bytes.ok_or_else(|| AppError::bad_request("No file uploaded"))?;
     let original_name = file_name.unwrap_or_else(|| "data.csv".to_string());
 
     if !original_name.to_lowercase().ends_with(".csv") {
@@ -122,8 +122,9 @@ pub async fn import_csv(
 
     let column_mapping = match &params.column_mapping {
         Some(json_str) => {
-            let provided: HashMap<String, usize> = serde_json::from_str(json_str)
-                .map_err(|e| AppError(anyhow::anyhow!("Invalid column_mapping JSON: {}", e)))?;
+            let provided: HashMap<String, usize> = serde_json::from_str(json_str).map_err(|e| {
+                AppError::bad_request(format!("Invalid column_mapping JSON: {}", e))
+            })?;
             // Validate indices are within header bounds
             for (key, &idx) in &provided {
                 if idx >= headers.len() {

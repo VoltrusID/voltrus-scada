@@ -69,24 +69,11 @@ pub async fn update_smtp_config(
     Json(req): Json<SmtpUpdateRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     if req.host.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("SMTP host must not be empty")));
+        return Err(AppError::bad_request("SMTP host must not be empty"));
     }
 
     let host = req.host.trim().to_string();
     let username = req.username.trim().to_string();
-
-    // Preserve existing password if client sent the mask placeholder
-    let password = match &req.password {
-        Some(p) if p == PASSWORD_MASK => {
-            let cfg = state.smtp_config.read().await;
-            cfg.as_ref().map(|c| c.password.clone()).unwrap_or_default()
-        }
-        Some(p) => p.trim().to_string(),
-        None => {
-            let cfg = state.smtp_config.read().await;
-            cfg.as_ref().map(|c| c.password.clone()).unwrap_or_default()
-        }
-    };
 
     use crate::models::notification_types::{SmtpConfig, SmtpEncryption};
 
@@ -94,6 +81,32 @@ pub async fn update_smtp_config(
         .encryption
         .map(SmtpEncryption::from)
         .unwrap_or(SmtpEncryption::StartTls);
+
+    // The mask (or no password) keeps the stored password, but only for the
+    // same server and account: otherwise a caller could point the stored
+    // password at a server of their own and send it there with the test.
+    let password = match &req.password {
+        Some(p) if p != PASSWORD_MASK => p.trim().to_string(),
+        _ => {
+            let cfg = state.smtp_config.read().await;
+            match cfg.as_ref() {
+                Some(c)
+                    if c.host == host
+                        && c.port == req.port
+                        && c.username == username
+                        && c.encryption == encryption =>
+                {
+                    c.password.clone()
+                }
+                Some(c) if !c.password.is_empty() => {
+                    return Err(AppError::bad_request(
+                        "Enter the SMTP password again: the server, port, user name or encryption changed",
+                    ));
+                }
+                _ => String::new(),
+            }
+        }
+    };
 
     let new_config = SmtpConfig {
         host,
@@ -163,13 +176,13 @@ pub async fn test_smtp_connection(
     Json(req): Json<TestSmtpRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     if req.recipient.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Recipient email is required")));
+        return Err(AppError::bad_request("Recipient email is required"));
     }
 
     let cfg = state.smtp_config.read().await;
     let smtp_cfg = cfg
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("SMTP is not configured"))?;
+        .ok_or_else(|| AppError::bad_request("SMTP is not configured"))?;
 
     tracing::info!(
         "Testing SMTP connection to {}:{} (encryption={:?})",
@@ -177,7 +190,8 @@ pub async fn test_smtp_connection(
         smtp_cfg.port,
         smtp_cfg.encryption,
     );
-    let notifier = crate::notification::email::EmailNotifier::new(smtp_cfg)?;
+    let notifier = crate::notification::email::EmailNotifier::new(smtp_cfg)
+        .map_err(|e| AppError::bad_request(format!("{e:#}")))?;
     let alarm_data = crate::notification::email::AlarmEmailData {
         severity: "info".to_string(),
         source_key: "system.smtp-test".to_string(),
@@ -188,9 +202,11 @@ pub async fn test_smtp_connection(
         triggered_at: crate::notification::webhook::format_triggered_at(crate::timeutil::now_secs()),
     };
 
+    // The SMTP server's answer helps the admin fix the settings.
     notifier
         .send_alarm_email(&req.recipient, &alarm_data)
-        .await?;
+        .await
+        .map_err(|e| AppError::bad_gateway(format!("The test email was not sent: {e:#}")))?;
 
     Ok(Json(json!({
         "ok": true,

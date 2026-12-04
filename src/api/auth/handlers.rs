@@ -8,6 +8,11 @@ use std::net::SocketAddr;
 
 use super::*;
 
+/// The answer to every refused password sign-in: a wrong password, an unknown
+/// user and a locked account look the same, so the answer does not tell
+/// which accounts exist.
+pub const LOGIN_REFUSED: &str = "Invalid credentials, or too many attempts: try again later";
+
 fn extract_user_agent(headers: &HeaderMap) -> Option<String> {
     headers
         .get("user-agent")
@@ -54,6 +59,10 @@ pub async fn login(
 
     // Check username-based rate limit
     if !state.login_rate_limiter.is_allowed(&rate_key_user) {
+        state
+            .intrusion_detector
+            .record_rate_limited(&state, &client_ip)
+            .await;
         return Ok((
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({"error": "Too many login attempts. Please try again later."})),
@@ -96,10 +105,13 @@ pub async fn login(
     };
     let (response_status, response_json, new_jar) = match attempt {
         Err(block) => {
+            // Only existing accounts lock (per address or backing off), so
+            // those answer like a wrong password. The address lock applies
+            // to every name and may say so.
             let (status, error, details) = match block {
                 crate::storage::LoginBlock::Pair { .. } => (
-                    StatusCode::FORBIDDEN,
-                    "Account locked. Please try again later.",
+                    StatusCode::UNAUTHORIZED,
+                    LOGIN_REFUSED,
                     "Attempted login on an account locked for this address",
                 ),
                 crate::storage::LoginBlock::Source { .. } => (
@@ -108,8 +120,8 @@ pub async fn login(
                     "Attempted login from an address locked after too many failures",
                 ),
                 crate::storage::LoginBlock::Account { .. } => (
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "Too many login attempts. Please try again later.",
+                    StatusCode::UNAUTHORIZED,
+                    LOGIN_REFUSED,
                     "Attempted login from a new address while the account is backing off",
                 ),
             };
@@ -123,6 +135,14 @@ pub async fn login(
                     username: Some(body.username.clone()),
                     details: Some(details.into()),
                 })
+                .await;
+            state
+                .intrusion_detector
+                .record_failed_login(
+                    &state,
+                    &client_ip,
+                    user.as_ref().map(|u| u.username.as_str()),
+                )
                 .await;
             (status, json!({"error": error}), jar)
         }
@@ -158,9 +178,13 @@ pub async fn login(
                         details: Some("Unknown username".into()),
                     })
                     .await;
+                state
+                    .intrusion_detector
+                    .record_failed_login(&state, &client_ip, None)
+                    .await;
                 (
                     StatusCode::UNAUTHORIZED,
-                    json!({"error": "Invalid credentials"}),
+                    json!({"error": LOGIN_REFUSED}),
                     jar,
                 )
             }
@@ -243,10 +267,14 @@ async fn check_password_and_login(
                 }),
             })
             .await;
+        state
+            .intrusion_detector
+            .record_failed_login(&state, client_ip, Some(&user.username))
+            .await;
 
         return (
             StatusCode::UNAUTHORIZED,
-            json!({"error": "Invalid credentials"}),
+            json!({"error": LOGIN_REFUSED}),
             jar,
         );
     }
@@ -300,6 +328,19 @@ async fn check_password_and_login(
         &policy,
     )
     .await;
+    // Refreshes are not sign-ins and are not logged; SSO sign-ins log their
+    // own `login_success` (add-on edition).
+    let _ = state
+        .storage
+        .insert_security_event(&crate::models::CreateSecurityEvent {
+            event_type: "login_success".into(),
+            severity: "info".into(),
+            source_ip,
+            user_agent,
+            username: Some(body.username.clone()),
+            details: Some(format!("Password sign-in (role {})", user.role)),
+        })
+        .await;
     (
         StatusCode::OK,
         json!({
@@ -399,11 +440,45 @@ pub async fn issue_session_with_policy(
     ),
     tag = "Auth",
 )]
-pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> impl IntoResponse {
-    // Revoke refresh token if present
+pub async fn logout(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> impl IntoResponse {
+    // The user is the refresh token's, else the access token's; a request
+    // with neither signs nobody out and is not logged.
+    let mut username = None;
     if let Some(refresh_cookie) = jar.get("voltrus_refresh") {
         let refresh_hash = hash_refresh_token(refresh_cookie.value());
+        if let Ok(Some(rt)) = state.storage.get_refresh_token_by_hash(&refresh_hash).await
+            && rt.revoked_at.is_none()
+        {
+            username = Some(rt.username);
+        }
         let _ = state.storage.revoke_refresh_token(&refresh_hash).await;
+    }
+    if username.is_none()
+        && let Some(token) = jar.get("voltrus_token")
+    {
+        username = verify_token(token.value(), &state.auth_secret).map(|c| c.username);
+    }
+    if let Some(username) = username {
+        let ip = crate::security::client_ip_from_parts(
+            peer.as_ref().map(|Extension(ConnectInfo(p))| *p),
+            &headers,
+        );
+        let _ = state
+            .storage
+            .insert_security_event(&crate::models::CreateSecurityEvent {
+                event_type: "logout".into(),
+                severity: "info".into(),
+                source_ip: Some(ip),
+                user_agent: extract_user_agent(&headers),
+                username: Some(username),
+                details: Some("Signed out".into()),
+            })
+            .await;
     }
 
     let access_cookie = axum_extra::extract::cookie::Cookie::build(("voltrus_token", ""))
@@ -645,18 +720,14 @@ pub async fn change_password(
             crate::api::shared_accounts::SHARED_ACCOUNT_REFUSAL,
         ));
     }
-    if body.new_password.len() < 8 {
-        return Ok((
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "Password must be at least 8 characters"})),
-        )
-            .into_response());
+    if let Err(message) = check_password_length(&body.new_password) {
+        return Ok((StatusCode::BAD_REQUEST, Json(json!({"error": message}))).into_response());
     }
     let user = state
         .storage
         .get_user_by_username(&auth.username)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("User not found"))?;
+        .ok_or_else(|| AppError::not_found("User not found"))?;
 
     // Guesses of the current password are counted like wrong signature
     // passwords, so a session left open cannot be used to find it.
@@ -720,12 +791,32 @@ pub async fn change_password(
             crate::edition::PasswordChangeKind::SelfService,
         )
         .await;
+    state.audit_logger.log(crate::security::AuditEvent {
+        action: "change_password".to_string(),
+        username: user.username.clone(),
+        resource: format!("user:{}", user.username),
+        details: Some("self_service".to_string()),
+    });
     Ok(Json(json!({"ok": true})).into_response())
 }
 
-/// The add-on edition's password policy ([`crate::edition::Extension::validate_new_password`]);
-/// the core's own minimum length is checked by each caller first. `Err` is
-/// the message for the user.
+/// Fewest characters (not bytes) a new password may have.
+pub(crate) const MIN_PASSWORD_CHARS: usize = 8;
+
+/// The core's minimum length. `Err` is the message for the user.
+pub(crate) fn check_password_length(new_password: &str) -> Result<(), String> {
+    if new_password.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(format!(
+            "Password must be at least {MIN_PASSWORD_CHARS} characters"
+        ));
+    }
+    Ok(())
+}
+
+/// The policy for every password set through the API, by the user or by an
+/// admin: the core's minimum length, then the add-on edition's policy
+/// ([`crate::edition::Extension::validate_new_password`]). `Err` is the
+/// message for the user.
 pub(crate) async fn check_password_policy(
     state: &AppState,
     username: &str,
@@ -733,6 +824,7 @@ pub(crate) async fn check_password_policy(
     new_password: &str,
     kind: crate::edition::PasswordChangeKind,
 ) -> Result<(), String> {
+    check_password_length(new_password)?;
     let check = crate::edition::PasswordCheck {
         username: username.to_string(),
         role: role.to_string(),

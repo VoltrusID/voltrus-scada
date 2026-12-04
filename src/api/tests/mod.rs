@@ -44,7 +44,9 @@ mod scada_layout;
 mod scan_network;
 mod screen_round_trip;
 mod scripts;
+mod secret_settings;
 mod secrets;
+mod security_events;
 mod security_rules;
 mod shared_accounts;
 mod shift_report;
@@ -53,6 +55,8 @@ mod status_codes;
 mod strict_bodies;
 mod system;
 mod tag_tree;
+#[cfg(feature = "modbus")]
+mod traffic;
 mod ui_preferences;
 mod users;
 mod vertical_templates;

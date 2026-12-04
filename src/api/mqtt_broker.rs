@@ -145,9 +145,9 @@ pub async fn update_config(
         .ok_or_else(|| AppError(anyhow::anyhow!("MQTT broker module not initialized")))?;
 
     if broker.current_status().await == BrokerStatus::Running {
-        return Err(AppError(anyhow::anyhow!(
-            "Stop the broker before changing configuration"
-        )));
+        return Err(AppError::conflict(
+            "Stop the broker before changing configuration",
+        ));
     }
 
     {
@@ -156,13 +156,13 @@ pub async fn update_config(
 
         if let Some(port) = req.port {
             if port == 0 {
-                return Err(AppError(anyhow::anyhow!("Port must be > 0")));
+                return Err(AppError::bad_request("Port must be > 0"));
             }
             cfg.port = port;
         }
         if let Some(max_conn) = req.max_connections {
             if max_conn == 0 {
-                return Err(AppError(anyhow::anyhow!("max_connections must be > 0")));
+                return Err(AppError::bad_request("max_connections must be > 0"));
             }
             cfg.max_connections = max_conn;
         }
@@ -256,14 +256,14 @@ pub async fn start_broker(
         .ok_or_else(|| AppError(anyhow::anyhow!("MQTT broker module not initialized")))?;
 
     let config = broker.config.read().await.clone().ok_or_else(|| {
-        AppError(anyhow::anyhow!(
-            "No MQTT broker configuration. Set config via PUT /api/v1/mqtt-broker/config first."
-        ))
+        AppError::bad_request(
+            "No MQTT broker configuration. Set config via PUT /api/v1/mqtt-broker/config first.",
+        )
     })?;
 
     mqtt_broker::start_broker(broker.clone(), config)
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("{}", e)))?;
+        .map_err(|e| AppError::bad_request(e.to_string()))?;
 
     Ok(Json(json!({
         "message": "MQTT broker started",
@@ -293,7 +293,7 @@ pub async fn stop_broker(
 
     mqtt_broker::stop_broker(broker.clone())
         .await
-        .map_err(|e| AppError(anyhow::anyhow!("{}", e)))?;
+        .map_err(|e| AppError::bad_request(e.to_string()))?;
 
     Ok(Json(json!({
         "message": "MQTT broker stopped",
@@ -432,7 +432,7 @@ pub async fn publish_message(
         .ok_or_else(|| AppError(anyhow::anyhow!("MQTT broker module not initialized")))?;
 
     if req.topic.is_empty() {
-        return Err(AppError(anyhow::anyhow!("Topic cannot be empty")));
+        return Err(AppError::bad_request("Topic cannot be empty"));
     }
 
     let published = broker.publish_sync(&req.topic, req.payload.as_bytes());
@@ -448,7 +448,7 @@ pub async fn publish_message(
             if published.is_ok() { "ok" } else { "error" }
         )),
     });
-    published.map_err(|e| AppError(anyhow::anyhow!("{}", e)))?;
+    published.map_err(|e| AppError::bad_request(e.to_string()))?;
 
     Ok(Json(json!({
         "message": "Published",

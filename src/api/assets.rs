@@ -79,12 +79,12 @@ pub async fn create_asset(
     Json(body): Json<CreateAssetRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     if body.name.trim().is_empty() {
-        return Err(AppError(anyhow::anyhow!("Asset name is required")));
+        return Err(AppError::bad_request("Asset name is required"));
     }
 
     let normalized_type = body.asset_type.trim().to_lowercase();
     if !VALID_ASSET_TYPES.contains(&normalized_type.as_str()) {
-        return Err(AppError(anyhow::anyhow!(
+        return Err(AppError::bad_request(format!(
             "Invalid asset type '{}'. Must be one of: {}",
             body.asset_type,
             VALID_ASSET_TYPES.join(", ")
@@ -132,7 +132,7 @@ pub async fn get_asset(
         .asset()
         .get_asset(&id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Asset not found")))?;
+        .ok_or_else(|| AppError::not_found("Asset not found"))?;
     Ok(Json(asset))
 }
 
@@ -162,7 +162,7 @@ pub async fn update_asset(
         .asset()
         .get_asset(&id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Asset not found")))?;
+        .ok_or_else(|| AppError::not_found("Asset not found"))?;
 
     state.storage.asset().update_asset(&id, &body).await?;
 
@@ -204,7 +204,7 @@ pub async fn delete_asset(
         .asset()
         .get_asset(&id)
         .await?
-        .ok_or_else(|| AppError(anyhow::anyhow!("Asset not found")))?;
+        .ok_or_else(|| AppError::not_found("Asset not found"))?;
 
     state.storage.asset().delete_asset(&id).await?;
 

@@ -15,6 +15,7 @@
 //! built-in. The import's plan lists these devices as updated, so their
 //! pollers restart with the rest.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_yaml_neo::{Mapping, Value};
@@ -152,15 +153,15 @@ fn set_registers(e: &mut Mapping, regs: Vec<Value>) {
 }
 
 /// The document to import, with linked Modbus devices made to follow their
-/// templates. Notes on what changed go to `warnings`.
-pub fn follow_templates(
-    doc: &ProjectDoc,
+/// templates (a copy only when that changes something). Notes on what
+/// changed go to `warnings`.
+pub fn follow_templates<'a>(
+    doc: &'a ProjectDoc,
     snap: &Snapshot,
     mode: Mode,
     warnings: &mut Vec<String>,
-) -> ProjectDoc {
-    let mut doc = doc.clone();
-    let templates = template_registers(&doc, snap);
+) -> Cow<'a, ProjectDoc> {
+    let templates = template_registers(doc, snap);
     let stored: BTreeMap<String, &Mapping> = snap
         .get(DEVICES)
         .into_iter()
@@ -170,7 +171,9 @@ pub fn follow_templates(
     let sec = spec::section(DEVICES).expect("modbus_devices");
 
     let mut in_file = HashSet::new();
-    let devices = doc.sections.entry(DEVICES.to_string()).or_default();
+    // Only the Modbus devices can change: the rest of the document (a large
+    // project's OPC UA tags) is not copied unless they do.
+    let mut devices: Vec<Mapping> = doc.entities(DEVICES).to_vec();
     for e in devices.iter_mut() {
         let id = entity_key(sec, e);
         in_file.insert(id.clone());
@@ -218,5 +221,10 @@ pub fn follow_templates(
             }
         }
     }
-    doc
+    if devices.as_slice() == doc.entities(DEVICES) {
+        return Cow::Borrowed(doc);
+    }
+    let mut doc = doc.clone();
+    doc.sections.insert(DEVICES.to_string(), devices);
+    Cow::Owned(doc)
 }
