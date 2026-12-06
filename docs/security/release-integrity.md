@@ -41,14 +41,19 @@ Feed them to any CycloneDX tool (Dependency-Track, `grype sbom:<file>`,
 `osv-scanner --sbom <file>`) to match them against vulnerability databases
 after the release, when new advisories appear.
 
-## What is not signed yet
+## Code signatures
 
-* The Windows installer has no Authenticode signature, so SmartScreen warns
-  on first run. The provenance above still proves where it came from.
-* The macOS app is ad-hoc signed and not notarised, so Gatekeeper asks.
-
-Both need paid certificates held as CI secrets; see
-[../research/iec62443-readiness.md](../research/iec62443-readiness.md).
+* macOS (since v0.55.1): the Studio app is signed with the Developer ID
+  Application certificate (hardened runtime, secure timestamp), notarised by
+  Apple and stapled, so it opens without the Gatekeeper prompt. The `voltrus`
+  and `modbus-sim` binaries in the macOS Core archives are signed and
+  notarised the same way; a bare binary cannot carry a stapled ticket, so
+  Gatekeeper checks it online. Check a download with
+  `spctl -a -vv "Voltrus SCADA.app"` and `xcrun stapler validate "Voltrus SCADA.app"`.
+* Not signed yet: the Windows installer has no Authenticode signature, so
+  SmartScreen warns on first run. The provenance above still proves where it
+  came from. It needs a paid certificate held as a CI secret; see
+  [../research/iec62443-readiness.md](../research/iec62443-readiness.md).
 
 ## How it is produced
 

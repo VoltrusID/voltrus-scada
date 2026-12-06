@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wrap the release binary in an app bundle and zip it.
-# Usage: [VERSION=x.y.z] [SERVER=<voltrus binary>] native/scripts/bundle-macos.sh <binary> <output dir> [zip name]
+# Usage: [VERSION=x.y.z] [SERVER=<voltrus binary>] [SIGN_IDENTITY=… [NOTARIZE=1]] native/scripts/bundle-macos.sh <binary> <output dir> [zip name]
 # VERSION overrides the bundle version (default: native/Cargo.toml's version).
 # SERVER bundles the server as Contents/MacOS/voltrus: the console then offers
 # to set this Mac up as a local station (`voltrus station init`, `voltrus
@@ -52,15 +52,27 @@ for size in 16 32 128 256 512; do
   sips -z "$double" "$double" "$work/AppIcon.png" --out "$iconset/icon_${size}x${size}@2x.png" > /dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
-# Ad-hoc signatures: required to launch on Apple silicon. They are not
-# Developer ID signatures, so Gatekeeper asks before the first launch. The
-# server, which launchd runs on its own, is signed first under its own
-# identifier, then the bundle around it.
-if [ -n "${SERVER:-}" ]; then
-  codesign --force --sign - --identifier id.voltrus.scada.server "$app/Contents/MacOS/voltrus"
+# Signatures. With SIGN_IDENTITY (a "Developer ID Application: …" identity in
+# the keychain) the bundle is signed for distribution: hardened runtime and a
+# secure timestamp, as notarisation requires; NOTARIZE=1 then notarises and
+# staples it (scripts/notarize-macos.sh) before it is zipped. Without it the
+# signatures are ad hoc, which Apple silicon needs to launch the app at all;
+# Gatekeeper then asks before the first launch. The server, which launchd runs
+# on its own, is signed first under its own identifier, then the bundle.
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  sign=(--force --options runtime --timestamp --sign "$SIGN_IDENTITY")
+else
+  sign=(--force --sign -)
 fi
-codesign --force --sign - "$app"
-codesign --verify --deep --strict "$app"
+if [ -n "${SERVER:-}" ]; then
+  codesign "${sign[@]}" --identifier id.voltrus.scada.server "$app/Contents/MacOS/voltrus"
+fi
+codesign "${sign[@]}" "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+if [ "${NOTARIZE:-0}" = 1 ]; then
+  [ -n "${SIGN_IDENTITY:-}" ] || { echo "error: NOTARIZE=1 needs SIGN_IDENTITY" >&2; exit 1; }
+  "$root/scripts/notarize-macos.sh" app "$app"
+fi
 
 (cd "$out" && ditto -c -k --keepParent "Voltrus SCADA.app" "$zip")
 echo "Bundled $app ($version) as $out/$zip"

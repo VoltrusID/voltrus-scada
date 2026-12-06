@@ -4,6 +4,14 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.55.1
+
+Nothing needs action. The macOS downloads are now signed with a Developer ID
+certificate and notarised by Apple: the Studio app (`voltrus-native-…-macos-aarch64.zip`)
+is stapled and opens without the Gatekeeper prompt, and the Core binaries in the
+macOS archives (`voltrus`, `modbus-sim`) carry Developer ID signatures that
+Gatekeeper checks online.
+
 ## v0.55.0
 
 Nothing needs action. The release adds Voltrus SCADA Studio in the native app

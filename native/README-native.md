@@ -600,7 +600,9 @@ command is in the palette and on its keys).
   icon and version resource come from `native/build.rs`
   (`native/packaging/windows/voltrus.ico`, made from `AppIcon.svg` by
   `swift native/scripts/windows-icon.swift`).
-- **macOS app bundle** (`native/scripts/bundle-macos.sh`, ad-hoc signed):
+- **macOS app bundle** (`native/scripts/bundle-macos.sh`): ad-hoc signed
+  by default; with `SIGN_IDENTITY` (and `NOTARIZE=1`) signed with a Developer
+  ID and notarised, as the release workflow does;
   with `SERVER=target/release/voltrus` it carries the server as
   `Contents/MacOS/voltrus`, which the console can set up as a local station.
 
@@ -700,8 +702,9 @@ a handover entry and reads it back by date and shift, pages, filters, sorts
 and exports the audit log, and saves a telemetry export. The screenshots, a zipped,
 ad-hoc signed `Voltrus SCADA.app`, and the demo plant
 (`voltrus-demo-plant.tar.gz`: the server, the Modbus simulator,
-`ci-server.sh` and the scenario) are the workflow's artifacts; tagged
-releases attach the app's zip as well.
+`ci-server.sh` and the scenario) are the workflow's artifacts. Tagged
+releases attach their own build of the app, signed with the Developer ID
+certificate and notarised (release.yml).
 
 To run the demo plant on a Mac (Apple silicon; `curl`, `jq` and `openssl`
 ship with macOS 15):
