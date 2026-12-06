@@ -7,7 +7,7 @@ import { HistoryDeadbandFields } from './components/HistoryDeadbandFields';
 import { highLimits } from './quality';
 import { fetchJson } from './queries/fetch';
 import type { AlarmSuggestion } from './types';
-import { offerOnDelay } from './alarmSuggestion';
+import { ALARM_SUGGESTION_TOPIC, offerOnDelay } from './alarmSuggestion';
 
 export function EditPanel({ sensor, activeScreen, onSave, onDelete, onClose, shortcuts }: { sensor: SensorConfig; activeScreen: string; onSave: (s: SensorConfig, shortcut?: string | null) => void; onDelete: (id: number) => void; onClose: () => void; shortcuts: Record<number, string> }) {
   const [form, setForm] = useState(sensor);
@@ -120,7 +120,8 @@ export function EditPanel({ sensor, activeScreen, onSave, onDelete, onClose, sho
                     )}
                     <div>
                       Suggested on delay: <strong style={{ color: 'var(--fg)' }}>{suggestion.on_delay_secs} s</strong>
-                      {suggestion.deadband != null && <> and alarm deadband <strong style={{ color: 'var(--fg)' }}>{suggestion.deadband}</strong></>}. {suggestion.reason}
+                      {suggestion.deadband != null && <> and alarm deadband <strong style={{ color: 'var(--fg)' }}>{suggestion.deadband}</strong></>}. {suggestion.reason}{' '}
+                      <a href={ALARM_SUGGESTION_TOPIC} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--cyan)' }}>How these values are worked out</a>
                     </div>
                     <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
                       {offerOnDelay(form, suggestion) && (
