@@ -1,6 +1,6 @@
 # Voltrus SCADA Studio
 
-Status: design note, 2026-12-06. Phase 1 is built (see [Phases](#phases) and
+Status: design note, 2026-12-06. Phases 1 and 1b and Spec → SCADA are built, released in v0.55.0 (see [Phases](#phases) and
 [README-native.md#studio](../native/README-native.md#studio)).
 
 **Studio is the engineering workstation for Voltrus SCADA.** An engineer
@@ -259,7 +259,7 @@ switch): no limit, uploads go to the team library. Everyone else has the
 account's 3 free AI imports: an upload to the personal library and a
 generation use one each (voltrus-ai `docs/api.md`), so Studio offers an
 upload only while two are left. With none left the page explains AI Plus
-("coming soon" while it is not on sale); the dry run and import of a project
+and links to where it is sold (voltrus.id/voltrus-tools/#ai-plus); the dry run and import of a project
 already generated stay free.
 
 ## Deploy
@@ -362,8 +362,8 @@ Rules:
 
 | Phase | What | Size |
 |---|---|---|
-| 1 | Studio core (Community): start screen, new/open project folder, managed runtime, files-as-truth load/save, *Simulate devices* (Modbus), Deploy with dry-run diff and apply, last snapshot saved; Pro items shown locked; macOS bundle carries the server | built in this branch |
-| 1b | Connect sign-in in Studio and the Tools Pro / Team entitlement check; unlocks deploy history and rollback | S (3–4 days) |
+| 1 | Studio core (Community): start screen, new/open project folder, managed runtime, files-as-truth load/save, *Simulate devices* (Modbus), Deploy with dry-run diff and apply, last snapshot saved; Pro items shown locked; macOS bundle carries the server | built (v0.55.0) |
+| 1b | Connect sign-in in Studio and the Tools Pro / Team entitlement check; unlocks deploy history and rollback | built (v0.55.0) |
 | 2 | Protocol-level simulators from Voltrus Tools (Modbus, OPC UA, MQTT, S7, BACnet, DNP3, EtherNet/IP) driven from the project's devices; scenario scripts | M (2–3 weeks) |
 | 3 | Connect sync: three console endpoints above, server pull agent, approval in the web client and console | M (2 weeks; console part S, 2–3 days) |
 | 4 | AI: datasheet → tags (reuse `register-map`), alarm rationalisation, script help; console routes under `/api/connect/ai/scada/*`, Pro-gated. **Spec → SCADA built** (power meters from their manual, [above](#spec--scada)) | M (2–3 weeks) |
