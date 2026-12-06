@@ -100,6 +100,13 @@ Name: "{autoprograms}\Voltrus SCADA"; Filename: "{app}\voltrus-native.exe"; Work
 Name: "{autodesktop}\Voltrus SCADA"; Filename: "{app}\voltrus-native.exe"; WorkingDir: "{app}"; Comment: "Voltrus SCADA operator console"; Tasks: desktopicon
 Name: "{autostartup}\Voltrus SCADA"; Filename: "{app}\voltrus-native.exe"; WorkingDir: "{app}"; Comment: "Voltrus SCADA operator console"; Tasks: startatsignin
 
+; The Voltrus Connect sign-in redirect (Studio's Pro features): Windows starts
+; the console with the URL, which hands it to the console waiting for it.
+[Registry]
+Root: HKA; Subkey: "Software\Classes\voltrus-voltrus-scada"; ValueType: string; ValueName: ""; ValueData: "URL:Voltrus SCADA Studio"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\voltrus-voltrus-scada"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\voltrus-voltrus-scada\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\voltrus-native.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\voltrus-native.exe"; Description: "{cm:LaunchProgram,Voltrus SCADA}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 

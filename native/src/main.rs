@@ -279,6 +279,20 @@ fn parse(args: &[String]) -> Result<Options, String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Linux and Windows start the console for the Voltrus Connect sign-in's
+    // redirect: hand it to the console that waits for it, then end.
+    if let Some(url) = args
+        .first()
+        .filter(|arg| voltrus_scada_native::connect::is_callback(arg))
+    {
+        return match voltrus_scada_native::connect::forward(url) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("voltrus-native: {error:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let options = match parse(&args) {
         Ok(options) => options,
         Err(error) => {

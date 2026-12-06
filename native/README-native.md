@@ -521,7 +521,12 @@ in a folder without `project.yaml`).
   form edits it and the alarm sheet shows it first.
 - **Pro** (Voltrus Connect, Tools Pro / Team): *Sign in to Voltrus Connect*
   on the Project page (the browser signs in, `voltrus-voltrus-scada://connect`
-  comes back to the app; the console must list the `voltrus-scada` client),
+  comes back to the app: macOS through the bundle's Info.plist; Linux and
+  Windows start `voltrus-native <url>`, which hands it to the waiting console
+  over loopback (a one-time key in `connect.callback`, private to the
+  account). The scheme is registered by `native/packaging/linux/id.voltrus.scada.desktop`
+  and the Windows installer, and for a plain binary at sign-in (a desktop
+  entry and `xdg-mime` on Linux, `HKCU\Software\Classes` on Windows),
   then *Suggest a fix (AI)* on findings and the **Alarm report** (alarms per
   hour, the top 10 bad actors).
 - **Help**: the Help menu and the palette open https://forum.voltrus.id.

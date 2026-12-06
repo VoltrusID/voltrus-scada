@@ -154,6 +154,205 @@ fn unpercent(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+// ── The redirect on Linux and Windows ──────────────────────────────────
+//
+// macOS hands `voltrus-voltrus-scada://connect?…` to the running app
+// (`on_open_urls`). Linux and Windows start a new `voltrus-native <url>`
+// instead: that process hands the URL to the waiting app over loopback and
+// exits. The waiting app listens on 127.0.0.1 while a sign-in is pending and
+// writes its port and a one-time key to `<config>/voltrus-native/connect.callback`
+// (private to the account); the URL itself is still checked against the
+// sign-in's random state.
+
+const HANDOFF_FILE: &str = "connect.callback";
+
+fn handoff_file() -> Option<PathBuf> {
+    Some(
+        dirs::config_dir()?
+            .join("voltrus-native")
+            .join(HANDOFF_FILE),
+    )
+}
+
+/// Whether `arg` (a command-line argument) is Studio's sign-in redirect.
+pub fn is_callback(arg: &str) -> bool {
+    arg.starts_with(&format!("{CALLBACK_SCHEME}:"))
+}
+
+/// Listen for the redirect from another process; `deliver` gets each URL
+/// that came with the right key. Stops when dropped.
+pub struct Handoff {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Handoff {
+    pub fn listen(deliver: impl Fn(String) + Send + 'static) -> Result<Self> {
+        use std::io::{BufRead as _, BufReader};
+        use std::sync::atomic::Ordering;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        let port = listener.local_addr()?.port();
+        let key = random(24);
+        let path = handoff_file().ok_or_else(|| anyhow!("no configuration folder"))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, format!("{port} {key}\n"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        std::thread::spawn(move || {
+            while !stopped.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                        let mut line = String::new();
+                        if BufReader::new(stream).read_line(&mut line).is_ok()
+                            && let Some((given, url)) = line.trim_end().split_once(' ')
+                            && given == key
+                            && is_callback(url)
+                        {
+                            deliver(url.to_owned());
+                        }
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+                }
+            }
+        });
+        Ok(Self { stop })
+    }
+}
+
+impl Drop for Handoff {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(path) = handoff_file() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// In the process the OS started for the redirect: hand `url` to the app
+/// waiting for it. `Err` when no sign-in is waiting.
+pub fn forward(url: &str) -> Result<()> {
+    use std::io::Write as _;
+    let path = handoff_file().ok_or_else(|| anyhow!("no configuration folder"))?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|_| anyhow!("no Voltrus SCADA sign-in is waiting for this answer"))?;
+    let (port, key) = text
+        .trim()
+        .split_once(' ')
+        .ok_or_else(|| anyhow!("{} is damaged", path.display()))?;
+    let port: u16 = port.parse()?;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+    writeln!(stream, "{key} {url}")?;
+    Ok(())
+}
+
+/// Make this executable the handler of the redirect's scheme for the
+/// account, where the OS asks the app to say so (Linux: a .desktop entry
+/// and `xdg-mime`; Windows: `HKCU\Software\Classes`). The packages register
+/// it too; this covers a binary run from a build or a zip. macOS reads the
+/// bundle's Info.plist and needs nothing.
+pub fn register_handler() -> Result<()> {
+    let exe = std::env::current_exe()?;
+    register_for(&exe)
+}
+
+#[cfg(target_os = "linux")]
+fn register_for(exe: &std::path::Path) -> Result<()> {
+    let dir = dirs::data_dir()
+        .ok_or_else(|| anyhow!("no data folder"))?
+        .join("applications");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(DESKTOP_FILE), desktop_entry(exe))?;
+    let _ = std::process::Command::new("update-desktop-database")
+        .arg(&dir)
+        .output();
+    let out = std::process::Command::new("xdg-mime")
+        .args([
+            "default",
+            DESKTOP_FILE,
+            &format!("x-scheme-handler/{CALLBACK_SCHEME}"),
+        ])
+        .output()?;
+    if !out.status.success() {
+        bail!("xdg-mime: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn register_for(exe: &std::path::Path) -> Result<()> {
+    let key = format!(r"HKCU\Software\Classes\{CALLBACK_SCHEME}");
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    for args in [
+        vec![
+            "add".to_owned(),
+            key.clone(),
+            "/ve".into(),
+            "/d".into(),
+            "URL:Voltrus SCADA Studio".into(),
+            "/f".into(),
+        ],
+        vec![
+            "add".to_owned(),
+            key.clone(),
+            "/v".into(),
+            "URL Protocol".into(),
+            "/d".into(),
+            String::new(),
+            "/f".into(),
+        ],
+        vec![
+            "add".to_owned(),
+            format!(r"{key}\shell\open\command"),
+            "/ve".into(),
+            "/d".into(),
+            command,
+            "/f".into(),
+        ],
+    ] {
+        use std::os::windows::process::CommandExt as _;
+        let out = std::process::Command::new("reg")
+            .args(&args)
+            .creation_flags(0x0800_0000)
+            .output()?;
+        if !out.status.success() {
+            bail!("reg: {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn register_for(_: &std::path::Path) -> Result<()> {
+    Ok(())
+}
+
+/// The desktop entry's file name (also in `native/packaging/linux`).
+pub const DESKTOP_FILE: &str = "id.voltrus.scada.desktop";
+
+/// The desktop entry that makes `exe` the handler of the redirect's scheme.
+/// The path is written bare when it has no white space: `xdg-open`'s own
+/// parser takes the Exec line's first word literally, quotes included.
+pub fn desktop_entry(exe: &std::path::Path) -> String {
+    let path = exe.display().to_string();
+    let program = if path.chars().any(char::is_whitespace) {
+        format!("\"{path}\"")
+    } else {
+        path
+    };
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Voltrus SCADA\nComment=Voltrus SCADA console and Studio\nExec={program} %u\nIcon=voltrus-scada\nTerminal=false\nNoDisplay=true\nCategories=Development;Engineering;\nMimeType=x-scheme-handler/{CALLBACK_SCHEME};\n"
+    )
+}
+
 /// The saved account: the refresh token (rotated on every use).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
@@ -386,6 +585,49 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(refused.contains("access_denied"), "{refused}");
+    }
+
+    #[test]
+    fn the_redirect_is_handed_to_the_waiting_app_with_its_key() {
+        let dir =
+            std::env::temp_dir().join(format!("voltrus-connect-handoff-{}", std::process::id()));
+        // SAFETY: tests in this module that read the config folder run here only.
+        unsafe {
+            std::env::set_var("XDG_CONFIG_HOME", &dir);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handoff = Handoff::listen(move |url| {
+            let _ = tx.send(url);
+        })
+        .unwrap();
+        let url = "voltrus-voltrus-scada://connect?code=c1&state=s1";
+        forward(url).unwrap();
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
+            url
+        );
+        // A wrong key or another scheme is dropped.
+        let text = std::fs::read_to_string(handoff_file().unwrap()).unwrap();
+        let port: u16 = text.split(' ').next().unwrap().parse().unwrap();
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        std::io::Write::write_all(&mut stream, format!("bad {url}\n").as_bytes()).unwrap();
+        drop(stream);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(500))
+                .is_err()
+        );
+        drop(handoff);
+        assert!(
+            forward(url).is_err(),
+            "nothing waits once the sign-in ended"
+        );
+        assert!(is_callback(url) && !is_callback("https://example.com"));
+        let entry = desktop_entry(std::path::Path::new("/opt/voltrus/voltrus-native"));
+        assert!(entry.contains("MimeType=x-scheme-handler/voltrus-voltrus-scada;"));
+        assert!(entry.contains("Exec=/opt/voltrus/voltrus-native %u"));
+        let spaced = desktop_entry(std::path::Path::new("/opt/Voltrus SCADA/voltrus-native"));
+        assert!(spaced.contains("Exec=\"/opt/Voltrus SCADA/voltrus-native\" %u"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

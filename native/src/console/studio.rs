@@ -67,6 +67,8 @@ pub struct Studio {
 pub struct Pro {
     /// A sign-in waiting for the browser's redirect.
     pub pending: Option<connect::Pending>,
+    /// Where the redirect arrives on Linux and Windows while a sign-in waits.
+    pub handoff: Option<connect::Handoff>,
     /// The access token of the signed-in account (refresh token saved).
     pub access: Option<String>,
     /// What `GET /api/connect/ai/status` said.

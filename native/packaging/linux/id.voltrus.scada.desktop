@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Voltrus SCADA
+Comment=Voltrus SCADA console and Studio
+Exec=voltrus-native %u
+Icon=voltrus-scada
+Terminal=false
+Categories=Development;Engineering;
+# The Voltrus Connect sign-in redirect (Studio's Pro features).
+MimeType=x-scheme-handler/voltrus-voltrus-scada;
