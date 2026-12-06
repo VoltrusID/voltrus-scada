@@ -91,6 +91,14 @@ impl TextArea {
         self
     }
 
+    /// The field holding `text`, the caret at its start.
+    #[must_use]
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.content = text.into();
+        self.selected_range = 0..0;
+        self
+    }
+
     pub fn value(&self) -> &str {
         &self.content
     }

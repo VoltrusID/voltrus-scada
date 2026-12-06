@@ -213,6 +213,55 @@ Endpoint shape in the console (to be agreed under the console exception, kept
 small): `POST /api/connect/ai/scada/{tags|screen|alarms|script}`, same gate,
 quota and redaction as the existing AI routes, returning a project fragment.
 
+### Spec → SCADA
+
+Built (native console 0.3.0): the **From manuals** page of an open project,
+and **New project from manuals…** on the start card (a new project that opens
+on that page). A power meter's manual and the engineer's needs become a
+whole project: a device template, one Modbus device per meter, tags with
+ISA-18.2 alarm limits, equipment instances, an overview screen and one screen
+per meter.
+
+1. **Manual.** Upload PDFs (up to 24 MB each) to the Voltrus knowledge
+   library, or pick a manual already there (team or personal library). The
+   knowledge service (voltrus-ai, `https://ai.voltrus.id`, reached through the
+   console's `/api/connect/ai/kb/*` with the Connect token) reads it page by
+   page and checks every register against its page; the page polls until it
+   is ready and shows the registers found.
+2. **Needs.** Site name; meters (name, IP or host, port, unit id: these only
+   ever come from the engineer); values (energy: kW, kvar, kVA, kWh; power
+   quality: voltage, current, PF, frequency); alarms (voltage band around the
+   nominal, lowest PF, highest current); trends; notes. Checked in Studio as
+   the service checks it.
+3. **Generate** (`POST /v1/scada/generate`): `site.yaml` (`voltrus-project/1`)
+   and `generation.json`, shape-checked by the service against
+   `project-schema.json`.
+4. **Review.** Every register with its manual page, the quoted line and the
+   reason; confidence High (found on its page, chosen by the AI), Medium
+   (found on its page, chosen by a name rule) or Low (a scanned page, not
+   checked against a text layer; only with *Also use registers from scanned
+   pages*). Values the manual lacks, the alarm limits with their reason, the
+   plan's notes, and the devices, tags and screens the project holds. The
+   project YAML can be edited before import.
+5. **Dry run, then import**, against the project's runtime: `POST
+   /api/v1/project/import?dry_run=true&mode=merge` (the check `voltrus
+   project import site.yaml --dry-run` makes), then the import, *Save to
+   files*, and `generation.json` kept as `ai/<time>-generation.json` in the
+   project folder (the project import reads YAML only, so it is not project
+   data).
+
+One manual (one meter model) per generation; run it again for another model,
+the imports merge.
+
+**Who may use it** (the console decides, `GET /api/connect/ai/status`):
+Voltrus AI Plus (or a Tools Pro subscriber grandfathered at the AI Plus
+switch): no limit, uploads go to the team library. Everyone else has the
+account's 3 free AI imports: an upload to the personal library and a
+generation use one each (voltrus-ai `docs/api.md`), so Studio offers an
+upload only while two are left. With none left the page explains AI Plus
+("coming soon" while it is not on sale); the dry run and import of a project
+already generated stay free.
+
 ## Deploy
 
 1. **Connect** to the target: URL, admin user, password (the password is never
@@ -317,7 +366,7 @@ Rules:
 | 1b | Connect sign-in in Studio and the Tools Pro / Team entitlement check; unlocks deploy history and rollback | S (3–4 days) |
 | 2 | Protocol-level simulators from Voltrus Tools (Modbus, OPC UA, MQTT, S7, BACnet, DNP3, EtherNet/IP) driven from the project's devices; scenario scripts | M (2–3 weeks) |
 | 3 | Connect sync: three console endpoints above, server pull agent, approval in the web client and console | M (2 weeks; console part S, 2–3 days) |
-| 4 | AI: datasheet → tags (reuse `register-map`), alarm rationalisation, script help; console routes under `/api/connect/ai/scada/*`, Pro-gated | M (2–3 weeks) |
+| 4 | AI: datasheet → tags (reuse `register-map`), alarm rationalisation, script help; console routes under `/api/connect/ai/scada/*`, Pro-gated. **Spec → SCADA built** (power meters from their manual, [above](#spec--scada)) | M (2–3 weeks) |
 | 5 | AI: P&ID or description → process graph → laid-out mimic | L (4–6 weeks) |
 | 6 | Windows packaging: Studio in the existing Inno Setup installer as a per-user option (no service), MSIX | S–M (1 week) |
 | 7 | Signed releases: Developer ID signed and notarised DMG; signed MSIX (needs the certificates the project does not have yet) | S (2–3 days once certificates exist) |

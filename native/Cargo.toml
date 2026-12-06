@@ -1,6 +1,6 @@
 [package]
 name = "voltrus-scada-native"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
@@ -45,6 +45,8 @@ sha2 = "0.10.9"
 base64 = "0.22.1"
 rand = "0.9"
 dirs = "5"
+# Spec → SCADA (`kb`): the generated project read for review.
+serde_yaml_neo = "0.11"
 # Calendar dates and clock fields; the zone's offset rules are `jiff`'s.
 time = { version = "0.3", features = ["macros", "formatting"] }
 # The operator's time zone with its daylight-saving rules (`zone`); thread-safe,

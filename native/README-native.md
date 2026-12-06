@@ -529,6 +529,17 @@ in a folder without `project.yaml`).
   entry and `xdg-mime` on Linux, `HKCU\Software\Classes` on Windows),
   then *Suggest a fix (AI)* on findings and the **Alarm report** (alarms per
   hour, the top 10 bad actors).
+- **From manuals** (Spec → SCADA; also **New project from manuals…** on the
+  Studio card): a power meter's manual (uploaded to the Voltrus knowledge
+  library, up to 24 MB, or picked from it) and the needs form (meters, values,
+  alarms, trends) become a project from the knowledge service
+  (`POST /api/connect/ai/kb/scada/generate`), reviewed with the manual page,
+  quote and confidence of every register, editable as YAML, then the
+  project runtime's dry run and the import (merge, then *Save to files*;
+  `generation.json` kept in `ai/`). Voltrus AI Plus, or the account's free AI
+  imports; locked otherwise, with what unlocks it
+  ([studio.md](../docs/studio.md#spec--scada)). `VOLTRUS_STUDIO_MANUALS_FIXTURE`
+  names a recorded generate answer to show as the review (screenshots).
 - **Help**: the Help menu and the palette open https://forum.voltrus.id.
 - **Pro**, shown locked until the Tools Pro / Team entitlement is checked in
   Studio: deploy history and one-click rollback, AI (tags from a datasheet,
@@ -539,7 +550,9 @@ The `Studio end to end` step of the macOS workflow runs
 `native/tests/studio_live.rs` against the release server: a hand-written
 project opened with simulation, values crossing an alarm limit, saved
 canonically (twice, the second a no-op), deployed to a second runtime with a
-dry-run plan, applied after a snapshot, and planned again with no changes.
+dry-run plan, applied after a snapshot, and planned again with no changes;
+and a project generated from a manual (the recorded PM3200 answer in
+`native/tests/fixtures/manuals/`) through a new project's dry run and import.
 
 ```bash
 VOLTRUS_STUDIO_SERVER=$PWD/target/release/voltrus \
@@ -601,6 +614,8 @@ native/src/
   studio.rs         Studio's project folder, its runtime (prepare, start, stop), saving to
                     the files, deploy snapshots
   api/studio.rs     the project export and the import plan of a deploy target
+  kb.rs             Spec → SCADA: the knowledge service client (libraries, uploads,
+                    generate), the needs form's checks, the review model, AI access
   zone.rs           the operator's time zone: the offset at each instant, wall times read
                     with the zone's rules, the system zone re-read when it changes
   tag_api.rs        tag writes and policies, tag tree, naming convention, annotations,
@@ -633,6 +648,7 @@ native/src/
     station.rs      local station mode: health checks, automatic sign-in, setup
     studio.rs       Studio: open, close, save, reload, simulate (views/studio.rs: the
                     sign-in screen's Studio card and the Project page)
+                    views/manuals.rs: the From manuals page (Spec → SCADA)
     text_area.rs    the multi-line text field (handover notes)
     views/          one cached view per window part, one module per page
     shell.rs        settings, notifications, edition, kiosk lock (state and server calls)

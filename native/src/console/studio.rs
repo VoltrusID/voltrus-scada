@@ -201,6 +201,28 @@ pub fn new_project(_: &mut Console, cx: &mut Context<Console>) {
     .detach();
 }
 
+/// The sign-in card's *New project from manuals…*: a new project, opened on
+/// the From manuals page (Spec → SCADA, `views::manuals`).
+pub fn new_project_from_manuals(_: &mut Console, cx: &mut Context<Console>) {
+    let directory = dirs::document_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let prompt = cx.prompt_for_new_path(&directory, Some("my-plant"));
+    cx.spawn(async move |this, cx| {
+        if let Ok(Ok(Some(root))) = prompt.await {
+            let _ = this.update(cx, |console, cx| {
+                console.pending_page = Some(Page::Manuals);
+                create(console, root, cx);
+                if console.studio.work.is_none() {
+                    // Refused (a project is already there): no page to open.
+                    console.pending_page = None;
+                }
+            });
+        }
+    })
+    .detach();
+}
+
 /// The sign-in card's *Open project…*: a folder with a `project.yaml`.
 pub fn open_project(_: &mut Console, cx: &mut Context<Console>) {
     let prompt = cx.prompt_for_paths(PathPromptOptions {

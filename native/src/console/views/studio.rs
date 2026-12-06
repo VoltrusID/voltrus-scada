@@ -49,8 +49,8 @@ const PRO: [(&str, &str); 8] = [
         "Every pre-deploy snapshot kept and browsable; roll back with a diff.",
     ),
     (
-        "Tags from a datasheet or register map",
-        "A PDF, photo or CSV of a register table becomes devices, registers and tags.",
+        "Spec → SCADA: a project from a meter's manual",
+        "A power meter's manual and your needs become devices, registers, tags with alarms and screens, a manual page cited for every register; reviewed with a dry run before import. Voltrus AI Plus (coming soon), or the account's free AI imports.",
     ),
     (
         "Screens from a P&ID or description",
@@ -69,6 +69,9 @@ const PRO: [(&str, &str); 8] = [
         "Fault injection, scenario scripts and replay of a recorded plant.",
     ),
 ];
+
+/// The row of [`PRO`] that opens Spec → SCADA (`views::manuals`).
+const SPEC_TO_SCADA: usize = 3;
 
 /// The deploy form and its last plan or result.
 pub struct Deploy {
@@ -152,7 +155,7 @@ pub fn on_show(console: &mut Console, _: &mut Window, cx: &mut Context<Console>)
 // ── Pro: Voltrus Connect, the assistant, the alarm report ───────────────
 
 /// A saved Connect account signs in again (its refresh token rotates).
-fn restore_connect(console: &mut Console, cx: &mut Context<Console>) {
+pub(crate) fn restore_connect(console: &mut Console, cx: &mut Context<Console>) {
     let pro = &console.studio.pro;
     if pro.access.is_some() || pro.busy.is_some() || pro.pending.is_some() {
         return;
@@ -200,7 +203,7 @@ pub fn connect_sign_in(console: &mut Console, cx: &mut Context<Console>) {
     cx.notify();
 }
 
-fn connect_sign_out(console: &mut Console, cx: &mut Context<Console>) {
+pub(crate) fn connect_sign_out(console: &mut Console, cx: &mut Context<Console>) {
     connect::forget();
     let pro = &mut console.studio.pro;
     *pro = Default::default();
@@ -716,7 +719,7 @@ pub fn on_reply(console: &mut Console, key: CallKey, reply: Reply, cx: &mut Cont
     cx.notify();
 }
 
-fn note(text: impl Into<SharedString>, color: gpui::Hsla, theme: &Theme) -> AnyElement {
+pub(crate) fn note(text: impl Into<SharedString>, color: gpui::Hsla, theme: &Theme) -> AnyElement {
     let _ = theme;
     div()
         .flex()
@@ -797,6 +800,17 @@ pub fn start_card(console: &mut Console, cx: &mut Context<Console>) -> Option<An
                             })),
                     ),
             )
+            .child(
+                div().child(
+                    Button::new("studio-new-manuals", "New project from manuals…")
+                        .icon(Icon::File)
+                        .disabled(busy)
+                        .tooltip("Spec → SCADA: a power meter's manual and your needs become a project to review (Voltrus AI)")
+                        .on_click(cx.listener(|console, _, _, cx| {
+                            actions::new_project_from_manuals(console, cx);
+                        })),
+                ),
+            )
             .when(!recent.is_empty(), |this| {
                 this.child(section_label("Recent", cx)).child(
                     div().flex().flex_col().gap(SPACE_1).children(
@@ -849,7 +863,11 @@ pub fn start_card(console: &mut Console, cx: &mut Context<Console>) -> Option<An
     )
 }
 
-fn row(label: &'static str, value: impl Into<SharedString>, theme: &Theme) -> AnyElement {
+pub(crate) fn row(
+    label: &'static str,
+    value: impl Into<SharedString>,
+    theme: &Theme,
+) -> AnyElement {
     div()
         .flex()
         .gap(SPACE_5)
@@ -1248,7 +1266,7 @@ fn report_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
         .into_any_element()
 }
 
-fn plan_view(plan: &Plan, theme: &Theme) -> AnyElement {
+pub(crate) fn plan_view(plan: &Plan, theme: &Theme) -> AnyElement {
     let groups = plan.by_section();
     div()
         .flex()
@@ -1719,7 +1737,9 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                                 .flex()
                                 .items_center()
                                 .gap(SPACE_3)
-                                .child(if index < 2 && unlocked {
+                                .child(if index == SPEC_TO_SCADA {
+                                    vt_ui::icon(Icon::File, ICON_SM, theme.accent)
+                                } else if index < 2 && unlocked {
                                     vt_ui::icon(Icon::Check, ICON_SM, theme.success)
                                 } else {
                                     vt_ui::icon(Icon::Lock, ICON_SM, theme.fg_dim)
@@ -1734,15 +1754,20 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                                     .text_color(theme.fg_muted)
                                     .child(format!(
                                         "{body} {}",
-                                        match (index < 2, unlocked) {
-                                            (true, true) => "On for this account.",
-                                            (true, false) => "Sign in to Voltrus Connect with a Tools Pro or Team account to use it.",
-                                            (false, _) => "Included with Voltrus Tools Pro or a Team seat; coming in a later phase.",
+                                        match (index, index < 2, unlocked) {
+                                            (SPEC_TO_SCADA, _, _) => "Open it: Project → From manuals.",
+                                            (_, true, true) => "On for this account.",
+                                            (_, true, false) => "Sign in to Voltrus Connect with a Tools Pro or Team account to use it.",
+                                            (_, false, _) => "Included with Voltrus Tools Pro or a Team seat; coming in a later phase.",
                                         }
                                     )),
                             )
                         })
-                        .on_click(cx.listener(move |console, _, _, cx| {
+                        .on_click(cx.listener(move |console, _, window, cx| {
+                            if index == SPEC_TO_SCADA {
+                                console.show(crate::console::Page::Manuals, window, cx);
+                                return;
+                            }
                             let state = console.state::<State>();
                             state.pro = if state.pro == Some(index) { None } else { Some(index) };
                             cx.notify();
