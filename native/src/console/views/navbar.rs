@@ -15,7 +15,7 @@ use gpui::{
     Action, AnyElement, Context, FontWeight, Pixels, SharedString, TextRun, Window, canvas, div, px,
 };
 use vt_ui::Icon;
-use vt_ui::components::{IconButton, Tooltip, brand_mark, kbd, monogram};
+use vt_ui::components::{IconButton, Tooltip, kbd, monogram};
 use vt_ui::theme::*;
 
 use super::{ListKeys, capitalized, focus_ring, host, keyboard_list, window_controls};
@@ -399,7 +399,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .items_center()
                 .gap(SPACE_4)
                 .debug_selector(|| "nav-brand".into())
-                .child(brand_mark(px(navfit::LOGO)))
+                .child(super::brand::scada_mark(px(navfit::LOGO)))
                 .when(names, |this| {
                     this.child(
                         div()

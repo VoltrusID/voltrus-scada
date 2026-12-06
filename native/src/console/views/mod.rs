@@ -6,6 +6,7 @@
 
 pub(crate) mod alarms;
 pub(crate) mod audit;
+mod brand;
 pub(crate) mod cached;
 pub(crate) mod commands;
 pub(crate) mod dashboard;
