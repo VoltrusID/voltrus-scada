@@ -149,7 +149,11 @@ async fn a_project_runs_simulated_saves_to_files_and_deploys_with_a_plan() {
         .await
         .unwrap();
     assert_eq!(naming["playbook"]["applies_to"], "key", "{naming}");
-    assert!(naming["playbook"]["pattern"].as_str().is_some_and(|p| !p.is_empty()));
+    assert!(
+        naming["playbook"]["pattern"]
+            .as_str()
+            .is_some_and(|p| !p.is_empty())
+    );
     let files = std::fs::read_to_string(root.join("devices/modbus/tank.yaml")).unwrap();
     assert!(
         !files.contains("simulat"),
