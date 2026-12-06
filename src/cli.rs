@@ -614,6 +614,7 @@ async fn handle_project(args: &[String], legacy_config: bool) -> bool {
             "Usage: {0} {cmd} export <PATH> [--published] [--config <PATH>]\n       \
              {0} {cmd} import <PATH> [--mode merge|replace] [--dry-run] [--publish] [--config <PATH>]\n       \
              {0} {cmd} validate <PATH>\n       \
+             {0} {cmd} inspect <PATH> [--config <PATH>] [--json] [--strict]\n       \
              {0} {cmd} schema [OUT.json]\n\n\
              PATH is a directory (one file per entity) or a single .yaml file.\n\
              --published exports each screen's published rows (what operators see);\n\
@@ -642,6 +643,9 @@ async fn handle_project(args: &[String], legacy_config: bool) -> bool {
             None => print!("{text}"),
         }
         std::process::exit(0);
+    }
+    if sub == "inspect" {
+        std::process::exit(handle_project_inspect(&args[3..]).await);
     }
     if !matches!(sub, "export" | "import" | "validate") {
         usage(1);
@@ -1528,4 +1532,104 @@ fn handle_import(args: &[String]) -> bool {
             std::process::exit(1);
         }
     }
+}
+
+/// `voltrus project inspect <PATH> [--config CONFIG] [--json] [--strict]`: the
+/// project inspections (docs/studio.md#inspections). With `--config` the
+/// server's runtime facts (alarm chatter, standing and shelved alarms, the
+/// listen address) are checked too. Exit 1 on an unreadable project, and with
+/// `--strict` when an error is found.
+async fn handle_project_inspect(args: &[String]) -> i32 {
+    use crate::project_yaml::inspect;
+    let mut path = None;
+    let mut config_path = None;
+    let (mut json, mut strict) = (false, false);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--config" if i + 1 < args.len() => {
+                config_path = Some(args[i + 1].clone());
+                i += 1;
+            }
+            "--json" => json = true,
+            "--strict" => strict = true,
+            flag if flag.starts_with('-') => {
+                eprintln!("Unknown project inspect option: {flag}");
+                return 2;
+            }
+            arg if path.is_none() => path = Some(arg.to_string()),
+            arg => {
+                eprintln!("Unexpected argument: {arg}");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+    let Some(path) = path else {
+        eprintln!("Usage: voltrus project inspect <PATH> [--config <PATH>] [--json] [--strict]");
+        return 2;
+    };
+    let root = std::path::Path::new(&path);
+    let doc = match crate::project_yaml::read_project(root) {
+        Ok(doc) => doc,
+        Err(e) => {
+            print_project_error(&e);
+            return 1;
+        }
+    };
+    let playbook = match inspect::Playbook::read(root) {
+        Ok(playbook) => playbook,
+        Err(e) => {
+            eprintln!("Error: the playbook is unreadable: {e:#}");
+            return 1;
+        }
+    };
+    let facts = match config_path {
+        None => None,
+        Some(config_path) => {
+            let facts = async {
+                let app_config = config::load_config(&config_path)?;
+                let storage = Storage::new_with_key(
+                    &app_config.db_path,
+                    app_config.db_encryption_key.as_deref(),
+                )?;
+                let now = crate::timeutil::now_secs();
+                inspect::runtime_facts(&storage, &app_config, now).await
+            }
+            .await;
+            match facts {
+                Ok(facts) => Some(facts),
+                Err(e) => {
+                    eprintln!("Error: the runtime facts are unreadable: {e:#}");
+                    return 1;
+                }
+            }
+        }
+    };
+    let (findings, suppressed) = inspect::inspect(&doc, &playbook, facts.as_ref());
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == inspect::Level::Error)
+        .count();
+    if json {
+        let out = serde_json::json!({"findings": findings, "suppressed": suppressed});
+        println!("{out}");
+    } else {
+        for f in &findings {
+            let level = match f.severity {
+                inspect::Level::Error => "ERROR",
+                inspect::Level::Warning => "WARN ",
+                inspect::Level::Info => "INFO ",
+            };
+            println!("{level} {} {}: {}", f.rule, f.at, f.message);
+            if let Some(fix) = &f.fix {
+                println!("      fix: {}", fix.label);
+            }
+        }
+        println!(
+            "{} finding(s), {errors} error(s), {suppressed} suppressed",
+            findings.len()
+        );
+    }
+    if strict && errors > 0 { 1 } else { 0 }
 }

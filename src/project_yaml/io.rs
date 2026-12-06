@@ -265,7 +265,14 @@ pub fn read_project(path: &Path) -> Result<ProjectDoc> {
     let mut all = Vec::new();
     yaml_files(path, &mut all)?;
     for f in all {
-        if !known_files.contains(&f) {
+        // The playbook (inspections) and hidden folders (`.voltrus`, Studio's
+        // runtime; `.git`) belong to the project folder, not the project.
+        let relative = f.strip_prefix(path).unwrap_or(&f);
+        let outside = relative.components().next().is_some_and(|first| {
+            let first = first.as_os_str().to_string_lossy();
+            first.starts_with('.') || first == super::inspect::PLAYBOOK_DIR
+        });
+        if !outside && !known_files.contains(&f) {
             warnings.push(format!(
                 "ignored {}: not part of the project layout",
                 f.display()

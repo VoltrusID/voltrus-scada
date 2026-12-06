@@ -145,6 +145,55 @@ async fn a_project_runs_simulated_saves_to_files_and_deploys_with_a_plan() {
         "simulation never reaches the files: {files}"
     );
 
+    // Inspections: the starter playbook is read; the deadband fix goes
+    // through the runtime and the files; a suppression needs its reason.
+    let inspection = studio::inspect(&server, &project).expect("inspect");
+    let rules: Vec<(&str, &str)> = inspection
+        .findings
+        .iter()
+        .map(|f| (f.rule.as_str(), f.at.as_str()))
+        .collect();
+    assert!(
+        rules.contains(&("alarm-deadband-zero", "tags[tank/level]")),
+        "{rules:?}"
+    );
+    assert!(rules.contains(&("modbus-word-order", "modbus_devices[tank]")));
+    assert!(
+        !rules.iter().any(|(rule, _)| rule.starts_with("playbook")),
+        "the starter playbook reads: {rules:?}"
+    );
+    let fix = inspection
+        .findings
+        .iter()
+        .find(|f| f.rule == "alarm-deadband-zero")
+        .and_then(|f| f.fix.clone())
+        .expect("a deadband fix");
+    let fixed = local
+        .import_project(fix.document(), Mode::Merge, false, false)
+        .await
+        .expect("the fix imports");
+    assert_eq!(fixed.totals.update, 1, "{}", fixed.summary());
+    assert!(studio::save(&server, &project).unwrap().changed);
+    let tags = std::fs::read_to_string(root.join("tags/tank.yaml")).unwrap();
+    assert!(tags.contains("deadband: 1.0"), "{tags}");
+    studio::suppress(
+        &project,
+        "modbus-word-order",
+        "modbus_devices[tank]",
+        "Confirmed on the bench",
+    )
+    .unwrap();
+    let after = studio::inspect(&server, &project).unwrap();
+    assert!(
+        !after
+            .findings
+            .iter()
+            .any(|f| f.rule == "alarm-deadband-zero" && f.at == "tags[tank/level]")
+    );
+    assert!(!after.findings.iter().any(|f| f.rule == "modbus-word-order"));
+    assert_eq!(after.suppressed, 1);
+    assert!(!project.files_changed(), "the playbook is not project data");
+
     // The plant server: another runtime, empty.
     let target_root = scratch("target");
     let target_project = Project::create(&target_root).unwrap();

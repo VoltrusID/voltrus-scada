@@ -77,6 +77,7 @@ actions!(
         StudioToggleSimulation,
         StudioDeploy,
         StudioCloseProject,
+        OpenForum,
         AlarmsAcknowledge,
         AlarmsShelve,
         AlarmsNextFilter,
@@ -627,6 +628,15 @@ pub static COMMANDS: &[CommandSpec] = &[
         palette: true,
         role: Role::Configure,
     },
+    command!(
+        "Voltrus forum and playbooks",
+        View,
+        Info,
+        [],
+        CONSOLE,
+        OpenForum,
+        true
+    ),
     CommandSpec {
         label: "Save project to files",
         group: Group::Data,
@@ -2974,8 +2984,15 @@ pub fn menus() -> Vec<Menu> {
             name: "View".into(),
             items: view,
         },
+        Menu {
+            name: "Help".into(),
+            items: vec![MenuItem::action("Voltrus forum and playbooks", OpenForum)],
+        },
     ]
 }
+
+/// The community forum: the engineering playbooks and help.
+pub const FORUM_URL: &str = "https://forum.voltrus.id";
 
 /// A keystroke as the operator reads it: `⇧⌘P`, `⌘[`, `↓`, `Space` on
 /// macOS; `Ctrl+Shift+P` elsewhere.

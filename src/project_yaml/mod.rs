@@ -20,6 +20,7 @@ pub mod binding_refs;
 pub mod equipment;
 pub mod export;
 pub mod import;
+pub mod inspect;
 pub mod io;
 mod linked;
 pub mod model;

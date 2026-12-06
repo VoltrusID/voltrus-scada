@@ -10,6 +10,7 @@ configuration between servers.
 voltrus project export ./site            # directory, one file per entity
 voltrus project export site.yaml         # one file
 voltrus project validate ./site          # schema, duplicate keys, dangling references
+voltrus project inspect ./site           # best-practice findings (docs/studio.md#inspections-the-playbooks-enforced)
 voltrus project import ./site --dry-run  # print what would change, write nothing
 voltrus project import ./site            # merge (default)
 voltrus project import ./site --mode replace
@@ -308,6 +309,11 @@ cameras.yaml  hub_sites.yaml  equipment_templates.yaml  shifts.yaml
 device_templates.yaml  custom_metrics.yaml  assets.yaml   (each a list)
 settings.yaml                 a mapping
 ```
+
+`playbook/` (the alarm philosophy, the naming rule and the suppressed
+inspections read by `voltrus project inspect`, see [studio.md](studio.md#inspections-the-playbooks-enforced))
+and hidden folders (`.voltrus/`, Studio's runtime; `.git/`) belong to the project
+folder, not the project: the import neither reads them nor warns about them.
 
 On import every `*.yaml` below a section's directory is read, a file may hold
 one mapping or a list, and the file layout is free; entities are identified by

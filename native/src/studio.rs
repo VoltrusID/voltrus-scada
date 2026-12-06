@@ -44,6 +44,37 @@ const NEW_MANIFEST: &str = "# A Voltrus SCADA project (docs/project-format.md).\
                             # `voltrus project import <folder>`.\n\
                             format: voltrus-project/1\n";
 const GITIGNORE_LINE: &str = ".voltrus/";
+/// The project's playbook folder: the alarm philosophy, the naming rule and
+/// the suppressed inspections (the server's `project_yaml::inspect`).
+pub const PLAYBOOK_DIR: &str = "playbook";
+pub const SUPPRESSIONS_FILE: &str = "inspections.yaml";
+/// What a new project's playbook starts with: the same text as the server's
+/// `inspect::STARTER_*` (the Studio end-to-end test has the server read it).
+const STARTER_PLAYBOOK: [(&str, &str); 3] = [
+    (
+        "alarm-philosophy.yaml",
+        "# Alarm philosophy (ISA-18.2), read by the project inspections.\n\
+         # See https://forum.voltrus.id for the playbook behind each number.\n\
+         default_deadband_pct: 1.0     # deadband a fix gives an analog alarm, % of span\n\
+         chatter_on_delay_secs: 10     # on-delay a fix gives a chattering alarm\n\
+         max_critical_pct: 20.0        # most alarm limits that may be critical\n\
+         min_limits_for_share: 5\n\
+         standing_hours: 24            # active longer than this: a standing alarm\n",
+    ),
+    (
+        "tag-naming.yaml",
+        "# Tag naming rule, read by the project inspections (and the rename wizard).\n\
+         # A regular expression each tag key matches in full.\n\
+         pattern: '[a-z][a-z0-9]*(_[a-z0-9]+)*'\n\
+         description: lower case words joined by underscores, e.g. t101_level\n",
+    ),
+    (
+        SUPPRESSIONS_FILE,
+        "# Inspections switched off on purpose, each with its reason.\n\
+         # - {rule: modbus-word-order, at: 'modbus_devices[plc1]', reason: 'Word order confirmed on site, 2026-12-06'}\n\
+         suppress: []\n",
+    ),
+];
 
 /// The server Studio runs: [`SERVER_ENV`], else the one beside the console.
 pub fn server() -> Option<PathBuf> {
@@ -91,6 +122,17 @@ impl Project {
             .map_err(|error| format!("Cannot create {}: {error}", root.display()))?;
         std::fs::write(&manifest, NEW_MANIFEST)
             .map_err(|error| format!("Cannot write {}: {error}", manifest.display()))?;
+        // The project template: an ISA-18.2 starter philosophy and naming rule.
+        let playbook = root.join(PLAYBOOK_DIR);
+        std::fs::create_dir_all(&playbook)
+            .map_err(|error| format!("Cannot create {}: {error}", playbook.display()))?;
+        for (name, text) in STARTER_PLAYBOOK {
+            let file = playbook.join(name);
+            if !file.exists() {
+                std::fs::write(&file, text)
+                    .map_err(|error| format!("Cannot write {}: {error}", file.display()))?;
+            }
+        }
         let gitignore = root.join(".gitignore");
         let existing = std::fs::read_to_string(&gitignore).unwrap_or_default();
         if !existing.lines().any(|line| {
@@ -176,7 +218,9 @@ fn yaml_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Resul
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with('.') {
+        if name.to_string_lossy().starts_with('.')
+            || (dir == root && name.to_string_lossy() == PLAYBOOK_DIR)
+        {
             continue;
         }
         let path = entry.path();
@@ -491,6 +535,105 @@ pub fn prepare(server: &Path, project: &Project, simulate: bool) -> Result<Prepa
     })
 }
 
+/// One finding of `voltrus project inspect` (the server's
+/// `project_yaml::inspect::Finding`).
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Finding {
+    pub rule: String,
+    pub severity: String,
+    pub at: String,
+    pub message: String,
+    #[serde(default)]
+    pub fix: Option<Fix>,
+}
+
+/// A finding's quick fix: `entity` replaces the entity of `section`.
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct Fix {
+    pub label: String,
+    pub section: String,
+    pub entity: serde_json::Value,
+}
+
+impl Fix {
+    /// The fix as a project document for an import in merge mode (JSON is
+    /// YAML).
+    pub fn document(&self) -> String {
+        serde_json::json!({
+            "format": "voltrus-project/1",
+            self.section.clone(): [self.entity.clone()],
+        })
+        .to_string()
+    }
+}
+
+/// What `voltrus project inspect --json` answered.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
+pub struct Inspection {
+    pub findings: Vec<Finding>,
+    #[serde(default)]
+    pub suppressed: usize,
+}
+
+impl Inspection {
+    pub fn count(&self, severity: &str) -> usize {
+        self.findings
+            .iter()
+            .filter(|f| f.severity == severity)
+            .count()
+    }
+}
+
+/// Inspect the project's files with its playbook and its runtime's facts
+/// (`voltrus project inspect <root> --config .voltrus/config.yaml --json`),
+/// blocking.
+pub fn inspect(server: &Path, project: &Project) -> Result<Inspection, String> {
+    let mut args = os(&[&"project", &"inspect", &project.root, &"--json"]);
+    if project.config_path().is_file() {
+        args.extend(os(&[&"--config", &project.config_path()]));
+    }
+    let out = run(server, args)?;
+    let json = out
+        .lines()
+        .rev()
+        .find(|line| line.starts_with('{'))
+        .unwrap_or("{}");
+    serde_json::from_str(json)
+        .map_err(|error| format!("The inspection's answer is unreadable: {error}"))
+}
+
+/// Suppress `rule` at `at` with `reason` in `playbook/inspections.yaml`
+/// (created when missing). A reason is required.
+pub fn suppress(project: &Project, rule: &str, at: &str, reason: &str) -> Result<(), String> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err("A suppression needs a reason.".into());
+    }
+    let dir = project.root.join(PLAYBOOK_DIR);
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("Cannot create {}: {error}", dir.display()))?;
+    let path = dir.join(SUPPRESSIONS_FILE);
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut text: String = existing
+        .lines()
+        .map(|line| {
+            if line.trim() == "suppress: []" {
+                "suppress:"
+            } else {
+                line
+            }
+        })
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    if !text.lines().any(|line| line.trim() == "suppress:") {
+        text.push_str("suppress:\n");
+    }
+    // A JSON flow mapping is YAML, with every string quoted.
+    let entry = serde_json::json!({"rule": rule, "at": at, "reason": reason});
+    text.push_str(&format!("- {entry}\n"));
+    std::fs::write(&path, text).map_err(|error| format!("Cannot write {}: {error}", path.display()))
+}
+
 /// What [`save`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Saved {
@@ -761,6 +904,54 @@ mod tests {
             repair_config(&repaired, Path::new("/new place/.voltrus/data.db")),
             repaired
         );
+    }
+
+    #[test]
+    fn a_new_project_carries_the_starter_playbook_and_suppressions_keep_a_reason() {
+        let dir = scratch("playbook");
+        let project = Project::create(&dir).unwrap();
+        for (name, _) in STARTER_PLAYBOOK {
+            assert!(dir.join(PLAYBOOK_DIR).join(name).is_file(), "{name}");
+        }
+        // The playbook is not the project's data: editing it reloads nothing.
+        std::fs::create_dir_all(project.runtime_dir()).unwrap();
+        project
+            .store_fingerprint(project.fingerprint().unwrap())
+            .unwrap();
+        assert!(suppress(&project, "modbus-word-order", "modbus_devices[plc]", "  ").is_err());
+        suppress(
+            &project,
+            "modbus-word-order",
+            "modbus_devices[plc]",
+            "Confirmed: it's CD AB",
+        )
+        .unwrap();
+        suppress(&project, "tag-naming", "tags[plc/X]", "Vendor name").unwrap();
+        assert!(!project.files_changed());
+        let text = std::fs::read_to_string(dir.join(PLAYBOOK_DIR).join(SUPPRESSIONS_FILE)).unwrap();
+        assert!(!text.contains("suppress: []"));
+        assert_eq!(text.matches("\n- {").count(), 2, "{text}");
+        assert!(
+            text.contains(r#""reason":"Confirmed: it's CD AB""#),
+            "{text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fix_is_a_merge_document_and_an_inspection_reads_the_servers_answer() {
+        let inspection: Inspection = serde_json::from_str(
+            r#"{"findings":[{"rule":"alarm-deadband-zero","severity":"warning","at":"tags[plc/level]",
+                "message":"m","fix":{"label":"Set","section":"tags","entity":{"key":"level","alarm":{"deadband":2.0}}}},
+               {"rule":"alarm-critical-share","severity":"warning","at":"tags","message":"m"}],"suppressed":1}"#,
+        )
+        .unwrap();
+        assert_eq!(inspection.count("warning"), 2);
+        assert_eq!(inspection.suppressed, 1);
+        let fix = inspection.findings[0].fix.as_ref().unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&fix.document()).unwrap();
+        assert_eq!(doc["format"], "voltrus-project/1");
+        assert_eq!(doc["tags"][0]["alarm"]["deadband"], 2.0);
     }
 
     #[test]

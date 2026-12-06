@@ -56,8 +56,10 @@ use super::keys::{
     Quit, ShowMore, ShowNavMenu, ShowPage, SignOut, StartStress, StopStress, ToggleAppearance,
     ToggleHelp, TogglePalette, TogglePerfHud,
 };
+use super::keys::{
+    OpenForum, StudioCloseProject, StudioDeploy, StudioSaveFiles, StudioToggleSimulation,
+};
 use super::keys::{OpsExportAudit, OpsExportData, OpsNewHandover};
-use super::keys::{StudioCloseProject, StudioDeploy, StudioSaveFiles, StudioToggleSimulation};
 use super::keys::{
     TagsAddNote, TagsCompare, TagsCustomRange, TagsExpandDetail, TagsExportCsv, TagsWrite,
     TagsWritePolicy,
@@ -350,6 +352,9 @@ impl Render for Console {
                 if console.phase == Phase::Console && tag_detail::open_index(console).is_some() {
                     tag_detail::toggle_expanded(console, cx);
                 }
+            }))
+            .on_action(cx.listener(|_, _: &OpenForum, _, cx| {
+                cx.open_url(super::keys::FORUM_URL);
             }))
             .on_action(cx.listener(|console, _: &StudioSaveFiles, _, cx| {
                 if console.phase == Phase::Console {
