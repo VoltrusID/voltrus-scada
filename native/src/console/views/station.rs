@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, FontWeight, div, px};
 use voltrus_scada_native::station::{Service, Step};
 use vt_ui::Icon;
-use vt_ui::components::{Button, brand_mark};
+use vt_ui::components::Button;
 use vt_ui::theme::*;
 
 use super::window_controls;
@@ -157,7 +157,7 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                 .flex_col()
                 .items_center()
                 .gap(SPACE_5)
-                .child(brand_mark(px(64.0)))
+                .child(super::brand::scada_mark(px(64.0)))
                 .child(
                     div()
                         .text_size(FONT_TITLE)
