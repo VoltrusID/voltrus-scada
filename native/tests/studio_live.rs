@@ -11,6 +11,10 @@
 //! and the target then runs the project (the plan of the same document is
 //! empty).
 //!
+//! A project generated from a manual (Spec → SCADA, a recorded
+//! `POST /v1/scada/generate` answer) goes through a new project's dry run
+//! and imports into it, as the From manuals page does it.
+//!
 //!   VOLTRUS_STUDIO_SERVER=target/release/voltrus \
 //!   cargo test -p voltrus-scada-native --test studio_live -- --nocapture
 
@@ -19,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use voltrus_scada_native::api::VoltrusApi;
 use voltrus_scada_native::api::studio::{Action, Mode};
+use voltrus_scada_native::kb;
 use voltrus_scada_native::station;
 use voltrus_scada_native::studio::{self, Project, Runtime};
 
@@ -279,4 +284,85 @@ async fn a_project_runs_simulated_saves_to_files_and_deploys_with_a_plan() {
     assert!(runtime.exited().is_none(), "stopped means gone");
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&target_root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_generated_from_a_manual_passes_the_dry_run_and_imports() {
+    let Some(server) = std::env::var_os(studio::SERVER_ENV).map(PathBuf::from) else {
+        eprintln!("skipped: set {} to a voltrus binary", studio::SERVER_ENV);
+        return;
+    };
+    let generated =
+        kb::parse_generated(include_str!("fixtures/manuals/generate-pm3200.json")).unwrap();
+    let proposal = kb::proposal(&generated.site_yaml).unwrap();
+    let root = scratch("manuals");
+    let project = Project::create(&root).unwrap();
+    studio::prepare(&server, &project, true).expect("prepare");
+    let mut runtime = Runtime::spawn(&server, &project).expect("the runtime starts");
+    let local = sign_in(&project).await;
+
+    // The dry run: what the review showed is what the runtime would create.
+    let plan = local
+        .import_project(generated.site_yaml.clone(), Mode::Merge, true, false)
+        .await
+        .expect("the generated project passes the dry run");
+    assert!(plan.dry_run);
+    assert_eq!(
+        plan.totals.update + plan.totals.delete,
+        0,
+        "{}",
+        plan.summary()
+    );
+    let created = |section: &str| {
+        plan.changes
+            .iter()
+            .filter(|c| c.section == section && c.action == Action::Create)
+            .count()
+    };
+    assert_eq!(
+        created("modbus_devices"),
+        proposal.devices.len(),
+        "{:?}",
+        plan.changes
+    );
+    assert_eq!(created("tags"), proposal.tags.len());
+    assert_eq!(created("screens"), proposal.screens.len());
+    assert!(
+        plan.changes
+            .iter()
+            .any(|c| c.section == "tags" && c.key == "mdp_1/voltage_l1n")
+    );
+
+    // The import, then the files and the citations kept with them.
+    let applied = local
+        .import_project(generated.site_yaml.clone(), Mode::Merge, false, false)
+        .await
+        .expect("the import");
+    assert_eq!(
+        applied.totals.create,
+        plan.totals.create,
+        "{}",
+        applied.summary()
+    );
+    let kept = kb::save_generation(&project.root, &generated.generation_json).unwrap();
+    assert!(studio::save(&server, &project).unwrap().changed);
+    let device = std::fs::read_to_string(root.join("devices/modbus/mdp_1.yaml")).unwrap();
+    assert!(device.contains("10.0.3.11"), "{device}");
+    let tags = std::fs::read_to_string(root.join("tags/mdp_1.yaml")).unwrap();
+    assert!(tags.contains("voltage_l1n"), "{tags}");
+    let citations: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap();
+    assert_eq!(citations["registers"][0]["page"], 61);
+    // The citations file is not project data: reopening loads nothing.
+    assert!(!project.files_changed());
+
+    // Imported means the runtime runs it: the same document creates nothing.
+    let again = local
+        .import_project(generated.site_yaml, Mode::Merge, true, false)
+        .await
+        .unwrap();
+    assert_eq!(again.totals.create, 0, "{}", again.summary());
+
+    runtime.stop();
+    let _ = std::fs::remove_dir_all(&root);
 }

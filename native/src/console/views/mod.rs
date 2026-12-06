@@ -15,6 +15,7 @@ pub(crate) mod data_manager;
 pub(crate) mod edition;
 pub(crate) mod export;
 pub(crate) mod hud;
+pub(crate) mod manuals;
 pub(crate) mod mimic;
 pub(crate) mod navbar;
 pub(crate) mod notifications;

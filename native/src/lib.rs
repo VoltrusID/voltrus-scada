@@ -31,10 +31,13 @@
 //!   Pro features.
 //! - [`studio`]: Studio's project folder and the runtime it starts for it
 //!   (docs/studio.md).
+//! - [`kb`]: Spec → SCADA, a project generated from a meter's manual by the
+//!   Voltrus knowledge service, with a manual page cited for every register.
 pub mod api;
 pub mod connect;
 pub mod designer;
 pub mod device_file;
+pub mod kb;
 pub mod mimic;
 pub mod perf;
 pub mod runtime;

@@ -129,7 +129,14 @@ shots=(
   "mimic-edit-inspector|--sign-in --page mimic --edit --overlay MimicEditNext --appearance dark"
   "mimic-edit-palette|--sign-in --page mimic --edit --overlay MimicEditFind --appearance dark"
   "mimic-edit-connect|--sign-in --page mimic --edit --overlay MimicEditConnectTool --appearance dark"
+  # Studio: a new project in a fresh folder (@PROJECT@) with its own
+  # runtime, on the From manuals page (Spec → SCADA): signed out, and with a
+  # recorded generate answer under review (studio-manuals-review*).
+  "studio-manuals|--window 1440x1000 --project @PROJECT@ --page manuals --appearance dark"
+  "studio-manuals-review|--window 1440x1000 --project @PROJECT@ --page manuals --appearance dark"
+  "studio-manuals-review-light|--window 1440x1000 --project @PROJECT@ --page manuals --appearance light"
 )
+fixture="$here/../tests/fixtures/manuals/generate-pm3200.json"
 
 # A recipe for the Recipes shots, saved now (after the end-to-end test,
 # whose config rollback cannot restore one) from the inverter's values.
@@ -146,8 +153,11 @@ status=0
 for shot in "${shots[@]}"; do
   name="${shot%%|*}"
   read -r -a args <<< "${shot#*|}"
+  args=("${args[@]/@PROJECT@/$(mktemp -d)/substation}")
   ready="$(mktemp -u)"
-  VOLTRUS_NATIVE_READY_FILE="$ready" "$binary" "${args[@]}" &
+  recorded=""
+  case "$name" in studio-manuals-review*) recorded="VOLTRUS_STUDIO_MANUALS_FIXTURE=$fixture" ;; esac
+  env VOLTRUS_NATIVE_READY_FILE="$ready" ${recorded:+"$recorded"} "$binary" "${args[@]}" &
   pid=$!
   id=""
   for _ in $(seq 1 60); do
@@ -164,7 +174,7 @@ for shot in "${shots[@]}"; do
     # a server that never answers) at most 10 s, as before.
     for _ in $(seq 1 50); do
       [ -e "$ready" ] && break
-      case " ${args[*]} " in *" --sign-in "*|*" --stress"*) ;; *) break ;; esac
+      case " ${args[*]} " in *" --sign-in "*|*" --stress"*|*" --project "*) ;; *) break ;; esac
       sleep 0.2
     done
     sleep 2

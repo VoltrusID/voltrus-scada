@@ -454,8 +454,30 @@ pub async fn refresh(base: &str, refresh_token: &str) -> Result<Tokens> {
 pub struct AiStatus {
     #[serde(default)]
     pub enabled: bool,
+    /// May use the AI without spending a free import (AI Plus, a Tools Pro
+    /// subscriber grandfathered at the AI Plus switch, or "pro" plan mode).
     #[serde(default)]
     pub entitled: bool,
+    /// The account holds a Voltrus AI Plus seat.
+    #[serde(default)]
+    pub ai_plus: bool,
+    /// A Tools Pro subscriber from before the AI Plus switch.
+    #[serde(default)]
+    pub grandfathered: bool,
+    /// The account's free AI imports (3, ever, in addon mode).
+    #[serde(default)]
+    pub free_imports: Option<FreeImports>,
+}
+
+/// `free_imports` of the AI status.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct FreeImports {
+    #[serde(default)]
+    pub used: u32,
+    #[serde(default)]
+    pub limit: u32,
+    #[serde(default)]
+    pub left: u32,
 }
 
 impl AiStatus {
