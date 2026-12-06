@@ -78,6 +78,11 @@ pub struct AppConfig {
     /// setting: it is not part of a project and never deployed.
     #[serde(default)]
     pub simulate_devices: bool,
+    /// The project folder a Studio runtime serves (docs/studio.md): its
+    /// `playbook/` (the naming rule the rename wizard targets) is read from
+    /// there. A runtime setting, written by Studio, never in a project.
+    #[serde(default)]
+    pub project_dir: Option<String>,
 }
 
 /// Longest accepted `login_hint`.

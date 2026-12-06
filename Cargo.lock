@@ -8461,6 +8461,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
+ "base64 0.22.1",
  "block",
  "cpal",
  "dirs 5.0.1",
@@ -8471,6 +8472,7 @@ dependencies = [
  "jiff",
  "libc",
  "lyon",
+ "rand 0.9.4",
  "reqwest",
  "rmp-serde",
  "rustls",
@@ -8479,6 +8481,7 @@ dependencies = [
  "serde",
  "serde_bytes",
  "serde_json",
+ "sha2 0.10.9",
  "time",
  "tokio",
  "tokio-tungstenite 0.26.2",

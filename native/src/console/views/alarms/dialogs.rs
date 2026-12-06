@@ -554,6 +554,18 @@ fn fact(label: &'static str, value: impl Into<SharedString>, theme: &Theme) -> D
         .child(div().flex_1().min_w_0().child(value.into()))
 }
 
+/// The operator action a tag's `source_config` holds (`alarm_action`, the
+/// project's `alarm.action`), if any.
+pub(crate) fn alarm_action(source_config: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(source_config)
+        .ok()?
+        .get("alarm_action")?
+        .as_str()
+        .map(str::trim)
+        .filter(|action| !action.is_empty())
+        .map(str::to_owned)
+}
+
 fn detail_sheet(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> AnyElement {
     let theme = theme(cx).clone();
     let (Some(id), Some(focus)) = (
@@ -585,6 +597,11 @@ fn detail_sheet(console: &mut Console, _: &mut Window, cx: &mut Context<Console>
         .by_key(&alarm.source_key)
         .map(|index| console.store.tags[index].info.unit.clone())
         .unwrap_or_default();
+    // What the operator does (the tag's `alarm.action`, ISA-18.2 response).
+    let action = console
+        .store
+        .by_key(&alarm.source_key)
+        .and_then(|index| alarm_action(&console.store.tags[index].info.source_config));
     let with_unit = |value: f64| {
         if unit.is_empty() {
             format_value(value)
@@ -616,6 +633,12 @@ fn detail_sheet(console: &mut Console, _: &mut Window, cx: &mut Context<Console>
             ),
         ]
     };
+    if let Some(action) = action {
+        facts.insert(
+            0,
+            fact("Operator action", action, &theme).text_color(theme.accent),
+        );
+    }
     facts.push(fact(
         "Raised",
         format!(
@@ -890,6 +913,17 @@ mod tests {
 
     use super::*;
     use crate::console::testing::Harness;
+
+    #[test]
+    fn the_operator_action_comes_from_the_tags_source_config() {
+        assert_eq!(
+            alarm_action(r#"{"low_warn": 2, "alarm_action": " Start the standby pump "}"#),
+            Some("Start the standby pump".to_owned())
+        );
+        assert_eq!(alarm_action(r#"{"alarm_action": "  "}"#), None);
+        assert_eq!(alarm_action(r#"{"low_warn": 2}"#), None);
+        assert_eq!(alarm_action("not json"), None);
+    }
 
     /// Signed in as an admin with one critical alarm waiting.
     fn with_an_alarm(cx: &mut gpui::TestAppContext) -> Harness {

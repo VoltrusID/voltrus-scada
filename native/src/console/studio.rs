@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{Context, PathPromptOptions, Window};
 use serde::{Deserialize, Serialize};
+use voltrus_scada_native::connect;
 use voltrus_scada_native::studio::{self, Prepared, Project, Runtime};
 
 use super::{Console, Page, station};
@@ -55,6 +56,71 @@ pub struct Studio {
     pub inspection: Option<Result<studio::Inspection, String>>,
     /// An inspection runs.
     pub inspecting: bool,
+    /// Voltrus Connect and the Pro features it unlocks.
+    pub pro: Pro,
+}
+
+/// Studio's Pro side (docs/studio.md#licence-fit): the Voltrus Connect
+/// account and what the console says it may use (Tools Pro / Team, the AI
+/// rules), the assistant's answers per finding and the alarm report.
+#[derive(Default)]
+pub struct Pro {
+    /// A sign-in waiting for the browser's redirect.
+    pub pending: Option<connect::Pending>,
+    /// The access token of the signed-in account (refresh token saved).
+    pub access: Option<String>,
+    /// What `GET /api/connect/ai/status` said.
+    pub status: Option<connect::AiStatus>,
+    /// What runs now.
+    pub busy: Option<&'static str>,
+    pub error: Option<String>,
+    /// The assistant's answer per finding (`rule|at`).
+    pub answers: std::collections::HashMap<String, Result<connect::Answer, String>>,
+    /// The alarm report, once loaded.
+    pub report: Option<Result<Vec<voltrus_scada_native::api::AlarmAnalyticsEntry>, String>>,
+}
+
+impl Pro {
+    /// Pro features are on: signed in, entitled.
+    pub fn unlocked(&self) -> bool {
+        self.access.is_some() && self.status.as_ref().is_some_and(connect::AiStatus::pro)
+    }
+}
+
+static OPEN_URLS: std::sync::OnceLock<(
+    async_channel::Sender<String>,
+    async_channel::Receiver<String>,
+)> = std::sync::OnceLock::new();
+
+fn open_urls() -> &'static (
+    async_channel::Sender<String>,
+    async_channel::Receiver<String>,
+) {
+    OPEN_URLS.get_or_init(|| async_channel::bounded(8))
+}
+
+/// `Application::on_open_urls`: queue each URL for the console.
+pub fn deliver_urls(urls: Vec<String>) {
+    for url in urls {
+        let _ = open_urls().0.try_send(url);
+    }
+}
+
+/// The console's listener for opened URLs (the Connect sign-in redirect).
+pub fn listen_for_urls(cx: &mut Context<Console>) -> gpui::Task<()> {
+    let urls = open_urls().1.clone();
+    cx.spawn(async move |this, cx| {
+        while let Ok(url) = urls.recv().await {
+            if this
+                .update(cx, |console, cx| {
+                    super::views::studio::on_open_url(console, &url, cx);
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
 }
 
 /// An open project and its runtime.

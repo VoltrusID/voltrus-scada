@@ -276,6 +276,9 @@ pub struct Draft {
     pub low_warn: String,
     pub low_crit: String,
     pub deadband: String,
+    /// What the operator does when the alarm sounds (`alarm_action` in
+    /// source_config; the project's `alarm.action`).
+    pub alarm_action: String,
     pub on_delay: String,
     pub off_delay: String,
     pub chart_type: String,
@@ -358,6 +361,7 @@ impl Draft {
             low_warn: String::new(),
             low_crit: String::new(),
             deadband: String::new(),
+            alarm_action: String::new(),
             on_delay: "0".into(),
             off_delay: "0".into(),
             chart_type: "sparkline".into(),
@@ -381,6 +385,7 @@ impl Draft {
         let low_warn = take("low_warn").unwrap_or_default();
         let low_crit = take("low_crit").unwrap_or_default();
         let deadband = take("deadband").unwrap_or_default();
+        let alarm_action = take("alarm_action").unwrap_or_default();
         let image_url = take("image_url").unwrap_or_default();
         let text_content = take("text_content").unwrap_or_default();
         let method = take("method").filter(|method| !method.is_empty());
@@ -425,6 +430,7 @@ impl Draft {
             low_warn,
             low_crit,
             deadband,
+            alarm_action,
             on_delay: source.on_delay_secs.to_string(),
             off_delay: source.off_delay_secs.to_string(),
             chart_type: if source.chart_type.is_empty() {
@@ -541,6 +547,7 @@ impl Draft {
         for (key, text) in [
             ("image_url", &self.image_url),
             ("text_content", &self.text_content),
+            ("alarm_action", &self.alarm_action),
         ] {
             if !text.trim().is_empty() {
                 config.insert(key.into(), json!(text.trim()));

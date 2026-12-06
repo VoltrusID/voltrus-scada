@@ -77,7 +77,7 @@ pub(crate) struct Form {
 
 /// The general tab's text fields: key, placeholder, what they accept,
 /// monospace.
-const GENERAL: [(&str, &str, InputKind, bool); 18] = [
+const GENERAL: [(&str, &str, InputKind, bool); 19] = [
     ("name", "Line 1 temperature", InputKind::Text, false),
     ("key", "line1_temp", InputKind::Text, true),
     ("unit", "°C", InputKind::Text, false),
@@ -103,6 +103,12 @@ const GENERAL: [(&str, &str, InputKind, bool); 18] = [
     ("low_warn", "—", InputKind::Number, true),
     ("low_crit", "—", InputKind::Number, true),
     ("deadband", "0", InputKind::Number, true),
+    (
+        "alarm_action",
+        "What the operator does, e.g. start the standby pump",
+        InputKind::Text,
+        false,
+    ),
     ("on_delay", "0", InputKind::Unsigned, true),
     ("off_delay", "0", InputKind::Unsigned, true),
     (
@@ -130,6 +136,7 @@ fn text_of<'a>(draft: &'a Draft, key: &str) -> &'a str {
         "low_warn" => &draft.low_warn,
         "low_crit" => &draft.low_crit,
         "deadband" => &draft.deadband,
+        "alarm_action" => &draft.alarm_action,
         "on_delay" => &draft.on_delay,
         "off_delay" => &draft.off_delay,
         "expression" => &draft.expression,
@@ -154,6 +161,7 @@ fn set_text(draft: &mut Draft, key: &'static str, value: String) {
         "low_warn" => &mut draft.low_warn,
         "low_crit" => &mut draft.low_crit,
         "deadband" => &mut draft.deadband,
+        "alarm_action" => &mut draft.alarm_action,
         "on_delay" => &mut draft.on_delay,
         "off_delay" => &mut draft.off_delay,
         "expression" => &mut draft.expression,
@@ -986,6 +994,7 @@ pub(crate) fn render(
                         labelled("Deadband", "deadband", cx),
                     ],
                 ));
+                body.push(labelled("Operator action (ISA-18.2)", "alarm_action", cx));
                 body.push(section_label("ISA-18.2 alarm delays (seconds)", cx).into_any_element());
                 body.push(grid(
                     2,

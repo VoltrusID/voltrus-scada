@@ -404,6 +404,12 @@ fn read_tags(conn: &Connection, sec: &Section, ctx: &mut Ctx) -> Result<Vec<Row>
                     alarm.insert(text(k), cfg.remove(k).unwrap_or(Value::Null));
                 }
             }
+            if cfg.get(ALARM_ACTION).is_some_and(Value::is_string) {
+                alarm.insert(
+                    text("action"),
+                    cfg.remove(ALARM_ACTION).unwrap_or(Value::Null),
+                );
+            }
         }
         put(&mut m, "source_config", source_config);
         put(&mut m, "alarm", Some(Value::Mapping(alarm)));
@@ -1066,3 +1072,7 @@ pub async fn export_project_yaml_with(storage: &Storage, published: bool) -> Res
         })
         .await
 }
+
+/// The source_config key that holds a tag's alarm `action` (the operator's
+/// response, `alarm.action` in a project).
+pub const ALARM_ACTION: &str = "alarm_action";

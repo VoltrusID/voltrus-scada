@@ -64,7 +64,27 @@ pub async fn get_naming_convention(
             .unwrap_or_else(|| ISA_5_1_DEFAULT.to_string()),
     };
 
+    // A Studio runtime's project playbook: the target of the rename wizard.
+    let playbook = crate::config::load_config(&state.config_path)
+        .ok()
+        .and_then(|config| config.project_dir)
+        .and_then(|dir| {
+            crate::project_yaml::inspect::Playbook::read(std::path::Path::new(&dir)).ok()
+        })
+        .and_then(|playbook| {
+            let naming = playbook.naming;
+            naming.pattern.clone().map(|pattern| {
+                json!({
+                    "pattern": pattern,
+                    "description": naming.description,
+                    "applies_to": naming.applies_to.as_str(),
+                    "file": "playbook/tag-naming.yaml",
+                })
+            })
+        });
+
     Ok(Json(json!({
+        "playbook": playbook,
         "template": template,
         "regex": effective_regex,
         "custom_regex": custom_regex,

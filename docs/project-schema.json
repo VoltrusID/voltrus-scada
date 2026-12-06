@@ -1867,6 +1867,12 @@
         "alarm": {
           "additionalProperties": false,
           "properties": {
+            "action": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "crit": {
               "type": [
                 "number",

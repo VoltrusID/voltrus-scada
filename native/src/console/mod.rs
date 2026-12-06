@@ -58,6 +58,7 @@ use vt_ui::theme::ThemeCatalog;
 
 pub use keys::{Quit, key_bindings, menus};
 pub use pages::Page;
+pub use studio::deliver_urls;
 pub use views::tag_detail::TagDialog;
 
 use meter::Meter;
@@ -613,7 +614,7 @@ impl Console {
             pending_tag: launch.tag,
             pending_overlay: launch.overlay,
             pending_keys: launch.keys,
-            _tasks: vec![pump, ticker],
+            _tasks: vec![pump, ticker, studio::listen_for_urls(cx)],
             _subscriptions: subscriptions,
             warm: Vec::new(),
             session_epoch: 0,

@@ -926,6 +926,9 @@ pub const TAG_ALARM: &[Field] = &[
     Field::o("deadband", Real),
     Field::d("on_delay_secs", Int, I(0)).lean(),
     Field::d("off_delay_secs", Int, I(0)).lean(),
+    // What the operator does when the alarm sounds (ISA-18.2 response);
+    // lives in source_config as `alarm_action`.
+    Field::o("action", Text),
 ];
 
 pub const TAG_WRITE: &[Field] = &[

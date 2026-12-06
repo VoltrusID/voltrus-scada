@@ -27,9 +27,12 @@
 //!   rows it saves.
 //! - [`station`]: the local station (the server installed on this computer
 //!   as a service): its directory, its credential and its setup commands.
+//! - [`connect`]: Voltrus Connect sign-in and the Tools Pro AI, for Studio's
+//!   Pro features.
 //! - [`studio`]: Studio's project folder and the runtime it starts for it
 //!   (docs/studio.md).
 pub mod api;
+pub mod connect;
 pub mod designer;
 pub mod device_file;
 pub mod mimic;

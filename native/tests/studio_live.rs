@@ -47,7 +47,7 @@ fn write_project(root: &Path) {
     std::fs::write(
         tags.join("tank.yaml"),
         "- {key: level, device: tank, name: Tank level, unit: '%', min: 0.0, max: 100.0, \
-           source_type: modbus, alarm: {warn: 80.0, crit: 90.0}}\n\
+           source_type: modbus, alarm: {warn: 80.0, crit: 90.0, action: 'Start the standby pump'}}\n\
          - {key: pump_run, device: tank, name: Pump running, min: 0.0, max: 1.0, source_type: modbus}\n",
     )
     .unwrap();
@@ -139,6 +139,21 @@ async fn a_project_runs_simulated_saves_to_files_and_deploys_with_a_plan() {
     assert!(!project.files_changed());
     let config = std::fs::read_to_string(project.config_path()).unwrap();
     assert!(studio::simulation_on(&config));
+    assert!(config.contains("project_dir:"), "{config}");
+    // The operator action survives the database and the export.
+    let tags = std::fs::read_to_string(root.join("tags/tank.yaml")).unwrap();
+    assert!(tags.contains("action: Start the standby pump"), "{tags}");
+    // The runtime serves the playbook's naming rule (the rename wizard's target).
+    let naming: serde_json::Value = local
+        .get_json("/api/v1/settings/naming-convention")
+        .await
+        .unwrap();
+    assert_eq!(naming["playbook"]["applies_to"], "key", "{naming}");
+    assert!(
+        naming["playbook"]["pattern"]
+            .as_str()
+            .is_some_and(|p| !p.is_empty())
+    );
     let files = std::fs::read_to_string(root.join("devices/modbus/tank.yaml")).unwrap();
     assert!(
         !files.contains("simulat"),
@@ -161,6 +176,10 @@ async fn a_project_runs_simulated_saves_to_files_and_deploys_with_a_plan() {
     assert!(
         !rules.iter().any(|(rule, _)| rule.starts_with("playbook")),
         "the starter playbook reads: {rules:?}"
+    );
+    assert!(
+        !rules.contains(&("alarm-no-action-text", "tags[tank/level]")),
+        "level has its action: {rules:?}"
     );
     let fix = inspection
         .findings

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from './keys'
 import { fetchJson, fetchOk } from './fetch'
+import type { NamingPlaybook } from '../namingPlaybook'
 
 export interface TagTreeNode {
   name: string
@@ -14,6 +15,7 @@ export interface NamingConvention {
   regex: string
   custom_regex: string | null
   templates: { id: string; label: string }[]
+  playbook?: NamingPlaybook | null
 }
 
 export function useTagTree(search?: string, enabled = true) {
