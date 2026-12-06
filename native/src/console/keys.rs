@@ -73,6 +73,10 @@ actions!(
         OpsNewHandover,
         OpsExportAudit,
         OpsExportData,
+        StudioSaveFiles,
+        StudioToggleSimulation,
+        StudioDeploy,
+        StudioCloseProject,
         AlarmsAcknowledge,
         AlarmsShelve,
         AlarmsNextFilter,
@@ -283,6 +287,12 @@ macro_rules! command {
             role: Role::Any,
         }
     };
+}
+
+/// Whether `command` is one of Studio's, offered only while a project is
+/// open (`console::studio`).
+pub fn studio_only(command: &CommandSpec) -> bool {
+    (command.action)().name().contains("Studio")
 }
 
 /// Every command but the page shortcuts, which come from the page registry.
@@ -616,6 +626,46 @@ pub static COMMANDS: &[CommandSpec] = &[
         action: || -> Box<dyn Action> { Box::new(OpsExportAudit) },
         palette: true,
         role: Role::Configure,
+    },
+    CommandSpec {
+        label: "Save project to files",
+        group: Group::Data,
+        icon: Icon::Download,
+        keys: &["secondary-alt-s"],
+        context: CONSOLE,
+        action: || -> Box<dyn Action> { Box::new(StudioSaveFiles) },
+        palette: true,
+        role: Role::Admin,
+    },
+    CommandSpec {
+        label: "Simulate devices on or off",
+        group: Group::Data,
+        icon: Icon::Play,
+        keys: &[],
+        context: CONSOLE,
+        action: || -> Box<dyn Action> { Box::new(StudioToggleSimulation) },
+        palette: true,
+        role: Role::Admin,
+    },
+    CommandSpec {
+        label: "Deploy project to a server…",
+        group: Group::Data,
+        icon: Icon::Upload,
+        keys: &[],
+        context: CONSOLE,
+        action: || -> Box<dyn Action> { Box::new(StudioDeploy) },
+        palette: true,
+        role: Role::Admin,
+    },
+    CommandSpec {
+        label: "Close project",
+        group: Group::Data,
+        icon: Icon::X,
+        keys: &[],
+        context: CONSOLE,
+        action: || -> Box<dyn Action> { Box::new(StudioCloseProject) },
+        palette: true,
+        role: Role::Admin,
     },
     command!(
         "Export data…",

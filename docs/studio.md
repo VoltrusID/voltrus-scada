@@ -1,7 +1,7 @@
 # Voltrus SCADA Studio
 
-Status: design note, 2026-12-06. Phase 1 is being built from this note
-(see [Phases](#phases)).
+Status: design note, 2026-12-06. Phase 1 is built (see [Phases](#phases) and
+[README-native.md#studio](../native/README-native.md#studio)).
 
 **Studio is the engineering workstation for Voltrus SCADA.** An engineer
 downloads one native app (`voltrus-native`, GPUI), opens or creates a
@@ -60,8 +60,9 @@ my-plant/
   screens/<id>.yaml   flows/<id>.yaml   scripts/<name>.yaml   ...
   .gitignore                 ".voltrus/"
   .voltrus/                  runtime cache, never committed
-    config.yaml  data.db  logs/  station.toml
-    imported.sha             fingerprint of the files last loaded
+    config.yaml  data.db  logs/  station.toml  runtime.pid
+    files.fingerprint        fingerprint of the files last loaded or saved
+    backups/<time>.yaml      what the runtime held before changed files were loaded
     deploys/<host>/<time>.yaml   the target's project before each deploy
 ```
 

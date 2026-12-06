@@ -137,11 +137,34 @@ pub async fn init(dir: &Path, port: Option<u16>) -> Result<Initialized> {
 /// even when the saved one still verifies (`--new-password`: one an add-on
 /// edition's policy let expire).
 pub async fn init_with(dir: &Path, port: Option<u16>, new_password: bool) -> Result<Initialized> {
+    init_as(dir, port, new_password, false).await
+}
+
+/// [`init_with`]; with `engineering` the `station` account is an admin (a new
+/// one is created as admin, an existing one is made admin). For an
+/// engineering runtime only (`--engineering`, Studio's per-project runtime in
+/// `<project>/.voltrus`, docs/studio.md): the folder is private to the
+/// engineer's OS account and the runtime serves 127.0.0.1 only, so whoever can
+/// read `station.toml` already owns the project. Never for a plant station,
+/// where other local accounts read `station.toml`.
+pub async fn init_as(
+    dir: &Path,
+    port: Option<u16>,
+    new_password: bool,
+    engineering: bool,
+) -> Result<Initialized> {
     let dir = std::path::absolute(dir)
         .with_context(|| format!("Cannot resolve station directory {}", dir.display()))?;
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("Cannot create station directory {}", dir.display()))?;
-    secure_dir(&dir)?;
+    // An engineering runtime lives in the engineer's own project folder and
+    // runs as them: on Windows it keeps the ACL it inherits from their
+    // profile instead of being handed to Administrators (which needs an
+    // elevated prompt and would lock the engineer out of their project).
+    let harden = !(cfg!(windows) && engineering);
+    if harden {
+        secure_dir(&dir)?;
+    }
     std::fs::create_dir_all(dir.join(LOG_DIR))
         .with_context(|| format!("Cannot create {}", dir.join(LOG_DIR).display()))?;
 
@@ -172,7 +195,8 @@ pub async fn init_with(dir: &Path, port: Option<u16>, new_password: bool) -> Res
     let credential_path = dir.join(CREDENTIAL_FILE);
     let saved = read_credential(&credential_path);
     let keep = saved.as_ref().filter(|_| !new_password);
-    let (password, password_changed) = ensure_station_user(&storage, keep).await?;
+    let role = if engineering { "admin" } else { STATION_ROLE };
+    let (password, password_changed) = ensure_station_user(&storage, keep, role).await?;
 
     let credential = Credential {
         url: format!("http://127.0.0.1:{}", app_config.server_port),
@@ -182,8 +206,10 @@ pub async fn init_with(dir: &Path, port: Option<u16>, new_password: bool) -> Res
     if saved.as_ref() != Some(&credential) {
         write_credential(&credential_path, &credential)?;
     }
-    allow_users_to_read(&credential_path)?;
-    own_all(&dir)?;
+    if harden {
+        allow_users_to_read(&credential_path)?;
+        own_all(&dir)?;
+    }
 
     let admin_password_file = crate::storage::initial_admin_password_path(path_str(&db_path)?)
         .unwrap_or_else(|| dir.join(crate::storage::INITIAL_ADMIN_PASSWORD_FILE));
@@ -476,6 +502,7 @@ fn write_credential(path: &Path, credential: &Credential) -> Result<()> {
 async fn ensure_station_user(
     storage: &Storage,
     saved: Option<&Credential>,
+    role: &str,
 ) -> Result<(String, bool)> {
     let user = storage.get_user_by_username(STATION_USER).await?;
     let kept = match (&user, saved) {
@@ -493,9 +520,18 @@ async fn ensure_station_user(
     match user {
         None => {
             let hash = crate::api::auth::hash_password(&password);
-            storage
-                .create_user(STATION_USER, &hash, "", STATION_ROLE)
-                .await?;
+            storage.create_user(STATION_USER, &hash, "", role).await?;
+        }
+        // An engineering runtime's account must stay an admin.
+        Some(user) if role == "admin" => {
+            if password_changed {
+                let hash = crate::api::auth::hash_password(&password);
+                storage.update_user_password(user.id, &hash).await?;
+                storage.revoke_all_user_refresh_tokens(STATION_USER).await?;
+            }
+            if user.role != "admin" {
+                storage.update_user_role(user.id, "admin").await?;
+            }
         }
         // An existing account keeps the role and the enabled state an admin
         // gave it (a production station's `station` may be an operator, or
@@ -602,16 +638,19 @@ pub(crate) fn flag_value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'
 /// `voltrus station init [--dir D] [--port N]`.
 pub(crate) async fn handle_cli(args: &[String]) -> bool {
     let usage = || {
-        eprintln!("Usage: voltrus station init [--dir DIR] [--port PORT] [--new-password]");
+        eprintln!(
+            "Usage: voltrus station init [--dir DIR] [--port PORT] [--new-password] [--engineering]"
+        );
         std::process::exit(1);
     };
     if args.get(2).map(String::as_str) != Some("init") {
         usage();
     }
     let new_password = args[3..].iter().any(|a| a == "--new-password");
+    let engineering = args[3..].iter().any(|a| a == "--engineering");
     let options: Vec<String> = args[3..]
         .iter()
-        .filter(|a| *a != "--new-password")
+        .filter(|a| *a != "--new-password" && *a != "--engineering")
         .cloned()
         .collect();
     let options = &options[..];
@@ -625,7 +664,7 @@ pub(crate) async fn handle_cli(args: &[String]) -> bool {
         Ok((dir, port))
     });
     let result = match parsed {
-        Ok((dir, port)) => init_with(&dir, port, new_password).await,
+        Ok((dir, port)) => init_as(&dir, port, new_password, engineering).await,
         Err(e) => Err(e),
     };
     match result {
@@ -874,6 +913,43 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(user.role, "viewer");
+    }
+
+    #[tokio::test]
+    async fn engineering_init_makes_the_station_account_an_admin() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A plant station first (operator), then the same folder for
+        // engineering: the account is promoted, its password kept.
+        init(tmp.path(), None).await.unwrap();
+        let saved = read_credential(&tmp.path().join(CREDENTIAL_FILE)).unwrap();
+        let done = init_as(tmp.path(), None, false, true).await.unwrap();
+        assert!(!done.password_changed);
+        let app_config =
+            config::load_config(tmp.path().join(CONFIG_FILE).to_str().unwrap()).unwrap();
+        let storage = Storage::new(&app_config.db_path).unwrap();
+        let user = storage
+            .get_user_by_username(STATION_USER)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(user.role, "admin");
+        assert_eq!(
+            read_credential(&tmp.path().join(CREDENTIAL_FILE)),
+            Some(saved)
+        );
+
+        // A fresh engineering folder creates the account as admin.
+        let fresh = tempfile::tempdir().unwrap();
+        init_as(fresh.path(), None, false, true).await.unwrap();
+        let app_config =
+            config::load_config(fresh.path().join(CONFIG_FILE).to_str().unwrap()).unwrap();
+        let storage = Storage::new(&app_config.db_path).unwrap();
+        let user = storage
+            .get_user_by_username(STATION_USER)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(user.role, "admin");
     }
 
     #[tokio::test]

@@ -26,6 +26,9 @@ pub struct PollerManager {
     cache: DeviceCache,
     storage: Storage,
     network_manager: crate::network::NetworkManager,
+    /// `simulate_devices` of the config: every Modbus device without a
+    /// simulation of its own is simulated instead of polled.
+    simulate_devices: bool,
 }
 
 impl PollerManager {
@@ -39,6 +42,32 @@ impl PollerManager {
             cache,
             storage,
             network_manager,
+            simulate_devices: false,
+        }
+    }
+
+    /// Simulate every device that has no simulation of its own
+    /// (`simulate_devices: true` in the config, Studio's *Simulate devices*).
+    pub fn with_simulated_devices(mut self, on: bool) -> Self {
+        self.simulate_devices = on;
+        self
+    }
+
+    /// The runtime-wide simulation of device `device_id`: one entry per tag of
+    /// the device, `key: [min, max]`, read by `sim_engine::device_value`.
+    async fn device_simulation(&self, device_id: &str) -> crate::sim_engine::SimConfig {
+        let params = self
+            .storage
+            .list_data_sources(None)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|ds| ds.device_id == device_id)
+            .map(|ds| (ds.key, serde_json::json!([ds.min_val, ds.max_val])))
+            .collect();
+        crate::sim_engine::SimConfig {
+            data_type: crate::sim_engine::DEVICE_SIM.to_string(),
+            params,
         }
     }
 
@@ -47,12 +76,18 @@ impl PollerManager {
         &self,
         device_id: &str,
     ) -> Option<crate::sim_engine::SimConfig> {
-        let (sim_mode, profile_id, sim_config) =
-            self.storage.get_device_simulation(device_id).await.ok()??;
-
-        if !sim_mode {
+        let stored = self
+            .storage
+            .get_device_simulation(device_id)
+            .await
+            .ok()
+            .flatten();
+        let Some((true, profile_id, sim_config)) = stored else {
+            if self.simulate_devices {
+                return Some(self.device_simulation(device_id).await);
+            }
             return None;
-        }
+        };
 
         // Load profile if specified
         let mut _config_str = sim_config.as_deref().unwrap_or("{}").to_string();

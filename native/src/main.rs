@@ -29,7 +29,7 @@ usage: voltrus-native [--sign-in] [--page {pages}] [--tag <key>]
                       [--hud] [--overlay palette|help|new-source|add-tags|<action>|tag-write|tag-policy|tag-note|tag-compare|tag-range|tag-expand]
                       [--alarms history|analytics|audit|detail|shelve|confirm]
                       [--screen N|ID] [--edit] [--section ID]
-                      [--window WxH] [--keys <keystrokes>]
+                      [--window WxH] [--keys <keystrokes>] [--project <folder>]
                       [--stress [--stress-tags N] [--stress-rate N] [--stress-switch-ms N]
                                 [--stress-seconds N] [--stress-report FILE]]
                       [--stress-profile]
@@ -37,6 +37,8 @@ usage: voltrus-native [--sign-in] [--page {pages}] [--tag <key>]
   --sign-in          sign in at once with VOLTRUS_NATIVE_URL (default http://localhost:3000),
                      VOLTRUS_NATIVE_USER (default admin) and VOLTRUS_NATIVE_PASSWORD
   --page             the page to open after signing in
+  --project          open this Studio project folder (a new one is started in a folder
+                     without project.yaml) and its local runtime
   --tag              a tag key to open on the Tags page
   --range            the Trends range to start with (default 1h)
   --appearance       dark or light instead of the server's preference or the system
@@ -85,6 +87,7 @@ struct Options {
     section: Option<String>,
     window: Option<(f32, f32)>,
     keys: Option<String>,
+    project: Option<std::path::PathBuf>,
 }
 
 fn number<T: std::str::FromStr>(flag: &str, text: Option<&String>) -> Result<T, String> {
@@ -115,6 +118,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         section: None,
         window: None,
         keys: None,
+        project: None,
     };
     let mut stress = StressPlan::default();
     let mut stressed = false;
@@ -216,6 +220,12 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 Some(keys) if !keys.trim().is_empty() => options.keys = Some(keys.clone()),
                 _ => return Err("--keys takes keystrokes, e.g. \"down down\"".into()),
             },
+            "--project" => match args.next() {
+                Some(folder) if !folder.starts_with("--") => {
+                    options.project = Some(std::path::PathBuf::from(folder));
+                }
+                _ => return Err("--project takes a project folder".into()),
+            },
             "--stress" => stressed = true,
             "--stress-tags" => {
                 stress.options.tags = number(arg, args.next())?;
@@ -253,6 +263,9 @@ fn parse(args: &[String]) -> Result<Options, String> {
     }
     if stress_flags && !stressed {
         return Err("the --stress-… options need --stress".into());
+    }
+    if options.project.is_some() && (options.sign_in || stressed) {
+        return Err("--project opens its own runtime; leave out --sign-in and --stress".into());
     }
     if stressed && options.sign_in {
         return Err("--stress runs without a server; leave out --sign-in".into());
@@ -295,7 +308,7 @@ fn main() -> ExitCode {
     };
     let station_dir = station::dir();
     let local_station = station::start(
-        sign_in.is_some() || options.stress.is_some(),
+        sign_in.is_some() || options.stress.is_some() || options.project.is_some(),
         station_dir.as_deref(),
     ) == Start::Station;
     let launch = Launch {
@@ -315,6 +328,7 @@ fn main() -> ExitCode {
         station_dir,
         bundled_server: station::bundled_server(),
         local_station,
+        project: options.project,
     };
     let appearance = options.dark;
     let wanted = options
@@ -475,6 +489,7 @@ mod tests {
                 section: None,
                 window: None,
                 keys: None,
+                project: None,
             })
         );
         assert_eq!(

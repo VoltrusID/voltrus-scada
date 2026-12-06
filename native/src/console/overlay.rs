@@ -239,6 +239,7 @@ pub fn entries(role: Option<Role>) -> Vec<Entry> {
     let commands = COMMANDS
         .iter()
         .filter(|command| command.palette && allowed(command.role))
+        .filter(|command| !super::keys::studio_only(command) || super::studio::is_open())
         .map(|command| Entry {
             title: command.label.into(),
             keys: command

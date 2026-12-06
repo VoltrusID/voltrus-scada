@@ -28,6 +28,7 @@ mod sign_in;
 pub(crate) mod spark;
 mod station;
 pub(crate) mod status_bar;
+pub(crate) mod studio;
 pub(crate) mod tag_chart;
 pub(crate) mod tag_detail;
 pub(crate) mod tag_tree;
@@ -56,6 +57,7 @@ use super::keys::{
     ToggleHelp, TogglePalette, TogglePerfHud,
 };
 use super::keys::{OpsExportAudit, OpsExportData, OpsNewHandover};
+use super::keys::{StudioCloseProject, StudioDeploy, StudioSaveFiles, StudioToggleSimulation};
 use super::keys::{
     TagsAddNote, TagsCompare, TagsCustomRange, TagsExpandDetail, TagsExportCsv, TagsWrite,
     TagsWritePolicy,
@@ -347,6 +349,28 @@ impl Render for Console {
             .on_action(cx.listener(|console, _: &TagsExpandDetail, _, cx| {
                 if console.phase == Phase::Console && tag_detail::open_index(console).is_some() {
                     tag_detail::toggle_expanded(console, cx);
+                }
+            }))
+            .on_action(cx.listener(|console, _: &StudioSaveFiles, _, cx| {
+                if console.phase == Phase::Console {
+                    super::studio::save(console, cx);
+                }
+            }))
+            .on_action(
+                cx.listener(|console, _: &StudioToggleSimulation, window, cx| {
+                    if console.phase == Phase::Console {
+                        super::studio::toggle_simulation(console, window, cx);
+                    }
+                }),
+            )
+            .on_action(cx.listener(|console, _: &StudioDeploy, window, cx| {
+                if console.phase == Phase::Console && super::studio::is_open() {
+                    studio::focus_deploy(console, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|console, _: &StudioCloseProject, window, cx| {
+                if console.phase == Phase::Console {
+                    super::studio::close(console, None, window, cx);
                 }
             }))
             .on_action(cx.listener(|console, _: &OpsExportData, window, cx| {

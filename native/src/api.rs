@@ -33,6 +33,7 @@ pub mod eng_system;
 pub mod insights;
 pub mod ops;
 pub mod protocols;
+pub mod studio;
 
 /// A request the server answered with an error status.
 #[derive(Debug, Clone)]
