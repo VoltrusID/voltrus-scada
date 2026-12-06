@@ -628,15 +628,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         palette: true,
         role: Role::Configure,
     },
-    command!(
-        "Voltrus forum and playbooks",
-        View,
-        Info,
-        [],
-        CONSOLE,
-        OpenForum,
-        true
-    ),
+    command!("Community forum…", View, Info, [], CONSOLE, OpenForum, true),
     CommandSpec {
         label: "Save project to files",
         group: Group::Data,
@@ -2986,13 +2978,16 @@ pub fn menus() -> Vec<Menu> {
         },
         Menu {
             name: "Help".into(),
-            items: vec![MenuItem::action("Voltrus forum and playbooks", OpenForum)],
+            items: vec![MenuItem::action("Community forum…", OpenForum)],
         },
     ]
 }
 
 /// The community forum: the engineering playbooks and help.
 pub const FORUM_URL: &str = "https://forum.voltrus.id";
+/// The forum topic behind the alarm on-delay and deadband suggestions
+/// (`alarm_chatter`), linked where Studio reports a chattering alarm.
+pub const ALARM_SUGGESTION_TOPIC: &str = "https://forum.voltrus.id/t/alarm-on-delay-and-deadband-how-voltrus-scada-suggests-values-for-noisy-tags/6";
 
 /// A keystroke as the operator reads it: `⇧⌘P`, `⌘[`, `↓`, `Space` on
 /// macOS; `Ctrl+Shift+P` elsewhere.

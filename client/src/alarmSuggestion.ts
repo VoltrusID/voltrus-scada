@@ -2,6 +2,9 @@
 
 import { highLimits } from './quality.ts'
 
+/** The forum topic that explains how the on-delay and deadband suggestions are worked out. */
+export const ALARM_SUGGESTION_TOPIC = 'https://forum.voltrus.id/t/alarm-on-delay-and-deadband-how-voltrus-scada-suggests-values-for-noisy-tags/6'
+
 interface TagLimits {
   warn_val: number
   crit_val: number

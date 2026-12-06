@@ -966,6 +966,17 @@ fn inspections_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElem
                                         })),
                                 )
                             })
+                            .when(finding.rule == "alarm-chatter-no-on-delay", |this| {
+                                this.child(
+                                    Button::new(("studio-why", index), "How the value is worked out")
+                                        .compact()
+                                        .ghost()
+                                        .icon(Icon::Info)
+                                        .on_click(|_, _, cx| {
+                                            cx.open_url(crate::console::keys::ALARM_SUGGESTION_TOPIC)
+                                        }),
+                                )
+                            })
                             .when(unlocked && finding.fix.is_none(), |this| {
                                 let finding = finding.clone();
                                 this.child(
