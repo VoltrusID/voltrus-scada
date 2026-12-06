@@ -4,6 +4,13 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.55.0
+
+Nothing needs action. The release adds Voltrus SCADA Studio in the native app
+(project folders, simulated devices, deploy with a reviewed plan, inspections,
+Spec → SCADA from a power meter's manual), the Designer's mobile layouts and
+PWA, and the new Voltrus SCADA icon; dompurify is 3.5.1.
+
 ## v0.54.0
 
 ### Security fixes from the IEC 62443-4-2 review

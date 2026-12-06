@@ -50,7 +50,7 @@ const PRO: [(&str, &str); 8] = [
     ),
     (
         "Spec → SCADA: a project from a meter's manual",
-        "A power meter's manual and your needs become devices, registers, tags with alarms and screens, a manual page cited for every register; reviewed with a dry run before import. Voltrus AI Plus (coming soon), or the account's free AI imports.",
+        "A power meter's manual and your needs become devices, registers, tags with alarms and screens, a manual page cited for every register; reviewed with a dry run before import. Voltrus AI Plus, or the account's free AI imports.",
     ),
     (
         "Screens from a P&ID or description",

@@ -32,6 +32,9 @@ use crate::console::studio as actions;
 use crate::console::text_area::TextArea;
 use crate::console::{Console, Page};
 
+/// Where Voltrus AI Plus is sold (per seat, monthly or yearly).
+const AI_PLUS_URL: &str = "https://voltrus.id/voltrus-tools/#ai-plus";
+
 const STATUS: CallKey = CallKey::new("manuals.status");
 const LIBRARY: CallKey = CallKey::new("manuals.library");
 const UPLOAD: CallKey = CallKey::new("manuals.upload");
@@ -642,7 +645,7 @@ fn access_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
         Access::Free { left, .. } => {
             pill(format!("{left} free imports left"), theme.accent).into_any_element()
         }
-        Access::Locked { .. } => pill("AI Plus · coming soon", theme.warning).into_any_element(),
+        Access::Locked { .. } => pill("Needs AI Plus", theme.warning).into_any_element(),
         Access::SignedOut | Access::Checking | Access::Unavailable => {
             pill("Voltrus AI", theme.fg_muted).into_any_element()
         }
@@ -650,14 +653,14 @@ fn access_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
     let explain = match access {
         Access::SignedOut => "Sign in with your Voltrus account to use Spec → SCADA. Every account has 3 free AI imports; uploading a manual and generating a project use one each.".to_owned(),
         Access::Checking => "Checking what this account may use…".to_owned(),
-        Access::Unavailable => "The AI is not on for this account yet. Spec → SCADA comes with Voltrus AI Plus (coming soon).".to_owned(),
+        Access::Unavailable => "The AI is not available to this account right now. Spec → SCADA comes with Voltrus AI Plus or the account's free AI imports.".to_owned(),
         Access::Plus { grandfathered: false } => "Voltrus AI Plus: no import limit, manuals go to your team's knowledge library.".to_owned(),
         Access::Plus { grandfathered: true } => "Your Tools Pro subscription from before AI Plus includes the AI: no import limit.".to_owned(),
         Access::Free { left, limit } => format!(
-            "{left} of your {limit} free AI imports left. Uploading a manual (to your personal library) and generating a project use one each; choosing a manual already read costs nothing. Voltrus AI Plus (coming soon) removes the limit and adds the team library."
+            "{left} of your {limit} free AI imports left. Uploading a manual (to your personal library) and generating a project use one each; choosing a manual already read costs nothing. Voltrus AI Plus removes the limit and adds the team library."
         ),
         Access::Locked { limit } => format!(
-            "Spec → SCADA is part of Voltrus AI Plus, coming soon. The {limit} free AI imports of this account are used. AI Plus adds unlimited generation, the team knowledge library and the assistant, per seat. The dry run and the import of a project already generated stay free."
+            "Spec → SCADA is part of Voltrus AI Plus. The {limit} free AI imports of this account are used. AI Plus adds unlimited generation, the team knowledge library and the assistant, per seat. The dry run and the import of a project already generated stay free."
         ),
     };
     let signed_in = console.studio.pro.access.is_some();
@@ -671,6 +674,19 @@ fn access_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                 .gap(SPACE_4)
                 .p(SPACE_7)
                 .child(muted(explain, &theme))
+                .when(
+                    matches!(access, Access::Free { .. } | Access::Locked { .. }),
+                    |this| {
+                        this.child(
+                            div().child(
+                                Button::new("manuals-ai-plus", "Get AI Plus")
+                                    .compact()
+                                    .primary()
+                                    .on_click(|_, _, cx| cx.open_url(AI_PLUS_URL)),
+                            ),
+                        )
+                    },
+                )
                 .child(div().child(if signed_in {
                     Button::new("manuals-connect-out", "Sign out of Voltrus Connect")
                         .compact()
@@ -748,7 +764,7 @@ fn manual_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
             Some("One free import is left: keep it for the generation, from a manual already read.")
         }
         Access::Locked { .. } | Access::Unavailable => {
-            Some("Uploading needs Voltrus AI Plus (coming soon) or a free AI import.")
+            Some("Uploading needs Voltrus AI Plus or a free AI import.")
         }
         _ => None,
     };
@@ -1066,7 +1082,7 @@ fn needs_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                             match access {
                                 Access::Free { .. } => "Uses one free AI import.",
                                 Access::Plus { .. } => "About a minute; the manual is not sent again.",
-                                Access::Locked { .. } | Access::Unavailable => "Needs Voltrus AI Plus (coming soon).",
+                                Access::Locked { .. } | Access::Unavailable => "Needs Voltrus AI Plus.",
                                 Access::SignedOut | Access::Checking => "Sign in first.",
                             },
                             &theme,
