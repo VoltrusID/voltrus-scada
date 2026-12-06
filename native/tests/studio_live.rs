@@ -27,6 +27,12 @@ use voltrus_scada_native::kb;
 use voltrus_scada_native::station;
 use voltrus_scada_native::studio::{self, Project, Runtime};
 
+/// One test at a time: a new project's runtime takes the first free port
+/// from 3100 when it is prepared, but binds it only when it starts, so two
+/// tests preparing at once can pick the same port and one runtime never
+/// answers.
+static RUNTIMES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn scratch(name: &str) -> PathBuf {
     let dir =
         std::env::temp_dir().join(format!("voltrus-studio-live-{name}-{}", std::process::id()));
@@ -85,6 +91,7 @@ async fn a_project_runs_simulated_saves_to_files_and_deploys_with_a_plan() {
         eprintln!("skipped: set {} to a voltrus binary", studio::SERVER_ENV);
         return;
     };
+    let _one_at_a_time = RUNTIMES.lock().await;
     let root = scratch("plant");
     write_project(&root);
     let project = Project::open(&root).unwrap();
@@ -292,6 +299,7 @@ async fn a_project_generated_from_a_manual_passes_the_dry_run_and_imports() {
         eprintln!("skipped: set {} to a voltrus binary", studio::SERVER_ENV);
         return;
     };
+    let _one_at_a_time = RUNTIMES.lock().await;
     let generated =
         kb::parse_generated(include_str!("fixtures/manuals/generate-pm3200.json")).unwrap();
     let proposal = kb::proposal(&generated.site_yaml).unwrap();
