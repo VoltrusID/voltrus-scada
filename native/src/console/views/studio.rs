@@ -173,10 +173,27 @@ fn restore_connect(console: &mut Console, cx: &mut Context<Console>) {
 
 /// *Sign in to Voltrus Connect*: the console's sign-in page in the browser;
 /// its redirect comes back through [`on_open_url`].
-fn connect_sign_in(console: &mut Console, cx: &mut Context<Console>) {
+pub fn connect_sign_in(console: &mut Console, cx: &mut Context<Console>) {
     let pending = connect::Pending::new();
     let url = pending.authorize_url(&connect::base());
     console.studio.pro.pending = Some(pending);
+    // Linux and Windows start a new process for the redirect: it hands the
+    // URL over loopback (macOS delivers it to this app directly).
+    if cfg!(not(target_os = "macos")) {
+        if let Err(error) = connect::register_handler() {
+            eprintln!(
+                "voltrus-native: connect: the sign-in link handler could not be registered: {error:#}"
+            );
+        }
+        match connect::Handoff::listen(|url| crate::console::deliver_urls(vec![url])) {
+            Ok(handoff) => console.studio.pro.handoff = Some(handoff),
+            Err(error) => {
+                console.studio.pro.error =
+                    Some(format!("The sign-in cannot be received: {error:#}"));
+            }
+        }
+    }
+    eprintln!("voltrus-native: connect: opening the sign-in page {url}");
     console.studio.pro.error = None;
     console.studio.pro.busy = Some("Waiting for the sign-in in your browser…");
     cx.open_url(&url);
@@ -198,6 +215,7 @@ pub fn on_open_url(console: &mut Console, url: &str, cx: &mut Context<Console>) 
     let Some(pending) = console.studio.pro.pending.take() else {
         return;
     };
+    console.studio.pro.handoff = None;
     let code = match pending.code_of(url) {
         Ok(code) => code,
         Err(error) => {

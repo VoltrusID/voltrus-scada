@@ -177,10 +177,13 @@ console (`GET /api/connect/ai/status`: the AI on for the account, a paid seat;
 Studio signs in to Voltrus Connect like Voltrus Tools (OAuth code + PKCE, client
 `voltrus-scada`, redirect `voltrus-voltrus-scada://connect`, registered in the
 macOS bundle's Info.plist; the refresh token is kept in the console's config
-folder, private to the account). **The console must list `voltrus-scada` in its
-Connect clients before a sign-in completes** (one entry in
-`voltrus-console/src/lib/connect/clients.ts`, no new endpoint); until then the
-authorize page answers "unknown client_id" and Studio stays Community.
+folder, private to the account). The console lists `voltrus-scada` in its Connect clients
+(voltrus-console#46, deployed 2026-12-06). On Linux and Windows the OS starts
+`voltrus-native <url>` for the redirect, which hands it to the waiting console
+over loopback; the scheme is registered by the Linux desktop entry, the Windows
+installer, or by the console itself at sign-in. Note that `AI_ALLOWLIST` turns the
+AI on for an account but the console still requires a licence (`entitled`) to
+answer, so an allowlisted account without one stays Community.
 
 **Help.** The Help menu and the palette open https://forum.voltrus.id (the
 playbooks and the community).

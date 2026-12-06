@@ -58,7 +58,8 @@ use super::keys::{
     ToggleHelp, TogglePalette, TogglePerfHud,
 };
 use super::keys::{
-    OpenForum, StudioCloseProject, StudioDeploy, StudioSaveFiles, StudioToggleSimulation,
+    OpenForum, StudioCloseProject, StudioConnectSignIn, StudioDeploy, StudioSaveFiles,
+    StudioToggleSimulation,
 };
 use super::keys::{OpsExportAudit, OpsExportData, OpsNewHandover};
 use super::keys::{
@@ -372,6 +373,11 @@ impl Render for Console {
             .on_action(cx.listener(|console, _: &StudioDeploy, window, cx| {
                 if console.phase == Phase::Console && super::studio::is_open() {
                     studio::focus_deploy(console, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|console, _: &StudioConnectSignIn, _, cx| {
+                if console.phase == Phase::Console && super::studio::is_open() {
+                    studio::connect_sign_in(console, cx);
                 }
             }))
             .on_action(cx.listener(|console, _: &StudioCloseProject, window, cx| {
