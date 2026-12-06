@@ -51,6 +51,10 @@ pub struct Studio {
     pub recent: Vec<PathBuf>,
     /// The station directory before a project took its place.
     station_dir: Option<PathBuf>,
+    /// The open project's last inspection, or why it failed.
+    pub inspection: Option<Result<studio::Inspection, String>>,
+    /// An inspection runs.
+    pub inspecting: bool,
 }
 
 /// An open project and its runtime.
@@ -242,6 +246,7 @@ fn start(console: &mut Console, project: Project, simulate: bool, cx: &mut Conte
                 // The Project page, unless the command line asked for another.
                 console.pending_page.get_or_insert(Page::Project);
                 station::open(console, cx);
+                inspect(console, cx);
             }
             Err(error) => fail(console, error, cx),
         });
@@ -275,6 +280,7 @@ pub fn close(
         return;
     };
     OPEN.store(false, Ordering::Relaxed);
+    console.studio.inspection = None;
     console.studio.work = Some(format!("Saving and closing {}…", open.project.name()));
     console.studio.notice = None;
     // The session ends before the runtime does (sign-out also leaves local
@@ -345,6 +351,7 @@ pub fn save(console: &mut Console, cx: &mut Context<Console>) {
             console.studio.work = None;
             match saved {
                 Ok((saved, project)) => {
+                    inspect(console, cx);
                     console.studio.notice = Some(if saved.changed {
                         format!("Saved to {}.", project.root.display())
                     } else {
@@ -407,4 +414,58 @@ pub fn launch(console: &mut Console, root: PathBuf, _: &mut Window, cx: &mut Con
     } else {
         create(console, root, cx);
     }
+}
+
+/// Run the project's inspections (`voltrus project inspect`) off the UI
+/// thread: the files with the playbook, and the runtime's facts.
+pub fn inspect(console: &mut Console, cx: &mut Context<Console>) {
+    let (Some(server), Some(open)) = (console.studio.server.clone(), &console.studio.open) else {
+        return;
+    };
+    if console.studio.inspecting {
+        return;
+    }
+    let project = open.project.clone();
+    console.studio.inspecting = true;
+    cx.notify();
+    cx.spawn(async move |this, cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move { studio::inspect(&server, &project).map(|i| (i, project)) })
+            .await;
+        let _ = this.update(cx, |console, cx| {
+            console.studio.inspecting = false;
+            // Not for a project closed meanwhile.
+            let current = console
+                .studio
+                .open
+                .as_ref()
+                .map(|open| open.project.root.clone());
+            console.studio.inspection = match result {
+                Ok((inspection, project)) if current.as_ref() == Some(&project.root) => {
+                    Some(Ok(inspection))
+                }
+                Ok(_) => return,
+                Err(error) => Some(Err(error)),
+            };
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// Suppress a finding with the engineer's reason, then inspect again.
+pub fn suppress(
+    console: &mut Console,
+    rule: &str,
+    at: &str,
+    reason: &str,
+    cx: &mut Context<Console>,
+) -> Result<(), String> {
+    let Some(open) = &console.studio.open else {
+        return Ok(());
+    };
+    studio::suppress(&open.project, rule, at, reason)?;
+    inspect(console, cx);
+    Ok(())
 }

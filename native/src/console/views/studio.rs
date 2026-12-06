@@ -24,10 +24,15 @@ use crate::console::studio as actions;
 
 const PLAN: CallKey = CallKey::new("project.plan");
 const APPLY: CallKey = CallKey::new("project.apply");
+const FIX: CallKey = CallKey::new("project.fix");
 
 /// What Pro adds, shown locked until the Tools Pro / Team entitlement is
 /// checked here (phase 1b).
-const PRO: [(&str, &str); 6] = [
+const PRO: [(&str, &str); 7] = [
+    (
+        "AI-suggested fixes for inspections",
+        "Alarm limits, priorities and names proposed for every finding without a safe fix, each a reviewed change.",
+    ),
     (
         "Deploy history and one-click rollback",
         "Every pre-deploy snapshot kept and browsable; roll back with a diff.",
@@ -83,6 +88,10 @@ struct Request {
 #[derive(Default)]
 pub struct State {
     deploy: Option<Deploy>,
+    /// The finding being suppressed (rule, at) and its reason field.
+    suppressing: Option<(String, String, Entity<TextInput>)>,
+    /// Why the last fix or suppression failed.
+    inspect_error: Option<String>,
     /// The Pro row last chosen: its explanation shows.
     pro: Option<usize>,
 }
@@ -261,7 +270,63 @@ fn apply(console: &mut Console, cx: &mut Context<Console>) {
     cx.notify();
 }
 
+/// A finding's quick fix: its entity imported into the runtime (merge),
+/// then the files saved and inspected again.
+fn apply_fix(console: &mut Console, fix: studio::Fix, cx: &mut Context<Console>) {
+    console.state::<State>().inspect_error = None;
+    let document = fix.document();
+    console.call(
+        FIX,
+        Call::new(move |local: VoltrusApi| async move {
+            local
+                .import_project(document, Mode::Merge, false, false)
+                .await
+        }),
+    );
+    cx.notify();
+}
+
+fn start_suppress(console: &mut Console, rule: String, at: String, cx: &mut Context<Console>) {
+    let reason = cx.new(|cx| {
+        TextInput::new(cx)
+            .placeholder("Why: e.g. word order confirmed on site with the device's manual")
+    });
+    let subscription_target = reason.clone();
+    console.state::<State>().suppressing = Some((rule, at, reason));
+    // Enter confirms.
+    cx.subscribe(
+        &subscription_target,
+        |console, _, event: &InputEvent, cx| {
+            if *event == InputEvent::Submitted {
+                confirm_suppress(console, cx);
+            }
+        },
+    )
+    .detach();
+    cx.notify();
+}
+
+fn confirm_suppress(console: &mut Console, cx: &mut Context<Console>) {
+    let Some((rule, at, reason)) = console.state::<State>().suppressing.clone() else {
+        return;
+    };
+    let text = reason.read(cx).value().to_owned();
+    match actions::suppress(console, &rule, &at, &text, cx) {
+        Ok(()) => console.state::<State>().suppressing = None,
+        Err(error) => console.state::<State>().inspect_error = Some(error),
+    }
+    cx.notify();
+}
+
 pub fn on_reply(console: &mut Console, key: CallKey, reply: Reply, cx: &mut Context<Console>) {
+    if key == FIX {
+        match reply.take::<Plan>() {
+            Ok(_) => actions::save(console, cx),
+            Err(error) => console.state::<State>().inspect_error = Some(error),
+        }
+        cx.notify();
+        return;
+    }
     let Some(deploy) = &mut console.state::<State>().deploy else {
         return;
     };
@@ -444,6 +509,187 @@ fn row(label: &'static str, value: impl Into<SharedString>, theme: &Theme) -> An
         .into_any_element()
 }
 
+fn inspections_card(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
+    let theme = theme(cx).clone();
+    let inspecting = console.studio.inspecting;
+    let inspection = console.studio.inspection.clone();
+    let suppressing = console.state::<State>().suppressing.clone();
+    let error = console.state::<State>().inspect_error.clone();
+    let busy = console.studio.work.is_some();
+    let summary = match &inspection {
+        Some(Ok(i)) => Some(
+            pill(
+                {
+                    let plural =
+                        |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+                    format!(
+                        "{} · {} · {} suppressed",
+                        plural(i.count("error"), "error"),
+                        plural(i.count("warning"), "warning"),
+                        i.suppressed
+                    )
+                },
+                if i.count("error") > 0 {
+                    theme.danger
+                } else if i.count("warning") > 0 {
+                    theme.warning
+                } else {
+                    theme.success
+                },
+            )
+            .into_any_element(),
+        ),
+        _ => None,
+    };
+    let rows: Vec<AnyElement> = match &inspection {
+        Some(Ok(i)) if i.findings.is_empty() => vec![
+            div()
+                .text_size(FONT_SMALL)
+                .text_color(theme.fg_muted)
+                .child("No findings: the project follows its playbook.")
+                .into_any_element(),
+        ],
+        Some(Ok(i)) => i
+            .findings
+            .iter()
+            .enumerate()
+            .map(|(index, finding)| {
+                let color = match finding.severity.as_str() {
+                    "error" => theme.danger,
+                    "warning" => theme.warning,
+                    _ => theme.fg_muted,
+                };
+                let open = suppressing
+                    .as_ref()
+                    .is_some_and(|(rule, at, _)| *rule == finding.rule && *at == finding.at);
+                let fix = finding.fix.clone();
+                let (rule, at) = (finding.rule.clone(), finding.at.clone());
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_2)
+                    .py(SPACE_4)
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(SPACE_4)
+                            .child(pill(finding.severity.clone(), color))
+                            .child(
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(FONT_SMALL)
+                                    .text_color(theme.fg_dim)
+                                    .truncate()
+                                    .child(format!("{}  {}", finding.rule, finding.at)),
+                            ),
+                    )
+                    .child(div().text_size(FONT_SMALL).child(finding.message.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(SPACE_4)
+                            .when_some(fix, |this, fix| {
+                                this.child(
+                                    Button::new(("studio-fix", index), fix.label.clone())
+                                        .compact()
+                                        .icon(Icon::Check)
+                                        .disabled(busy)
+                                        .tooltip("Applied to the runtime as a reviewed change, then saved to the files")
+                                        .on_click(cx.listener(move |console, _, _, cx| {
+                                            apply_fix(console, fix.clone(), cx);
+                                        })),
+                                )
+                            })
+                            .when(!open, |this| {
+                                this.child(
+                                    Button::new(("studio-suppress", index), "Suppress…")
+                                        .compact()
+                                        .ghost()
+                                        .on_click(cx.listener(move |console, _, window, cx| {
+                                            start_suppress(console, rule.clone(), at.clone(), cx);
+                                            if let Some((_, _, field)) =
+                                                &console.state::<State>().suppressing
+                                            {
+                                                field.update(cx, |field, _| field.focus(window));
+                                            }
+                                        })),
+                                )
+                            }),
+                    )
+                    .when_some(
+                        suppressing.clone().filter(|_| open),
+                        |this, (_, _, reason)| {
+                            this.child(
+                                div()
+                                    .flex()
+                                    .items_end()
+                                    .gap(SPACE_4)
+                                    .child(div().flex_1().child(field("Reason (kept in playbook/inspections.yaml)", reason, cx)))
+                                    .child(
+                                        Button::new(("studio-suppress-ok", index), "Suppress")
+                                            .compact()
+                                            .on_click(cx.listener(|console, _, _, cx| {
+                                                confirm_suppress(console, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new(("studio-suppress-cancel", index), "Cancel")
+                                            .compact()
+                                            .ghost()
+                                            .on_click(cx.listener(|console, _, _, cx| {
+                                                console.state::<State>().suppressing = None;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        },
+                    )
+                    .into_any_element()
+            })
+            .collect(),
+        Some(Err(error)) => vec![note(error.clone(), theme.danger, &theme)],
+        None => vec![],
+    };
+    card(&theme)
+        .debug_selector(|| "studio-inspections".into())
+        .child(card_title("Inspections", None, summary, &theme))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .p(SPACE_7)
+                .pt(SPACE_5)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(SPACE_5)
+                        .pb(SPACE_4)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(FONT_SMALL)
+                                .text_color(theme.fg_muted)
+                                .child("The project checked against its playbook (playbook/alarm-philosophy.yaml, tag-naming.yaml) and its runtime: alarms, Modbus addressing, naming, exposure. A finding goes away when fixed, or when suppressed with a reason."),
+                        )
+                        .child(
+                            Button::new("studio-inspect", if inspecting { "Inspecting…" } else { "Inspect" })
+                                .compact()
+                                .icon(Icon::RefreshCw)
+                                .disabled(inspecting)
+                                .on_click(cx.listener(|console, _, _, cx| actions::inspect(console, cx))),
+                        ),
+                )
+                .when_some(error, |this, error| this.child(note(error, theme.danger, &theme)))
+                .children(rows),
+        )
+        .into_any_element()
+}
+
 fn plan_view(plan: &Plan, theme: &Theme) -> AnyElement {
     let groups = plan.by_section();
     div()
@@ -561,6 +807,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
         deploy.password.clone(),
     );
 
+    let inspections = inspections_card(console, cx);
     let project_card = card(&theme)
         .child(card_title("Project", None, None, &theme))
         .child(
@@ -796,7 +1043,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                                 .icon(Icon::Lock)
                                 .tooltip("Pro (Voltrus Tools Pro / Team): deploy history and one-click rollback")
                                 .on_click(cx.listener(|console, _, _, cx| {
-                                    console.state::<State>().pro = Some(0);
+                                    console.state::<State>().pro = Some(1);
                                     cx.notify();
                                 })),
                         ),
@@ -827,7 +1074,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                         &theme,
                     ))
                 })
-                .when_some(last_snapshot.filter(|_| pro_open == Some(0)), |this, snapshot| {
+                .when_some(last_snapshot.filter(|_| pro_open == Some(1)), |this, snapshot| {
                     this.child(note(
                         format!(
                             "Without Pro, the last snapshot can be applied by hand: voltrus project import \"{}\" --mode replace (on the server, or post it with Review changes after opening it as a project).",
@@ -929,6 +1176,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                         .min_w_0()
                         .gap(SPACE_8)
                         .child(project_card)
+                        .child(inspections)
                         .child(deploy_card),
                 )
                 .child(

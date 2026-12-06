@@ -104,6 +104,59 @@ no plant.
   run by Studio or CI, with a FAT-style report (gap 4 of
   [research/ai-engineering.md](research/ai-engineering.md)).
 
+## Inspections: the playbooks, enforced
+
+Voltrus makes best practice the easy path for system integrators: the
+engineering playbooks (Modbus addressing, alarm philosophy, tag naming, FAT/SAT,
+OT segmentation; discussed on https://forum.voltrus.id) are defaults in a new
+project and checks in Studio, the way an IDE inspects code.
+
+**One implementation:** `voltrus project inspect <PATH> [--config CONFIG]
+[--json] [--strict]` (`src/project_yaml/inspect.rs`). Studio runs it on open, after
+every save and on demand; CI can run it with `--strict` to fail on errors. Each
+finding has a rule, a severity (error, warning, info), where it is
+(`tags[tank/level]`), what is wrong and, where one is safe, a **quick fix**: the
+entity with the fix applied, imported into the runtime in merge mode and saved
+to the files, so a fix is a normal, reviewable change. **Suppression only with a
+reason**, kept in the project (`playbook/inspections.yaml`, reviewed in git like
+code); a suppression without one is itself an error.
+
+| Rule | Severity | Checks | Quick fix | Phase |
+|---|---|---|---|---|
+| `alarm-deadband-zero` | warning | analog alarm (span not 0..1) with no deadband | deadband = philosophy % of span | 1 |
+| `alarm-chatter-no-on-delay` | warning | alarm chattered (`alarm_chatter::CHATTER_PER_HOUR` in an hour, last 24 h) with no on-delay | on-delay from the philosophy | 1 (runtime) |
+| `alarm-critical-share` | warning | more than N % of the alarm limits are critical | (AI, Pro) | 1 |
+| `alarm-standing` | warning | an alarm active for more than 24 h | | 1 (runtime) |
+| `alarm-shelved-no-expiry` | error | shelved with no expiry | | 1 (runtime) |
+| `modbus-word-order` | warning | 32/64-bit points read with the default word order, not confirmed (suppress with the reason once checked) | | 1 |
+| `modbus-modicon-address` | error / warning | a Modicon number (≥ 30001 / 40001) in a 0-based offset field (error), or as a legacy reference (warning) | 0-based offset and area | 1 |
+| `service-all-interfaces` | warning | the server listens on 0.0.0.0 | | 1 (runtime) |
+| `tag-naming` | info | a tag key outside `tag-naming.yaml`'s pattern | bulk rename (TagRenameWizard) | 1 check, 2 fix |
+| `alarm-no-action-text` | warning | alarm with no operator action text | | 2: needs an `action` field on tag alarms (format, database, alarm sheet) |
+| `modbus-poll-gap`, `modbus-scale-unit` | info | a poll group across a gap; scale 1 where the unit suggests scaling | | 2 |
+| `service-default-credentials`, `protocol-no-tls` | warning | default admin password; OPC UA / MQTT servers without TLS | | 2 |
+
+Runtime rules need the project's runtime (Studio passes `--config`); the others
+read only the files.
+
+**Project templates.** A new project starts with `playbook/`:
+`alarm-philosophy.yaml` (default deadband %, chatter on-delay, most critical %,
+standing hours) and `tag-naming.yaml` (a pattern and its description), both
+commented, plus an empty `inspections.yaml`. The import leaves `playbook/` alone
+(it is the project folder's, not the server's), and editing it does not reload
+the runtime. Phase 2: the TagRenameWizard (web and native) takes
+`tag-naming.yaml` as its target, more templates (water, power, building) carry
+their own philosophy, and the FAT list export reads the philosophy.
+
+**Free and Pro.** The checks and their safe fixes are free: an honest small
+project is never blocked. Pro adds AI-suggested fixes where no rule-based fix is
+safe (alarm limits and priorities across the tag list, names, action texts) and
+the alarm report (alarms per hour, top-10 bad actors), each still a reviewed
+change.
+
+**Help.** The Help menu and the palette open https://forum.voltrus.id (the
+playbooks and the community).
+
 ## AI where it helps
 
 Every AI feature produces a **project plan** (a `voltrus-project/1`

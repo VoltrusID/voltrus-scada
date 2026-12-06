@@ -506,6 +506,14 @@ in a folder without `project.yaml`).
   listed by section. **Apply** downloads the server's current project into
   `.voltrus/deploys/<host>/<time>.yaml`, then imports the same document. An
   invalid project is refused with its errors.
+- **Inspections** on the Project page: `voltrus project inspect` on the files,
+  the playbook (`playbook/alarm-philosophy.yaml`, `tag-naming.yaml`; a new
+  project starts with commented starters) and the runtime's facts, on open,
+  after every save and with **Inspect**. Each finding shows its severity, rule
+  and place; **Fix** imports the fixed entity into the runtime (merge) and
+  saves the files; **Suppress…** asks for the reason and keeps it in
+  `playbook/inspections.yaml`. Rules: [studio.md](../docs/studio.md#inspections-the-playbooks-enforced).
+- **Help**: the Help menu and the palette open https://forum.voltrus.id.
 - **Pro**, shown locked until the Tools Pro / Team entitlement is checked in
   Studio: deploy history and one-click rollback, AI (tags from a datasheet,
   screens from a P&ID, alarm rationalisation), Connect sync and team review,
