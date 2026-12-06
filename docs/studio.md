@@ -19,7 +19,7 @@ existing pieces put in the right order:
 | Native console and Designer | `native/` ([README-native.md](../native/README-native.md), [native-designer.md](native-designer.md)): Data Manager (devices of all protocols, tags, recipes, users), mimic editor with the ISA-101 library, dashboards, trends, alarms | A start screen with *New project* and *Open project*, a project bar, *Save to files*, *Deploy* |
 | Local runtime | Local station mode: `voltrus station init`, `voltrus service run --dir` | The same server run as a child process of the app, per project folder, only while the project is open |
 | Project as text | `voltrus-project/1` ([project-format.md](project-format.md)): directory layout, natural keys, stable ordering, secrets as `${ENV}` refs, validate, dry-run plan, merge/replace | The project folder *is* the export; the runtime database is a cache of it |
-| Deploy | `POST /api/v1/project/import?dry_run=…` on every server, snapshot before a real import | The plan shown in the app, a pre-deploy snapshot of the target kept in the project, one-click rollback |
+| Deploy | `POST /api/v1/project/import?dry_run=…` on every server, snapshot before a real import | The plan shown in the app, a pre-deploy snapshot of the target kept in the project, one-click rollback (Pro) |
 | Simulation | Device simulation mode in the poller, protocol simulators in `src/bin/` and in Voltrus Tools | A *Simulate devices* run mode that never leaks into the project files |
 | AI | Copilot proposals (`src/ai_copilot/`), MCP tools ([mcp.md](mcp.md)), Connect AI register mapping (console `/api/connect/ai`, Tools Pro) | Engineering prompts that produce a project plan, reviewed like any other import |
 
@@ -143,7 +143,7 @@ quota and redaction as the existing AI routes, returning a project fragment.
    `.voltrus/deploys/<host>/<time>.yaml`. Then the same document is posted
    without `dry_run`. Screens arrive as drafts unless *Publish screens* is
    ticked (the server's publish rules, approvals and signatures apply).
-4. **Rollback:** *Roll back last deploy* posts the saved snapshot with
+4. **Rollback (Pro):** *Roll back last deploy* posts the saved snapshot with
    `mode=replace`, again behind a dry-run diff. The server's own config
    snapshot (`trigger: import`) is a second line of defence.
 
@@ -162,19 +162,38 @@ in the web client or console; Connect never writes to a plant by itself.
 
 ## Licence fit
 
-* **Studio is free.** Engineering, the local runtime, simulation, export,
-  and deploy to any server need no licence key, as Core does today. That is
-  the opposite of the per-seat engineering licences of the incumbents, and it
-  is how integrators adopt Voltrus.
-* **Runtime add-ons are per site, yearly with a perpetual fallback** (the
-  model being built alongside this note). The licence lives on the target
-  server, not on the engineer's laptop; a project that uses an add-on feature
-  shows a warning in the diff when the target is not licensed for it.
-* **AI is Pro** (Connect entitlement, as Tools Pro), metered by the console's
-  quota.
+Studio is free to download and use. The best engineering experience is
+**Pro**, on the entitlement that already exists: **Voltrus Tools Pro / Team**
+(the console's Connect licence and team seats). One subscription covers
+Tools and Studio; there is no new product to buy.
 
-Studio reads the licence status the server already exposes and touches no
-licence enforcement code.
+| Free (Community) | Pro (Tools Pro / Team) |
+|---|---|
+| Build a full project locally, no tag or device limits | **AI assistance:** tags from datasheets and register maps, screens from a P&ID or description, alarm rationalisation, script and flow help |
+| Local runtime, native Designer, every Data Manager section | **Deploy history:** every pre-deploy snapshot kept and browsable, one-click rollback with a diff |
+| *Simulate devices* (built-in simulation, then the basic protocol simulators) | **Connect sync** to remote or NAT'd servers |
+| `voltrus-project/1` files, git, export and import | **Team collaboration:** shared projects, review and approval before deploy |
+| Deploy to a server with the dry-run diff, apply; the last pre-deploy snapshot is saved in the project | **Advanced simulation:** fault injection (comms loss, bad quality, stuck values), scenario scripts, replay of a recorded plant |
+| | **Productivity:** project-wide find and replace with a diff, bulk tag edit from a spreadsheet, screen and equipment-type libraries shared across projects, a commissioning (FAT) report from the test loop |
+
+Rules:
+
+* **Nobody hits a wall on an honest small project.** Building, testing and
+  deploying with a reviewed diff are free; Pro saves time and adds safety
+  nets, it never holds a project hostage. A free user's last pre-deploy
+  snapshot is still in `.voltrus/deploys/` and can be applied by hand with
+  `voltrus project import --mode replace`.
+* **Visible but locked**, as in Tools: Pro features appear in menus and the
+  palette with a *Pro* badge; choosing one explains what it does and how to
+  get it, it never hides.
+* **The entitlement is checked in the console**, as for Tools Pro (signed
+  entitlement after Connect sign-in, cached offline for its validity). Studio
+  without a sign-in is Community.
+* **Runtime add-ons stay per site** (yearly with a perpetual fallback, built
+  alongside this note). That licence lives on the target server, not the
+  engineer's laptop; a project that uses an add-on feature shows a warning
+  in the diff when the target is not licensed for it. Studio reads the
+  licence status the server exposes and touches no licence enforcement code.
 
 ## Compared with the incumbents
 
@@ -186,14 +205,14 @@ licence enforcement code.
 | Simulation | Separate products or scripts | PLCSIM (S7 only) | Simulator devices (basic) | Simulation driver | Built-in device simulation, then protocol-level sims for 7 protocols |
 | Deploy | Deploy from IDE, galaxy only | Download to HMI device | Gateway backups or project import, no field-level diff | Copy project, ASCII import | Field-level diff, review, apply, rollback snapshot |
 | AI | Little or none | Industrial Copilot (paid add-on) | None built in | None built in | Plans from datasheets, P&IDs, alarm rationalisation; review before apply |
-| Engineering licence | Paid per seat | Paid per seat | Designer free with a gateway | Paid | Free |
+| Engineering licence | Paid per seat | Paid per seat | Designer free with a gateway | Paid | Free (Community); Pro with Tools Pro / Team |
 
 **The five things we do clearly better:**
 
 1. **Project as reviewable text.** Every change is a line in git and a
    field-level diff before it reaches a plant. Nobody else ships a dry-run plan
    on every import as the deploy step.
-2. **Zero-install, free engineering.** One download, no licence server, no
+2. **Zero-install engineering, free to start.** One download, no licence server, no
    gateway to set up, no admin rights; the full runtime runs inside the
    project while it is open.
 3. **Commissioning without a plant.** Simulated devices drive the real
@@ -202,14 +221,15 @@ licence enforcement code.
 4. **AI that proposes, never writes.** Datasheet to tags, P&ID to screen,
    alarm rationalisation, each delivered as a plan with a diff and an undo.
 5. **Safe, reversible deploys.** Snapshot of the target before every deploy,
-   one-click rollback, screens as drafts until published, and the server's own
+   one-click rollback (Pro), screens as drafts until published, and the server's own
    audit and signature rules still apply.
 
 ## Phases
 
 | Phase | What | Size |
 |---|---|---|
-| 1 | Studio core: start screen, new/open project folder, managed runtime, files-as-truth load/save, *Simulate devices* (Modbus), Deploy with dry-run diff, apply, snapshot and rollback; macOS bundle carries the server | built in this branch |
+| 1 | Studio core (Community): start screen, new/open project folder, managed runtime, files-as-truth load/save, *Simulate devices* (Modbus), Deploy with dry-run diff and apply, last snapshot saved; Pro items shown locked; macOS bundle carries the server | built in this branch |
+| 1b | Connect sign-in in Studio and the Tools Pro / Team entitlement check; unlocks deploy history and rollback | S (3–4 days) |
 | 2 | Protocol-level simulators from Voltrus Tools (Modbus, OPC UA, MQTT, S7, BACnet, DNP3, EtherNet/IP) driven from the project's devices; scenario scripts | M (2–3 weeks) |
 | 3 | Connect sync: three console endpoints above, server pull agent, approval in the web client and console | M (2 weeks; console part S, 2–3 days) |
 | 4 | AI: datasheet → tags (reuse `register-map`), alarm rationalisation, script help; console routes under `/api/connect/ai/scada/*`, Pro-gated | M (2–3 weeks) |
