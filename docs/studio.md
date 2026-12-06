@@ -131,13 +131,17 @@ code); a suppression without one is itself an error.
 | `modbus-word-order` | warning | 32/64-bit points read with the default word order, not confirmed (suppress with the reason once checked) | | 1 |
 | `modbus-modicon-address` | error / warning | a Modicon number (≥ 30001 / 40001) in a 0-based offset field (error), or as a legacy reference (warning) | 0-based offset and area | 1 |
 | `service-all-interfaces` | warning | the server listens on 0.0.0.0 | | 1 (runtime) |
-| `tag-naming` | info | a tag key outside `tag-naming.yaml`'s pattern | bulk rename (TagRenameWizard) | 1 check, 2 fix |
-| `alarm-no-action-text` | warning | alarm with no operator action text | | 2: needs an `action` field on tag alarms (format, database, alarm sheet) |
-| `modbus-poll-gap`, `modbus-scale-unit` | info | a poll group across a gap; scale 1 where the unit suggests scaling | | 2 |
-| `service-default-credentials`, `protocol-no-tls` | warning | default admin password; OPC UA / MQTT servers without TLS | | 2 |
+| `tag-naming` | info | a tag key (or name: `applies_to`) outside `tag-naming.yaml`'s pattern | the rename wizard (web and native) proposes names to that rule | 1 check, 2 wizard |
+| `alarm-no-action-text` | warning | alarm with no operator action (`alarm.action`, shown first in the alarm sheet) | (AI, Pro) | 2 |
+| `modbus-register-overlap` | error | two registers of one area overlap (a wrong width or a 1-based address) | | 2 |
+| `modbus-scale-unit` | warning | the tag's unit carries a scale (`0.1 A`, `x10 kWh`) while the register's scale is 1 | scale on the register, the unit without it (two entities, one import) | 2 |
+| `service-default-credentials` | error | an account still on its generated password, or with its name as password, on a server other computers reach | | 2 (runtime) |
+| `protocol-no-tls` | warning / error | an OPC UA session with security none; the built-in MQTT broker (no TLS; error without authentication); the HA link without TLS | | 2 |
 
 Runtime rules need the project's runtime (Studio passes `--config`); the others
-read only the files.
+read only the files. A poll request never spans a gap between registers (the
+Modbus poller only merges registers that touch), so the playbook's "poll group
+across a gap" check is the overlap check here.
 
 **Project templates.** A new project starts with `playbook/`:
 `alarm-philosophy.yaml` (default deadband %, chatter on-delay, most critical %,
@@ -148,11 +152,35 @@ the runtime. Phase 2: the TagRenameWizard (web and native) takes
 `tag-naming.yaml` as its target, more templates (water, power, building) carry
 their own philosophy, and the FAT list export reads the philosophy.
 
+**The rename wizard.** A Studio runtime knows its project folder
+(`project_dir` in `.voltrus/config.yaml`, a runtime setting) and serves the
+playbook's naming rule with the naming convention
+(`GET /api/v1/settings/naming-convention` → `playbook`). The web client's
+TagRenameWizard presets its custom pattern to it and selects the tags that break
+it; Studio's Inspections card offers the same wizard natively (the runtime's
+copilot proposes, the engineer reviews, then the proposal is approved and
+applied). It renames display names, so it serves `applies_to: name` rules; tag
+keys are references other entities use and are renamed in the files.
+
 **Free and Pro.** The checks and their safe fixes are free: an honest small
-project is never blocked. Pro adds AI-suggested fixes where no rule-based fix is
-safe (alarm limits and priorities across the tag list, names, action texts) and
-the alarm report (alarms per hour, top-10 bad actors), each still a reviewed
-change.
+project is never blocked. Pro, on the Tools Pro / Team entitlement checked by the
+console (`GET /api/connect/ai/status`: the AI on for the account, a paid seat;
+`AI_ALLOWLIST` while it is limited), adds:
+
+* **AI-suggested fixes:** *Suggest a fix (AI)* on every finding without a safe
+  fix asks the console's assistant (`POST /api/connect/ai/ask`) with the finding
+  and the entity; the answer is advice the engineer applies, nothing is written.
+* **The alarm report:** alarms in the last 24 hours, per hour against ISA-18.2's
+  benchmark (about 6 per operator hour), the busiest hour, and the top 10 bad
+  actors (with chattering ones marked), from the runtime's alarm analytics.
+
+Studio signs in to Voltrus Connect like Voltrus Tools (OAuth code + PKCE, client
+`voltrus-scada`, redirect `voltrus-voltrus-scada://connect`, registered in the
+macOS bundle's Info.plist; the refresh token is kept in the console's config
+folder, private to the account). **The console must list `voltrus-scada` in its
+Connect clients before a sign-in completes** (one entry in
+`voltrus-console/src/lib/connect/clients.ts`, no new endpoint); until then the
+authorize page answers "unknown client_id" and Studio stays Community.
 
 **Help.** The Help menu and the palette open https://forum.voltrus.id (the
 playbooks and the community).

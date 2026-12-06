@@ -805,6 +805,9 @@ fn tag_values(entity: &Mapping) -> Result<Vec<(&'static str, Sql)>> {
             cfg.insert(text(k), v.clone());
         }
     }
+    if let Some(v) = alarm.get("action") {
+        cfg.insert(text(super::export::ALARM_ACTION), v.clone());
+    }
     let source_config = Sql::Text(yaml_to_json_text(&canon(Value::Mapping(cfg)))?);
 
     let a = |n: &str| field(spec::TAG_ALARM, n);

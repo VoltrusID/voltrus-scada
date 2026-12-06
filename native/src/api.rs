@@ -343,6 +343,10 @@ pub struct AlarmAnalyticsEntry {
     pub trigger_count: i64,
     pub avg_time_to_ack_secs: f64,
     pub last_triggered_at: i64,
+    /// Most alarms of this tag raised in one clock hour within the range.
+    pub max_per_hour: i64,
+    /// `max_per_hour` reached the server's chatter threshold.
+    pub chattering: bool,
 }
 
 /// A row of `GET /api/v1/alarms/audit`, newest first. `details`

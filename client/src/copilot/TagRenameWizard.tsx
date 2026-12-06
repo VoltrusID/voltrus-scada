@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useGenerateTagRename } from '../queries/copilot'
 import { GenerationError } from './GenerationError'
 import { useSensors } from '../queries/sensors'
+import { useNamingConvention } from '../queries/tags'
+import { breaksPlaybook, playbookPattern } from '../namingPlaybook'
 
 const CONVENTIONS = ['ISA-5.1', 'IEC-61131', 'KKS', 'descriptive', 'custom']
 
@@ -12,6 +14,18 @@ export function TagRenameWizard({ onProposal }: { onProposal: () => void }) {
   const [customPattern, setCustomPattern] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
+  // A Studio project's naming rule (playbook/tag-naming.yaml) is the target: the custom pattern is
+  // preset to it and the tags that break it are selected.
+  const { data: naming } = useNamingConvention()
+  const playbook = naming?.playbook ?? null
+  const [presetFromPlaybook, setPresetFromPlaybook] = useState(false)
+  useEffect(() => {
+    if (!playbook || presetFromPlaybook || !sensors) return
+    setConvention('custom')
+    setCustomPattern(playbookPattern(playbook))
+    setSelectedKeys(new Set(sensors.filter(s => breaksPlaybook(playbook, s)).map(s => s.key)))
+    setPresetFromPlaybook(true)
+  }, [playbook, presetFromPlaybook, sensors])
 
   const toggle = (key: string) => {
     setSelectedKeys(prev => {
@@ -39,6 +53,12 @@ export function TagRenameWizard({ onProposal }: { onProposal: () => void }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Tag Naming Conversion</h3>
       <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>Batch-rename tags to follow a naming convention. Review the diff before applying.</p>
+
+      {playbook && (
+        <p data-testid="naming-playbook" style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
+          Target: the project&apos;s naming rule ({playbook.file}, applies to the tag {playbook.applies_to === 'name' ? 'name' : 'key'}). The tags that break it are selected.
+        </p>
+      )}
 
       <div>
         <label style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 4, display: 'block' }}>Naming Convention</label>

@@ -513,6 +513,17 @@ in a folder without `project.yaml`).
   and place; **Fix** imports the fixed entity into the runtime (merge) and
   saves the files; **Suppress…** asks for the reason and keeps it in
   `playbook/inspections.yaml`. Rules: [studio.md](../docs/studio.md#inspections-the-playbooks-enforced).
+  Findings from the naming rule offer the **rename wizard** (the runtime's
+  copilot proposes names to `playbook/tag-naming.yaml`, reviewed, then
+  applied).
+- **Operator action**: a tag's alarm carries what the operator does
+  (`alarm.action` in the project, `alarm_action` in source_config); the tag
+  form edits it and the alarm sheet shows it first.
+- **Pro** (Voltrus Connect, Tools Pro / Team): *Sign in to Voltrus Connect*
+  on the Project page (the browser signs in, `voltrus-voltrus-scada://connect`
+  comes back to the app; the console must list the `voltrus-scada` client),
+  then *Suggest a fix (AI)* on findings and the **Alarm report** (alarms per
+  hour, the top 10 bad actors).
 - **Help**: the Help menu and the palette open https://forum.voltrus.id.
 - **Pro**, shown locked until the Tools Pro / Team entitlement is checked in
   Studio: deploy history and one-click rollback, AI (tags from a datasheet,

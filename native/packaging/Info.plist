@@ -26,5 +26,17 @@
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Voltrus SCADA connects to the SCADA server on your plant network.</string>
+    <!-- Voltrus Connect sign-in redirect (Studio's Pro features, src/connect.rs). -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>id.voltrus.scada.connect</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>voltrus-voltrus-scada</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

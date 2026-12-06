@@ -525,6 +525,7 @@ tags:
     deadband: 2.0
     on_delay_secs: 5       # ISA-18.2 delays
     off_delay_secs: 10
+    action: Check the transformer tap; call the shift electrician   # operator response (source_config alarm_action)
 - key: power
   device: plts_1
   name: Power

@@ -335,121 +335,118 @@ fn main() -> ExitCode {
         .window
         .map(|(width, height)| size(px(width), px(height)));
 
-    Application::new()
-        .with_assets(vt_ui::Assets)
-        .run(move |cx: &mut App| {
-            let catalog = Rc::new(ThemeCatalog::bundled());
-            let dark = appearance.unwrap_or_else(|| theme::is_dark(cx.window_appearance()));
-            let initial = catalog.resolve(
-                if dark {
-                    theme::DEFAULT_DARK
-                } else {
-                    theme::DEFAULT_LIGHT
-                },
-                dark,
-            );
-            vt_ui::init(initial, cx);
-            cx.bind_keys(console::key_bindings());
-            cx.set_menus(console::menus());
-            cx.on_action(|_: &console::Quit, cx| cx.quit());
+    let app = Application::new().with_assets(vt_ui::Assets);
+    // The Voltrus Connect sign-in redirect (voltrus-voltrus-scada://connect)
+    // when the console is the handler of its scheme (the macOS bundle).
+    app.on_open_urls(console::deliver_urls);
+    app.run(move |cx: &mut App| {
+        let catalog = Rc::new(ThemeCatalog::bundled());
+        let dark = appearance.unwrap_or_else(|| theme::is_dark(cx.window_appearance()));
+        let initial = catalog.resolve(
+            if dark {
+                theme::DEFAULT_DARK
+            } else {
+                theme::DEFAULT_LIGHT
+            },
+            dark,
+        );
+        vt_ui::init(initial, cx);
+        cx.bind_keys(console::key_bindings());
+        cx.set_menus(console::menus());
+        cx.on_action(|_: &console::Quit, cx| cx.quit());
 
-            console::config::trust_ca_file();
-            let (runtime, events) = match voltrus_scada_native::runtime::start() {
-                Ok(started) => started,
-                Err(error) => {
-                    eprintln!("voltrus-native: could not start the network runtime: {error}");
-                    cx.quit();
-                    return;
-                }
-            };
+        console::config::trust_ca_file();
+        let (runtime, events) = match voltrus_scada_native::runtime::start() {
+            Ok(started) => started,
+            Err(error) => {
+                eprintln!("voltrus-native: could not start the network runtime: {error}");
+                cx.quit();
+                return;
+            }
+        };
 
-            // The window's minimum: room for every page (the navbar steps
-            // down to fit far narrower). `--window` may ask for less.
-            let minimum = size(px(1024.0), px(640.0));
-            // `--window` resizes the window once open (below): a window
-            // opened at a size that needs no fitting to the screen first
-            // draws at the wrong scale on the CI runner's display.
-            let default = size(px(1440.0), px(900.0));
-            let bounds = Bounds::centered(None, default, cx);
-            // On Windows and Linux a display smaller than that (a 1024 × 768
-            // panel PC) opens the window maximized, so no part of it lands
-            // off screen; macOS fits a window to its screen itself.
-            let fits = cfg!(target_os = "macos")
-                || wanted.is_some()
-                || cx.primary_display().is_none_or(|display| {
-                    let screen = display.bounds().size;
-                    screen.width >= default.width && screen.height >= default.height
-                });
-            let options = WindowOptions {
-                window_bounds: Some(if fits {
-                    WindowBounds::Windowed(bounds)
-                } else {
-                    WindowBounds::Maximized(bounds)
-                }),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Voltrus SCADA".into()),
-                    appears_transparent: true,
-                    traffic_light_position: Some(point(px(14.0), px(13.0))),
-                }),
-                window_min_size: Some(wanted.map_or(minimum, |wanted| {
-                    size(
-                        wanted.width.min(minimum.width),
-                        wanted.height.min(minimum.height),
-                    )
-                })),
-                app_id: Some("id.voltrus.scada.console".into()),
-                ..WindowOptions::default()
-            };
-            let opened = cx.open_window(options, move |window, cx| {
-                let console =
-                    cx.new(|cx| Console::new(runtime, events, catalog, launch, window, cx));
-                let weak = console.downgrade();
-                window.on_window_should_close(cx, move |window, cx| {
-                    // The kiosk lock keeps the window open; unsaved
-                    // Designer edits ask first.
-                    let locked = weak
-                        .update(cx, |console, cx| {
-                            let locked = console.kiosk_locked();
-                            if locked {
-                                console.show_toast(
-                                    "The kiosk lock keeps this window open",
-                                    true,
-                                    cx,
-                                );
-                                return true;
-                            }
-                            console.holds_quit(window, cx)
-                        })
-                        .unwrap_or(false);
-                    if locked {
-                        return false;
-                    }
-                    let _ = weak.update(cx, |console, _| console.shutdown());
-                    cx.quit();
-                    true
-                });
-                console
+        // The window's minimum: room for every page (the navbar steps
+        // down to fit far narrower). `--window` may ask for less.
+        let minimum = size(px(1024.0), px(640.0));
+        // `--window` resizes the window once open (below): a window
+        // opened at a size that needs no fitting to the screen first
+        // draws at the wrong scale on the CI runner's display.
+        let default = size(px(1440.0), px(900.0));
+        let bounds = Bounds::centered(None, default, cx);
+        // On Windows and Linux a display smaller than that (a 1024 × 768
+        // panel PC) opens the window maximized, so no part of it lands
+        // off screen; macOS fits a window to its screen itself.
+        let fits = cfg!(target_os = "macos")
+            || wanted.is_some()
+            || cx.primary_display().is_none_or(|display| {
+                let screen = display.bounds().size;
+                screen.width >= default.width && screen.height >= default.height
             });
-            match opened {
-                Err(error) => {
-                    eprintln!("voltrus-native: could not open the window: {error}");
-                    cx.quit();
-                    return;
+        let options = WindowOptions {
+            window_bounds: Some(if fits {
+                WindowBounds::Windowed(bounds)
+            } else {
+                WindowBounds::Maximized(bounds)
+            }),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Voltrus SCADA".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(14.0), px(13.0))),
+            }),
+            window_min_size: Some(wanted.map_or(minimum, |wanted| {
+                size(
+                    wanted.width.min(minimum.width),
+                    wanted.height.min(minimum.height),
+                )
+            })),
+            app_id: Some("id.voltrus.scada.console".into()),
+            ..WindowOptions::default()
+        };
+        let opened = cx.open_window(options, move |window, cx| {
+            let console = cx.new(|cx| Console::new(runtime, events, catalog, launch, window, cx));
+            let weak = console.downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                // The kiosk lock keeps the window open; unsaved
+                // Designer edits ask first.
+                let locked = weak
+                    .update(cx, |console, cx| {
+                        let locked = console.kiosk_locked();
+                        if locked {
+                            console.show_toast("The kiosk lock keeps this window open", true, cx);
+                            return true;
+                        }
+                        console.holds_quit(window, cx)
+                    })
+                    .unwrap_or(false);
+                if locked {
+                    return false;
                 }
-                // AppKit fits a new window to the screen (a taller one than
-                // the screen keeps the screen's height).
-                Ok(handle) => {
-                    if let Some(wanted) = wanted {
-                        let _ = handle.update(cx, |_, window, _| {
-                            if window.viewport_size() != wanted {
-                                window.resize(wanted);
-                            }
-                        });
-                    }
+                let _ = weak.update(cx, |console, _| console.shutdown());
+                cx.quit();
+                true
+            });
+            console
+        });
+        match opened {
+            Err(error) => {
+                eprintln!("voltrus-native: could not open the window: {error}");
+                cx.quit();
+                return;
+            }
+            // AppKit fits a new window to the screen (a taller one than
+            // the screen keeps the screen's height).
+            Ok(handle) => {
+                if let Some(wanted) = wanted {
+                    let _ = handle.update(cx, |_, window, _| {
+                        if window.viewport_size() != wanted {
+                            window.resize(wanted);
+                        }
+                    });
                 }
             }
-            cx.activate(true);
-        });
+        }
+        cx.activate(true);
+    });
     ExitCode::SUCCESS
 }
 

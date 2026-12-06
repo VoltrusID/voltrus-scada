@@ -64,7 +64,9 @@ const STARTER_PLAYBOOK: [(&str, &str); 3] = [
     (
         "tag-naming.yaml",
         "# Tag naming rule, read by the project inspections (and the rename wizard).\n\
-         # A regular expression each tag key matches in full.\n\
+         # A regular expression each tag key (applies_to: key) or display name\n\
+         # (applies_to: name; the rename wizard's target) matches in full.\n\
+         applies_to: key\n\
          pattern: '[a-z][a-z0-9]*(_[a-z0-9]+)*'\n\
          description: lower case words joined by underscores, e.g. t101_level\n",
     ),
@@ -489,7 +491,13 @@ pub fn prepare(server: &Path, project: &Project, simulate: bool) -> Result<Prepa
     )?;
     let config = std::fs::read_to_string(&config_path)
         .map_err(|error| format!("Cannot read {}: {error}", config_path.display()))?;
-    let wanted = with_simulation(&config, simulate);
+    // The runtime reads the project's playbook (the rename wizard's target).
+    let root = serde_json::to_string(&project.root.to_string_lossy()).unwrap_or_default();
+    let wanted = with_line(
+        &with_simulation(&config, simulate),
+        "project_dir",
+        Some(&root),
+    );
     if wanted != config {
         std::fs::write(&config_path, wanted)
             .map_err(|error| format!("Cannot write {}: {error}", config_path.display()))?;
@@ -547,23 +555,40 @@ pub struct Finding {
     pub fix: Option<Fix>,
 }
 
-/// A finding's quick fix: `entity` replaces the entity of `section`.
+/// A finding's quick fix: `entity` replaces the entity of `section`, and
+/// each of `more` the entity of its own section.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct Fix {
     pub label: String,
     pub section: String,
     pub entity: serde_json::Value,
+    #[serde(default)]
+    pub more: Vec<FixPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub struct FixPart {
+    pub section: String,
+    pub entity: serde_json::Value,
 }
 
 impl Fix {
-    /// The fix as a project document for an import in merge mode (JSON is
+    /// The fix as one project document for an import in merge mode (JSON is
     /// YAML).
     pub fn document(&self) -> String {
-        serde_json::json!({
-            "format": "voltrus-project/1",
-            self.section.clone(): [self.entity.clone()],
-        })
-        .to_string()
+        let mut doc = serde_json::Map::new();
+        doc.insert("format".into(), "voltrus-project/1".into());
+        let parts = std::iter::once((&self.section, &self.entity))
+            .chain(self.more.iter().map(|part| (&part.section, &part.entity)));
+        for (section, entity) in parts {
+            let list = doc
+                .entry(section.clone())
+                .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+            if let Some(list) = list.as_array_mut() {
+                list.push(entity.clone());
+            }
+        }
+        serde_json::Value::Object(doc).to_string()
     }
 }
 
@@ -952,6 +977,15 @@ mod tests {
         let doc: serde_json::Value = serde_json::from_str(&fix.document()).unwrap();
         assert_eq!(doc["format"], "voltrus-project/1");
         assert_eq!(doc["tags"][0]["alarm"]["deadband"], 2.0);
+
+        let two: Fix = serde_json::from_str(
+            r#"{"label":"Scale","section":"modbus_devices","entity":{"id":"m"},
+                "more":[{"section":"tags","entity":{"key":"current","unit":"A"}}]}"#,
+        )
+        .unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&two.document()).unwrap();
+        assert_eq!(doc["modbus_devices"][0]["id"], "m");
+        assert_eq!(doc["tags"][0]["unit"], "A");
     }
 
     #[test]

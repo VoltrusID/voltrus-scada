@@ -38,10 +38,20 @@ pub enum Level {
 }
 
 /// A safe change that resolves a finding: `entity` replaces the entity of
-/// `section` (import in merge mode).
+/// `section`, and each of `more` the entity of its section (one import in
+/// merge mode).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Fix {
     pub label: String,
+    pub section: String,
+    pub entity: Mapping,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<FixPart>,
+}
+
+/// Another entity a [`Fix`] changes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FixPart {
     pub section: String,
     pub entity: Mapping,
 }
@@ -93,6 +103,25 @@ pub struct Naming {
     pub pattern: Option<String>,
     /// What the pattern means, for the message (e.g. `area_equipment_signal`).
     pub description: Option<String>,
+    /// What the rule checks: the tag `key` (default) or its display `name`.
+    pub applies_to: NamingTarget,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NamingTarget {
+    #[default]
+    Key,
+    Name,
+}
+
+impl NamingTarget {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Key => "key",
+            Self::Name => "name",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -158,6 +187,17 @@ pub struct RuntimeFacts {
     pub shelved_forever: Vec<(i64, String)>,
     /// The address the server listens on (`server_host`).
     pub listen_host: Option<String>,
+    /// Accounts whose password is still the generated one, or their name.
+    pub default_credentials: Vec<String>,
+    /// The built-in MQTT broker, when enabled: its port and auth mode.
+    pub mqtt_broker: Option<(u16, String)>,
+    /// High availability is on without TLS on the link between the nodes.
+    pub ha_without_tls: bool,
+}
+
+/// Whether `host` is this computer only.
+fn loopback(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "::1" | "[::1]" | "localhost")
 }
 
 fn num(m: &Mapping, key: &str) -> Option<f64> {
@@ -238,6 +278,27 @@ fn with(entity: &Mapping, path: &[&str], value: Value) -> Mapping {
     out
 }
 
+/// A unit that carries a scale, `0.1 A` or `x10 kWh`: the factor and the
+/// unit without it.
+fn scaled_unit(unit: &str) -> Option<(f64, String)> {
+    let unit = unit.trim();
+    let body = unit
+        .strip_prefix(['x', 'X', '×'])
+        .map(str::trim_start)
+        .unwrap_or(unit);
+    let end = body
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(body.len());
+    let (number, rest) = body.split_at(end);
+    let rest = rest.trim();
+    let factor: f64 = number.parse().ok()?;
+    (factor > 0.0
+        && factor != 1.0
+        && !rest.is_empty()
+        && rest.starts_with(|c: char| c.is_alphabetic() || c == '%' || c == '°'))
+    .then(|| (factor, rest.to_owned()))
+}
+
 const WIDE: [&str; 6] = ["int32", "uint32", "float32", "int64", "uint64", "float64"];
 
 /// Run every inspection on `doc` with its `playbook` and, when given, the
@@ -276,6 +337,7 @@ pub fn inspect(
                     ),
                     section: "tags".into(),
                     entity: with(tag, &["alarm", "deadband"], Value::from(value)),
+                    more: vec![],
                 }
             });
             out.push(Finding {
@@ -284,6 +346,15 @@ pub fn inspect(
                 at: at.clone(),
                 message: "Analog alarm with no deadband: noise at the limit raises and clears it again and again.".into(),
                 fix,
+            });
+        }
+        if text(alarm, "action").is_none_or(|a| a.trim().is_empty()) {
+            out.push(Finding {
+                rule: "alarm-no-action-text",
+                severity: Level::Warning,
+                at: at.clone(),
+                message: "Alarm with no operator action: ISA-18.2 wants every alarm to say what the operator does about it (alarm.action, shown in the alarm sheet).".into(),
+                fix: None,
             });
         }
         if let Some(facts) = runtime {
@@ -313,6 +384,7 @@ pub fn inspect(
                             &["alarm", "on_delay_secs"],
                             Value::from(philosophy.chatter_on_delay_secs),
                         ),
+                        more: vec![],
                     }),
                 });
             }
@@ -394,6 +466,7 @@ pub fn inspect(
                 label: format!("Write it as {area} offset {offset}"),
                 section: "modbus_devices".into(),
                 entity: with(device, &["registers"], Value::Sequence(fixed)),
+                more: vec![],
             };
             let (severity, message) = if zero_based {
                 (
@@ -420,12 +493,121 @@ pub fn inspect(
         }
     }
 
+    // Modbus: registers that overlap, and scaling left in the unit.
+    for device in doc.entities("modbus_devices") {
+        let id = text(device, "id").unwrap_or_default();
+        let registers: Vec<Mapping> = device
+            .get("registers")
+            .and_then(Value::as_sequence)
+            .map(|regs| regs.iter().filter_map(Value::as_mapping).cloned().collect())
+            .unwrap_or_default();
+        let mut spans: Vec<(String, i64, i64, String)> = registers
+            .iter()
+            .filter_map(|r| {
+                let area = text(r, "register_area").unwrap_or("holding").to_owned();
+                let address = r.get("address").and_then(Value::as_i64)?;
+                let zero_based = r
+                    .get("zero_based")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let wire = if zero_based || address < 30001 {
+                    address
+                } else if address >= 40001 {
+                    address - 40001
+                } else {
+                    address - 30001
+                };
+                let width = if matches!(area.as_str(), "coil" | "discrete") {
+                    1
+                } else {
+                    match text(r, "register_type").unwrap_or("float32") {
+                        "int64" | "uint64" | "float64" => 4,
+                        "int32" | "uint32" | "float32" => 2,
+                        _ => 1,
+                    }
+                };
+                Some((area, wire, wire + width, text(r, "name")?.to_owned()))
+            })
+            .collect();
+        spans.sort();
+        for pair in spans.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            if a.0 == b.0 && b.1 < a.2 {
+                out.push(Finding {
+                    rule: "modbus-register-overlap",
+                    severity: Level::Error,
+                    at: format!("modbus_devices[{id}].registers[{}]", b.3),
+                    message: format!(
+                        "{} ({} {}) overlaps {} ({} {}..{}): one of them reads half of the other's value (wrong width, or a 1-based address).",
+                        b.3, b.0, b.1, a.3, a.0, a.1, a.2 - 1
+                    ),
+                    fix: None,
+                });
+            }
+        }
+        for (index, register) in registers.iter().enumerate() {
+            let name = text(register, "name").unwrap_or_default();
+            let scale = num(register, "scale").unwrap_or(1.0);
+            if scale != 1.0 {
+                continue;
+            }
+            let Some(tag) = tags.iter().find(|t| {
+                text(t, "key") == Some(name) && text(t, "device").is_some_and(|d| d == id)
+            }) else {
+                continue;
+            };
+            let unit = text(tag, "unit").unwrap_or_default();
+            let Some((factor, rest)) = scaled_unit(unit) else {
+                continue;
+            };
+            let mut fixed = registers.clone();
+            fixed[index].insert("scale".into(), Value::from(factor));
+            out.push(Finding {
+                rule: "modbus-scale-unit",
+                severity: Level::Warning,
+                at: format!("tags[{id}/{name}]"),
+                message: format!(
+                    "The unit \"{unit}\" carries a scale ({factor}) but the register's scale is 1: the tag shows raw counts."
+                ),
+                fix: Some(Fix {
+                    label: format!("Scale by {factor}, unit \"{rest}\""),
+                    section: "modbus_devices".into(),
+                    entity: with(
+                        device,
+                        &["registers"],
+                        Value::Sequence(fixed.into_iter().map(Value::Mapping).collect()),
+                    ),
+                    more: vec![FixPart {
+                        section: "tags".into(),
+                        entity: with(tag, &["unit"], Value::from(rest)),
+                    }],
+                }),
+            });
+        }
+    }
+
+    // OT exposure in the project: OPC UA without security.
+    for device in doc.entities("opcua_devices") {
+        let policy = text(device, "security_policy").unwrap_or("none");
+        let mode = text(device, "security_mode").unwrap_or("none");
+        if policy.eq_ignore_ascii_case("none") || mode.eq_ignore_ascii_case("none") {
+            out.push(Finding {
+                rule: "protocol-no-tls",
+                severity: Level::Warning,
+                at: format!("opcua_devices[{}]", text(device, "name").unwrap_or_default()),
+                message: "OPC UA session without security (policy or mode none): values and writes cross the network unsigned and unencrypted. Use Basic256Sha256 with SignAndEncrypt where the server offers it.".into(),
+                fix: None,
+            });
+        }
+    }
+
     // Tag naming.
     if let Some(pattern) = playbook.naming.pattern.as_deref() {
         match regex::Regex::new(&format!("^(?:{pattern})$")) {
             Ok(re) => {
+                let field = playbook.naming.applies_to.as_str();
                 for tag in tags {
-                    let key = text(tag, "key").unwrap_or_default();
+                    let key = text(tag, field).unwrap_or_default();
                     if !re.is_match(key) {
                         out.push(Finding {
                             rule: "tag-naming",
@@ -481,6 +663,42 @@ pub fn inspect(
                 message: format!(
                     "{name} is shelved with no expiry: it will never come back on its own."
                 ),
+                fix: None,
+            });
+        }
+        let exposed = facts.listen_host.as_deref().is_some_and(|h| !loopback(h));
+        if exposed {
+            for user in &facts.default_credentials {
+                out.push(Finding {
+                    rule: "service-default-credentials",
+                    severity: Level::Error,
+                    at: format!("users[{user}]"),
+                    message: format!(
+                        "{user} still has its generated or default password on a server other computers reach. Set a real one (or disable the account)."
+                    ),
+                    fix: None,
+                });
+            }
+        }
+        if let Some((port, auth)) = &facts.mqtt_broker {
+            let open = auth.eq_ignore_ascii_case("none");
+            out.push(Finding {
+                rule: "protocol-no-tls",
+                severity: if open { Level::Error } else { Level::Warning },
+                at: "config.yaml[mqtt_broker]".into(),
+                message: format!(
+                    "The built-in MQTT broker serves port {port} without TLS{}. Keep it on the OT segment and put a TLS proxy in front of anything that crosses it.",
+                    if open { " and without authentication" } else { "" }
+                ),
+                fix: None,
+            });
+        }
+        if facts.ha_without_tls {
+            out.push(Finding {
+                rule: "protocol-no-tls",
+                severity: Level::Warning,
+                at: "config.yaml[ha]".into(),
+                message: "The high-availability link between the nodes has no TLS.".into(),
                 fix: None,
             });
         }
@@ -561,11 +779,29 @@ pub async fn runtime_facts(
         .filter(|a| a.shelved_until.is_none())
         .map(|a| (a.id, a.source_name))
         .collect();
+    let mut default_credentials = Vec::new();
+    for user in storage.list_users().await? {
+        if user.disabled {
+            continue;
+        }
+        let same = crate::api::auth::verify_password(&user.username, &user.password_hash);
+        if user.must_change_password || same {
+            default_credentials.push(user.username);
+        }
+    }
     Ok(RuntimeFacts {
         chattering,
         standing,
         shelved_forever,
         listen_host: Some(config.server_host.clone()),
+        default_credentials,
+        mqtt_broker: config.mqtt_broker.enabled.then(|| {
+            (
+                config.mqtt_broker.port,
+                config.mqtt_broker.auth.mode.clone(),
+            )
+        }),
+        ha_without_tls: config.ha.enabled && config.ha.tls.is_none(),
     })
 }
 
@@ -590,7 +826,9 @@ min_limits_for_share: 5\n\
 standing_hours: 24            # active longer than this: a standing alarm\n";
 
 pub const STARTER_NAMING: &str = "# Tag naming rule, read by the project inspections (and the rename wizard).\n\
-# A regular expression each tag key matches in full.\n\
+# A regular expression each tag key (applies_to: key) or display name\n\
+# (applies_to: name; the rename wizard's target) matches in full.\n\
+applies_to: key\n\
 pattern: '[a-z][a-z0-9]*(_[a-z0-9]+)*'\n\
 description: lower case words joined by underscores, e.g. t101_level\n";
 
@@ -732,6 +970,7 @@ tags:
             ],
             shelved_forever: vec![(7, "Pump".into())],
             listen_host: Some("0.0.0.0".into()),
+            ..RuntimeFacts::default()
         };
         let (findings, _) = inspect(&doc, &Playbook::default(), Some(&facts));
         let found = rules(&findings);
@@ -753,6 +992,89 @@ tags:
             .and_then(Value::as_mapping)
             .unwrap();
         assert_eq!(alarm.get("on_delay_secs").and_then(Value::as_i64), Some(10));
+    }
+
+    #[test]
+    fn phase_two_rules_find_overlaps_scaled_units_missing_actions_and_open_protocols() {
+        let doc = doc("format: voltrus-project/1
+modbus_devices:
+- id: m
+  name: Meter
+  ip: 10.0.0.9
+  endianness: little
+  registers:
+  - {name: power, address: 0, register_type: float32, zero_based: true}
+  - {name: energy, address: 1, register_type: uint16, zero_based: true}
+  - {name: current, address: 10, register_type: uint16, zero_based: true}
+opcua_devices:
+- {name: Line OPC, url: 'opc.tcp://10.0.0.20:4840'}
+tags:
+- {key: current, device: m, name: Current, unit: '0.1 A', min: 0.0, max: 100.0, source_type: modbus}
+- {key: power, device: m, name: Power, unit: kW, min: 0.0, max: 100.0, source_type: modbus, alarm: {warn: 80.0, deadband: 1.0, action: 'Shed the feeder load'}}
+- {key: energy, device: m, name: Energy, unit: kWh, min: 0.0, max: 1000.0, source_type: modbus, alarm: {warn: 900.0, deadband: 5.0}}
+");
+        let (findings, _) = inspect(&doc, &Playbook::default(), None);
+        let found = rules(&findings);
+        assert!(
+            found.contains(&(
+                "modbus-register-overlap",
+                "modbus_devices[m].registers[energy]"
+            )),
+            "{found:?}"
+        );
+        assert!(found.contains(&("alarm-no-action-text", "tags[m/energy]")));
+        assert!(!found.contains(&("alarm-no-action-text", "tags[m/power]")));
+        assert!(found.contains(&("protocol-no-tls", "opcua_devices[Line OPC]")));
+        let scale = findings
+            .iter()
+            .find(|f| f.rule == "modbus-scale-unit")
+            .expect("scale");
+        assert_eq!(scale.at, "tags[m/current]");
+        let fix = scale.fix.as_ref().unwrap();
+        let regs = fix
+            .entity
+            .get("registers")
+            .and_then(Value::as_sequence)
+            .unwrap();
+        assert_eq!(
+            regs[2]
+                .as_mapping()
+                .unwrap()
+                .get("scale")
+                .and_then(Value::as_f64),
+            Some(0.1)
+        );
+        assert_eq!(fix.more[0].section, "tags");
+        assert_eq!(
+            fix.more[0].entity.get("unit").and_then(Value::as_str),
+            Some("A")
+        );
+        assert_eq!(scaled_unit("x10 kWh"), Some((10.0, "kWh".into())));
+        assert_eq!(scaled_unit("kW"), None);
+        assert_eq!(scaled_unit("1 A"), None);
+    }
+
+    #[test]
+    fn exposure_rules_need_a_reachable_server() {
+        let doc = doc(PROJECT);
+        let mut facts = RuntimeFacts {
+            listen_host: Some("127.0.0.1".into()),
+            default_credentials: vec!["admin".into()],
+            mqtt_broker: Some((1883, "none".into())),
+            ..RuntimeFacts::default()
+        };
+        let (findings, _) = inspect(&doc, &Playbook::default(), Some(&facts));
+        let found = rules(&findings);
+        assert!(
+            !found
+                .iter()
+                .any(|(r, _)| *r == "service-default-credentials"),
+            "loopback only"
+        );
+        assert!(found.contains(&("protocol-no-tls", "config.yaml[mqtt_broker]")));
+        facts.listen_host = Some("10.0.0.2".into());
+        let (findings, _) = inspect(&doc, &Playbook::default(), Some(&facts));
+        assert!(rules(&findings).contains(&("service-default-credentials", "users[admin]")));
     }
 
     #[test]
