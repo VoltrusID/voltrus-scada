@@ -55,8 +55,17 @@ async fn try_poll(
         if let Some(sim) = sim_config {
             let elapsed = sim_start.elapsed().as_secs_f64();
             let mut metrics = HashMap::new();
-            for reg in &config.registers {
-                let value = crate::sim_engine::generate_value(sim, elapsed);
+            for (index, reg) in config.registers.iter().enumerate() {
+                let value = if sim.data_type == crate::sim_engine::DEVICE_SIM {
+                    let range = sim
+                        .params
+                        .get(&reg.name)
+                        .and_then(|r| Some((r.get(0)?.as_f64()?, r.get(1)?.as_f64()?)));
+                    let bit = matches!(reg.register_area.as_str(), "coil" | "discrete");
+                    crate::sim_engine::device_value(index, bit, range, elapsed)
+                } else {
+                    crate::sim_engine::generate_value(sim, elapsed)
+                };
                 metrics.insert(reg.name.clone(), value);
             }
             cache.update(&config.id, metrics, true).await;

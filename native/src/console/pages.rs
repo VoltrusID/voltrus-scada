@@ -28,6 +28,7 @@ pub enum Page {
     Shift,
     Audit,
     Mimic,
+    Project,
 }
 
 /// The least a user's role must be to see a page or run a command; the
@@ -95,6 +96,21 @@ fn no_panel(_: &Console) -> Pixels {
 
 /// Every page, in navbar order.
 pub static PAGES: &[PageSpec] = &[
+    PageSpec {
+        page: Page::Project,
+        id: "project",
+        title: "Project",
+        icon: Icon::Folder,
+        digit: None,
+        role: Role::Admin,
+        placement: Placement::Tab,
+        render: views::studio::render,
+        badge: None,
+        on_show: Some(views::studio::on_show),
+        on_reply: Some(views::studio::on_reply),
+        search: None,
+        side_panel: no_panel,
+    },
     PageSpec {
         page: Page::Overview,
         id: "overview",
@@ -296,6 +312,7 @@ pub fn by_id(id: &str) -> Option<&'static PageSpec> {
 pub fn opens(spec: &PageSpec, role: Option<Role>) -> bool {
     role.is_some_and(|role| role >= spec.role)
         && (spec.page != Page::DataManager || views::data_manager::has_sections(role))
+        && (spec.page != Page::Project || super::studio::is_open())
 }
 
 impl Page {
@@ -336,6 +353,7 @@ mod tests {
             Page::Shift,
             Page::Audit,
             Page::Mimic,
+            Page::Project,
         ] {
             assert_eq!(PAGES.iter().filter(|spec| spec.page == page).count(), 1);
             assert_eq!(Page::parse(spec(page).id), Some(page));
@@ -353,8 +371,16 @@ mod tests {
         assert_eq!(Page::parse("nowhere"), None);
         assert_eq!(
             ids(),
-            "overview|tags|alarms|trends|performance|data|tagtree|commands|shift|audit|dashboard|mimic"
+            "project|overview|tags|alarms|trends|performance|data|tagtree|commands|shift|audit|dashboard|mimic"
         );
+    }
+
+    #[test]
+    fn the_project_page_is_offered_to_an_admin_only_while_a_project_is_open() {
+        // No project is open in the unit tests.
+        assert!(!opens(spec(Page::Project), Some(Role::Admin)));
+        assert!(opens(spec(Page::Audit), Some(Role::Admin)));
+        assert!(!opens(spec(Page::Project), Some(Role::Configure)));
     }
 
     #[test]

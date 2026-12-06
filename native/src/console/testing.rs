@@ -55,6 +55,7 @@ impl Harness {
             station_dir: None,
             bundled_server: None,
             local_station: false,
+            project: None,
         };
         configure(&mut launch);
         let (console, vcx) = cx.add_window_view(|window, cx| {

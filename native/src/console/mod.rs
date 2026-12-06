@@ -21,6 +21,7 @@ mod shell;
 pub mod shortcuts;
 mod station;
 pub mod store;
+pub(crate) mod studio;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -257,6 +258,8 @@ pub struct Launch {
     /// Open in local station mode (`station::start`): the station has a
     /// credential and the command line signs in to nothing else.
     pub local_station: bool,
+    /// `--project <folder>`: open (or start) this Studio project.
+    pub project: Option<PathBuf>,
 }
 
 /// The cached views that draw the window's parts.
@@ -337,6 +340,8 @@ pub struct Console {
     pub navbar_gap: overlay::Anchor,
     /// The local station, and local station mode while in it.
     pub station: station::Station,
+    /// Studio: the open project and its runtime (docs/studio.md).
+    pub studio: studio::Studio,
     pub meter: Meter,
     pub hud: bool,
     hud_task: Option<Task<()>>,
@@ -596,6 +601,7 @@ impl Console {
             nav_fit: navfit::Fit::Full,
             navbar_gap: Rc::default(),
             station,
+            studio: studio::Studio::new(),
             meter: Rc::new(RefCell::new(meter::FrameMeter::default())),
             hud: false,
             hud_task: None,
@@ -639,6 +645,8 @@ impl Console {
                 .password
                 .update(cx, |field, cx| field.set_text(password, cx));
             console.sign_in(window, cx);
+        } else if let Some(root) = launch.project.clone() {
+            studio::launch(&mut console, root, window, cx);
         } else if launch.local_station {
             station::open(&mut console, cx);
         }
@@ -1652,6 +1660,9 @@ impl Console {
             self.write_report(&report);
         }
         self.runtime.shutdown(SHUTDOWN_WAIT);
+        // After the sign-out: the project's files are saved and its runtime
+        // stops.
+        studio::shutdown(self);
     }
 
     // ── Stress test ───────────────────────────────────────────────────────

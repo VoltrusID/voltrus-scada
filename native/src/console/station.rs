@@ -381,6 +381,10 @@ pub fn password_change_asked(console: &mut Console, cx: &mut Context<Console>) -
 /// running, off the UI thread: the station screen then offers to finish
 /// the setup or start the service.
 fn query_service(console: &mut Console, cx: &mut Context<Console>) {
+    // A Studio project's runtime is the console's child, not a service.
+    if console.studio.open.is_some() {
+        return;
+    }
     let (Some(server), Some(dir)) = (console.station.server.clone(), console.station.dir.clone())
     else {
         return;

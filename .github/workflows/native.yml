@@ -208,6 +208,14 @@ jobs:
           VOLTRUS_E2E_EXPECT_UPDATES: "1"
         run: cargo test --locked -p voltrus-scada-native --test e2e_live -- --nocapture --test-threads=1
 
+      # Studio (docs/studio.md): a project folder's own runtime with
+      # simulated devices, saved back to its files, deployed to a second
+      # runtime with a dry-run plan first.
+      - name: Studio end to end
+        env:
+          VOLTRUS_STUDIO_SERVER: ${{ github.workspace }}/target/release/voltrus
+        run: cargo test --locked -p voltrus-scada-native --test studio_live -- --nocapture
+
       # With the server inside (Contents/MacOS/voltrus), as the release
       # bundle carries it: both binaries signed ad hoc.
       - name: Bundle

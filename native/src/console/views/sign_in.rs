@@ -57,6 +57,9 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
         .then(|| station::card_row(console, cx))
         .flatten();
     let edition = super::edition::sign_in_edition(console, cx);
+    let studio_card = (!changing)
+        .then(|| super::studio::start_card(console, cx))
+        .flatten();
 
     let (title, subtitle) = if changing {
         (
@@ -233,7 +236,15 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                 )
                 .children(edition),
         )
-        .child(card)
+        // Studio beside the sign-in card: engineer here, or sign in to a server.
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(SPACE_8)
+                .child(card)
+                .children(studio_card),
+        )
         .child(
             div()
                 .text_size(FONT_CAPTION)

@@ -19,11 +19,25 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
         return div().into_any_element();
     };
     let dir = local.dir.display().to_string();
-    let (title, reason) = match &local.status {
-        Status::Connecting | Status::Live => ("Connecting to this station…", None),
-        Status::SigningIn => ("Signing in to this station…", None),
-        Status::Unreachable(reason) => ("This station is not answering", Some(reason.clone())),
-        Status::Refused(reason) => ("This station refused to sign in", Some(reason.clone())),
+    let studio = console.studio.open.is_some();
+    let (title, reason) = match (&local.status, studio) {
+        (Status::Connecting | Status::Live, true) => ("Starting the project's runtime…", None),
+        (Status::SigningIn, true) => ("Signing in to the project's runtime…", None),
+        (Status::Unreachable(reason), true) => (
+            "The project's runtime is not answering",
+            Some(reason.clone()),
+        ),
+        (Status::Connecting | Status::Live, false) => ("Connecting to this station…", None),
+        (Status::SigningIn, false) => ("Signing in to this station…", None),
+        (Status::Unreachable(reason), false) => {
+            ("This station is not answering", Some(reason.clone()))
+        }
+        (Status::Refused(reason), _) => ("This station refused to sign in", Some(reason.clone())),
+    };
+    let blurb = if studio {
+        "Studio runs the Voltrus SCADA server for this project on this computer while it is open; the console signs in to it by itself."
+    } else {
+        "The Voltrus SCADA server on this computer runs as a service; the console signs in to it by itself."
     };
     let idle = local.idle();
     let signing_in = local.status == Status::SigningIn;
@@ -56,7 +70,7 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                     div()
                         .text_size(FONT_BODY)
                         .text_color(theme.fg_muted)
-                        .child("The Voltrus SCADA server on this computer runs as a service; the console signs in to it by itself."),
+                        .child(blurb),
                 ),
         )
         .when_some(reason, |this, reason| {

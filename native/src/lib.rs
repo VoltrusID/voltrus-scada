@@ -27,6 +27,8 @@
 //!   rows it saves.
 //! - [`station`]: the local station (the server installed on this computer
 //!   as a service): its directory, its credential and its setup commands.
+//! - [`studio`]: Studio's project folder and the runtime it starts for it
+//!   (docs/studio.md).
 pub mod api;
 pub mod designer;
 pub mod device_file;
@@ -37,6 +39,7 @@ pub mod screens;
 pub mod signature;
 pub mod station;
 pub mod stress;
+pub mod studio;
 pub mod tag_api;
 pub mod tls;
 pub mod ws_types;

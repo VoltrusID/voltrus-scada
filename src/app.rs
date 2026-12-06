@@ -288,7 +288,11 @@ pub(crate) async fn serve(
     // redundant pair starts none: its peer owns the devices until it takes over.
     let network_manager = network::NetworkManager::new(app_config.networks.clone());
     let poller_manager =
-        PollerManager::new(cache.clone(), storage.clone(), network_manager.clone());
+        PollerManager::new(cache.clone(), storage.clone(), network_manager.clone())
+            .with_simulated_devices(app_config.simulate_devices);
+    if app_config.simulate_devices {
+        tracing::warn!("simulate_devices is on: Modbus devices are simulated, not polled");
+    }
     if crate::node_role::polls_devices() {
         match poller_manager.start_all_enabled().await {
             Ok(started) => tracing::info!("Started {started} device poller(s)"),

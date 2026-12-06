@@ -64,6 +64,37 @@ fn square_wave(params: &HashMap<String, serde_json::Value>, t: f64) -> f64 {
     if phase < on_time { high } else { low }
 }
 
+/// `data_type` of the simulation a runtime started with `simulate_devices: true`
+/// gives every device that has no simulation of its own (Studio's
+/// *Simulate devices*): one waveform per register, see [`device_value`].
+pub const DEVICE_SIM: &str = "device";
+
+/// The value of register number `index` of a device under [`DEVICE_SIM`] at
+/// `t` seconds. Bit registers (coils, discrete inputs) toggle, each with its
+/// own period; word registers follow a sine of their own period and phase
+/// across 5–95 % of `range` (the tag's minimum and maximum; 0–100 when the
+/// tag has none or it is empty), so warning and critical limits near the top
+/// of the range are crossed and alarms can be tested.
+pub fn device_value(index: usize, bit: bool, range: Option<(f64, f64)>, t: f64) -> f64 {
+    let i = index as f64;
+    if bit {
+        let period = 20.0 + 6.0 * (index % 7) as f64;
+        return if (t + 3.0 * i) % period < period / 2.0 {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    let (min, max) = match range {
+        Some((lo, hi)) if hi > lo && lo.is_finite() && hi.is_finite() => (lo, hi),
+        _ => (0.0, 100.0),
+    };
+    let period = 40.0 + 9.0 * (index % 11) as f64;
+    let phase = 0.7 * i;
+    let s = (2.0 * std::f64::consts::PI * t / period + phase).sin();
+    min + (max - min) * (0.5 + 0.45 * s)
+}
+
 fn apply_noise(value: f64, noise_pct: f64) -> f64 {
     if noise_pct <= 0.0 {
         return value;
@@ -82,6 +113,29 @@ mod tests {
         keys.iter()
             .map(|(k, v)| (k.to_string(), serde_json::json!(*v)))
             .collect()
+    }
+
+    #[test]
+    fn device_values_stay_in_range_and_differ_per_register() {
+        for t in [0.0, 7.5, 31.0, 400.0] {
+            for i in 0..20 {
+                let v = device_value(i, false, Some((10.0, 30.0)), t);
+                assert!((10.0..=30.0).contains(&v), "{v}");
+                let b = device_value(i, true, None, t);
+                assert!(b == 0.0 || b == 1.0);
+            }
+        }
+        let a = device_value(0, false, None, 5.0);
+        let b = device_value(1, false, None, 5.0);
+        assert_ne!(a, b);
+        // An empty or inverted range falls back to 0-100.
+        let v = device_value(3, false, Some((5.0, 5.0)), 12.0);
+        assert!((0.0..=100.0).contains(&v));
+        // The top of the range is reached (alarms near max can fire).
+        let peak = (0..1000)
+            .map(|k| device_value(0, false, Some((0.0, 100.0)), k as f64 * 0.1))
+            .fold(f64::MIN, f64::max);
+        assert!(peak > 90.0, "{peak}");
     }
 
     #[test]

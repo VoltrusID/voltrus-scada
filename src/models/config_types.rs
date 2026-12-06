@@ -73,6 +73,11 @@ pub struct AppConfig {
     /// Default: `X-Forwarded-For` from this machine (127.0.0.1, ::1).
     #[serde(default)]
     pub trusted_proxy: crate::security::TrustedProxy,
+    /// Simulate every Modbus device that has no simulation of its own instead
+    /// of polling it (Studio's *Simulate devices*, docs/studio.md). A runtime
+    /// setting: it is not part of a project and never deployed.
+    #[serde(default)]
+    pub simulate_devices: bool,
 }
 
 /// Longest accepted `login_hint`.

@@ -466,6 +466,62 @@ another role under Users; `station init` keeps the role it finds.
   station server** (`service start`). Running: it keeps asking. Errors show
   with the command's output.
 
+## Studio
+
+The console is also the engineering workstation (design note:
+[`docs/studio.md`](../docs/studio.md)). The sign-in screen's **Studio** card
+starts a **New project…** (a folder picked in the save panel gets a
+`project.yaml` and a `.gitignore` with `.voltrus/`) or opens one (**Open
+project…**, the recent ones, or `--project <folder>`, which starts a project
+in a folder without `project.yaml`).
+
+- **The project's runtime** is the bundled server run as a child of the
+  console while the project is open: `voltrus station init --dir
+  <folder>/.voltrus --engineering` (the runtime's `station` account is an
+  admin of that runtime; on Windows the folder keeps the engineer's own
+  permissions), then `voltrus service run --dir <folder>/.voltrus` on a free
+  loopback port from 3100 up. The console signs in to it through local
+  station mode. Nothing is installed and no service is registered. Closing
+  the project or quitting saves the files and stops the runtime; a runtime
+  left behind by a console that was killed is stopped when the project opens
+  again (`.voltrus/runtime.pid`). From a build, set `VOLTRUS_STUDIO_SERVER`
+  to a `voltrus` binary.
+- **The files are the source of truth** (`voltrus-project/1`, one entity per
+  file). When they changed since the runtime last loaded or wrote them (a
+  `git pull`, an editor), opening loads them with `--mode replace`, after
+  exporting what the runtime held to `.voltrus/backups/<time>.yaml`.
+  **Save to files** (⌥⌘S, the palette) runs `voltrus project export
+  <folder>`; a save without edits leaves every file alone, the manifest's
+  time stamp included. **Reload from files** restarts the runtime.
+- **Simulate devices** restarts the runtime with `simulate_devices: true` in
+  `.voltrus/config.yaml`: every Modbus device without a simulation of its own
+  is fed by the poller's simulator, one waveform per register across its
+  tag's range (coils toggle), so alarms, trends and screens can be tested
+  with no plant. It is never written to the project.
+- **Deploy to a server** on the Project page: the server's address and an
+  admin's username and password (not stored), merge or replace, screens as
+  drafts or published. **Review changes** exports the runtime's project and
+  posts it to the server's `POST /api/v1/project/import?dry_run=true`; the
+  plan (creates, updates with the fields that differ, deletes, warnings) is
+  listed by section. **Apply** downloads the server's current project into
+  `.voltrus/deploys/<host>/<time>.yaml`, then imports the same document. An
+  invalid project is refused with its errors.
+- **Pro**, shown locked until the Tools Pro / Team entitlement is checked in
+  Studio: deploy history and one-click rollback, AI (tags from a datasheet,
+  screens from a P&ID, alarm rationalisation), Connect sync and team review,
+  advanced simulation.
+
+The `Studio end to end` step of the macOS workflow runs
+`native/tests/studio_live.rs` against the release server: a hand-written
+project opened with simulation, values crossing an alarm limit, saved
+canonically (twice, the second a no-op), deployed to a second runtime with a
+dry-run plan, applied after a snapshot, and planned again with no changes.
+
+```bash
+VOLTRUS_STUDIO_SERVER=$PWD/target/release/voltrus \
+  cargo test -p voltrus-scada-native --test studio_live -- --nocapture
+```
+
 ## Windows
 
 ```powershell
@@ -518,6 +574,9 @@ native/src/
   lib.rs            api, runtime, ws_types, stress, perf, tag_api, zone and station (no UI; used by the tests)
   station.rs        the local station: its directory, station.toml, the bundled server and
                     its setup commands, the retry back-off
+  studio.rs         Studio's project folder, its runtime (prepare, start, stop), saving to
+                    the files, deploy snapshots
+  api/studio.rs     the project export and the import plan of a deploy target
   zone.rs           the operator's time zone: the offset at each instant, wall times read
                     with the zone's rules, the system zone re-read when it changes
   tag_api.rs        tag writes and policies, tag tree, naming convention, annotations,
@@ -548,6 +607,8 @@ native/src/
     screens.rs      the session's screens: list, active screen, tags, layouts
     config.rs       remembered address and username
     station.rs      local station mode: health checks, automatic sign-in, setup
+    studio.rs       Studio: open, close, save, reload, simulate (views/studio.rs: the
+                    sign-in screen's Studio card and the Project page)
     text_area.rs    the multi-line text field (handover notes)
     views/          one cached view per window part, one module per page
     shell.rs        settings, notifications, edition, kiosk lock (state and server calls)
