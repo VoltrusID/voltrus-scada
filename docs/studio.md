@@ -363,7 +363,7 @@ Rules:
 | Phase | What | Size |
 |---|---|---|
 | 1 | Studio core (Community): start screen, new/open project folder, managed runtime, files-as-truth load/save, *Simulate devices* (Modbus), Deploy with dry-run diff and apply, last snapshot saved; Pro items shown locked; macOS bundle carries the server | built (v0.55.0) |
-| 1b | Connect sign-in in Studio and the Tools Pro / Team entitlement check; unlocks deploy history and rollback | built (v0.55.0) |
+| 1b | Connect sign-in in Studio and the Tools Pro / Team entitlement check | built (v0.55.0); deploy history and one-click rollback are not built yet (the button shows the Pro explainer) |
 | 2 | Protocol-level simulators from Voltrus Tools (Modbus, OPC UA, MQTT, S7, BACnet, DNP3, EtherNet/IP) driven from the project's devices; scenario scripts | M (2–3 weeks) |
 | 3 | Connect sync: three console endpoints above, server pull agent, approval in the web client and console | M (2 weeks; console part S, 2–3 days) |
 | 4 | AI: datasheet → tags (reuse `register-map`), alarm rationalisation, script help; console routes under `/api/connect/ai/scada/*`, Pro-gated. **Spec → SCADA built** (power meters from their manual, [above](#spec--scada)) | M (2–3 weeks) |
