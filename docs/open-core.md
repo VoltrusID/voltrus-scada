@@ -37,6 +37,7 @@ Unlocked by a licence key bound to one site. Two plans:
 | Scheduled PDF reports and Telegram alarm notifications (WhatsApp is no longer supported) | yes | yes |
 | Alarm push to the Voltrus SCADA phone app, with acknowledge and live view from outside the site network ([docs/mobile.md](mobile.md)) | yes | yes |
 | Multi-site hub | yes | yes |
+| Energy: PLN bill shadow, and energy per work order (kWh, cost, kWh per unit, CO2 per order from MES, PLC, API or CSV; [ems.md](ems.md)) | yes | yes |
 | Single sign-on (Active Directory, Azure AD, Okta, SAML 2.0, OIDC, LDAP) | | yes |
 | 21 CFR Part 11 mode (electronic signatures, record checksums, policy) | | yes |
 | IEC 62443 security audit mode (event log, thresholds, export) | | yes |
