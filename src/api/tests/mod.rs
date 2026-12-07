@@ -19,6 +19,7 @@ mod design_history;
 mod device_templates;
 mod equipment_safety;
 mod equipment_types;
+mod events;
 mod faceplates;
 mod flows;
 mod go_live;

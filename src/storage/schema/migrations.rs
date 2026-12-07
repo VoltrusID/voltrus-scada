@@ -239,7 +239,32 @@ pub(super) fn run_migrations(conn: &Connection) {
             created_at INTEGER NOT NULL,
             UNIQUE(device_id, name)
         );
-        CREATE INDEX IF NOT EXISTS idx_dnp3_points_device ON dnp3_points(device_id);",
+        CREATE INDEX IF NOT EXISTS idx_dnp3_points_device ON dnp3_points(device_id);
+
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            source_ts_ms INTEGER,
+            recv_ts_ms INTEGER NOT NULL,
+            value REAL NOT NULL,
+            quality TEXT NOT NULL,
+            quality_detail INTEGER NOT NULL DEFAULT 0,
+            cause TEXT NOT NULL DEFAULT '',
+            flags INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_events_device_metric_time
+            ON events(device_id, metric, source_ts_ms);
+        CREATE INDEX IF NOT EXISTS idx_events_time ON events(COALESCE(source_ts_ms, recv_ts_ms));
+        CREATE INDEX IF NOT EXISTS idx_events_recv ON events(recv_ts_ms);
+
+        CREATE TABLE IF NOT EXISTS iec104_devices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            config TEXT NOT NULL DEFAULT '{}',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );",
     );
 
     // Migration: carry the text device id of a command. Modbus ids are text,

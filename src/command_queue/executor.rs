@@ -33,6 +33,8 @@ impl CommandQueue {
             "mqtt" => self.execute_mqtt_write(cmd, value).await,
             #[cfg(feature = "dnp3")]
             "dnp3" => self.execute_dnp3_write(cmd, value).await,
+            #[cfg(feature = "iec104")]
+            "iec104" => self.execute_iec104_write(cmd, value).await,
             #[cfg(feature = "bacnet")]
             "bacnet" => self.execute_bacnet_write(cmd, value).await,
             _ => WriteResult {
@@ -278,6 +280,27 @@ impl CommandQueue {
                 latency_ms: 0,
             },
         }
+    }
+}
+
+#[cfg(feature = "iec104")]
+impl CommandQueue {
+    /// A command to an IEC 104 station, on the station's own connection (src/iec104/commands.rs).
+    pub(super) async fn execute_iec104_write(
+        &self,
+        cmd: &crate::models::Command,
+        value: f64,
+    ) -> WriteResult {
+        let ds = match self.command_data_source(cmd).await {
+            Ok(ds) => ds,
+            Err(r) => return r,
+        };
+        crate::iec104::commands::execute(
+            &format!("iec104_{}", cmd.device_id),
+            &ds.source_config,
+            value,
+        )
+        .await
     }
 }
 

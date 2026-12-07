@@ -25,12 +25,15 @@ mod edr_compat;
 #[cfg(feature = "ethernet-ip")]
 mod enip_devices;
 pub(crate) mod equipment_types;
+mod events;
 mod excel_import;
 mod faceplates;
 mod firmware_catalog;
 pub(crate) mod flows;
 mod generators;
 pub(crate) mod hardware_cert;
+#[cfg(feature = "iec104")]
+mod iec104_devices;
 mod import_nodered;
 mod integration;
 mod layouts;
@@ -668,6 +671,25 @@ fn dnp3_admin_routes() -> Router<AppState> {
         )
 }
 
+#[cfg(feature = "iec104")]
+fn iec104_admin_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/iec104/devices",
+            get(iec104_devices::list_devices).post(iec104_devices::create_device),
+        )
+        .route(
+            "/api/v1/iec104/devices/{id}",
+            get(iec104_devices::get_device)
+                .put(iec104_devices::update_device)
+                .delete(iec104_devices::delete_device),
+        )
+        .route(
+            "/api/v1/iec104/devices/{id}/tags",
+            post(iec104_devices::create_tags),
+        )
+}
+
 #[cfg(feature = "bacnet")]
 fn bacnet_admin_routes() -> Router<AppState> {
     Router::new()
@@ -1048,6 +1070,8 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/user-notifications/{id}",
             delete(user_notifications::dismiss_notification),
         )
+        // Sequence of events (authenticated users)
+        .route("/api/v1/events", get(events::list_events))
         // Command read endpoints (authenticated users)
         .route("/api/v1/commands", get(commands::list_commands))
         .route(
@@ -1621,6 +1645,8 @@ pub fn create_router(state: AppState) -> Router {
     let demo_protected = demo_protected.merge(enip_admin_routes());
     #[cfg(feature = "dnp3")]
     let demo_protected = demo_protected.merge(dnp3_admin_routes());
+    #[cfg(feature = "iec104")]
+    let demo_protected = demo_protected.merge(iec104_admin_routes());
     #[cfg(feature = "bacnet")]
     let demo_protected = demo_protected.merge(bacnet_admin_routes());
     #[cfg(feature = "mqtt-broker")]

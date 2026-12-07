@@ -1,0 +1,16 @@
+[package]
+name = "mt-iec104"
+version = "0.1.0"
+edition = "2024"
+# Copied from voltrus-explorers (crates/mt-iec104, commit 2875e6c on feat/iec104-explorer), where it is
+# GPL-3.0-or-later; combining it with this AGPL-3.0-or-later program is allowed (GPL-3.0 section 13).
+# See VENDORED.md.
+license = "GPL-3.0-or-later"
+publish = false
+description = "IEC 60870-5-104: APCI, ASDU codec, session engine, controlling and controlled station"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tracing = "0.1"

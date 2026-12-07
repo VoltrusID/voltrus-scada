@@ -508,6 +508,7 @@ fn wtp_snapshot(metric: &str, value: f64) -> crate::models::DeviceSnapshot {
         ts_ms: 1000,
         quality: Default::default(),
         metric_ts_ms: Default::default(),
+        quality_detail: Default::default(),
     }
 }
 

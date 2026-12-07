@@ -48,6 +48,7 @@ INSERT INTO enip_devices (id,name,url,slot,interval_ms,enabled,assembly_instance
 INSERT INTO enip_tags (device_id,tag_name,name,display_name,data_type,assembly_offset,assembly_length,created_at) VALUES (1,'Motor.Speed','motor_speed','','REAL',4,4,100);
 INSERT INTO dnp3_devices (id,name,ip,port,master_address,outstation_address,enable_unsolicited,integrity_poll_interval_secs,event_scan_interval_ms,enabled,created_at,updated_at) VALUES (1,'Outstation 10','10.0.0.8',20000,1,10,1,300,NULL,1,100,100);
 INSERT INTO dnp3_points (device_id,group_num,variation,point_index,name,display_name,data_type,scale,deadband,created_at) VALUES (1,30,1,0,'ai0','Analog 0','float64',0.5,0.25,100);
+INSERT INTO iec104_devices (id,name,config,created_at,updated_at) VALUES (1,'GI 150 kV','{"endpoints":["10.0.0.11:2404"],"common_addresses":[1],"points":[{"name":"cb","ca":1,"ioa":1001}]}',100,100);
 INSERT INTO bacnet_devices (id,name,ip,port,device_instance,interval_ms,cov_enabled,cov_lifetime,enabled,created_at) VALUES (1,'AHU 1','10.0.0.9',47808,1001,5000,1,3600,1,100);
 INSERT INTO bacnet_objects (device_id,object_type,object_instance,property,name,display_name,cov_increment,created_at) VALUES (1,'analogInput',1,'presentValue','sat','Supply Air Temp',0.5,100);
 INSERT INTO voltrus_plc_devices (id,name,url,transport,interval_ms,enabled,created_at) VALUES (1,'Voltrus PLC','plc://10.0.0.10','grpc',1000,1,100);
@@ -210,6 +211,7 @@ const CONFIG_TABLES: &[&str] = &[
     "enip_tags",
     "dnp3_devices",
     "dnp3_points",
+    "iec104_devices",
     "bacnet_devices",
     "bacnet_objects",
     "voltrus_plc_devices",

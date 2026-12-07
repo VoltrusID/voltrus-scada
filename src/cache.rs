@@ -50,6 +50,17 @@ fn set_in_place<V>(map: &mut HashMap<String, V>, key: &str, value: V) {
     }
 }
 
+/// Keep only non-zero detail bits.
+fn set_detail(map: &mut HashMap<String, u16>, name: &str, bits: u16) {
+    if bits == 0 {
+        if !map.is_empty() {
+            map.remove(name);
+        }
+    } else {
+        set_in_place(map, name, bits);
+    }
+}
+
 /// Mark the good values of `snap` that are older than the stale window.
 fn mark_stale(snap: &mut DeviceSnapshot, interval_ms: Option<u64>, now_ms: i64) {
     if interval_ms.is_none() {
@@ -212,6 +223,47 @@ impl DeviceCache {
         .await;
     }
 
+    /// [`Self::merge_readings`] with each metric's quality detail bits
+    /// ([`crate::quality::detail`]): `(name, value, quality, detail, source time in Unix ms)`.
+    pub async fn merge_detailed<'a>(
+        &self,
+        device_id: &str,
+        readings: impl IntoIterator<Item = (&'a str, f64, Quality, u16, Option<i64>)>,
+    ) {
+        self.write_device(device_id, false, |entry, now_ms| {
+            for (name, value, quality, detail, source_ms) in readings {
+                let ts = source_ms
+                    .filter(|t| *t <= now_ms + MAX_SOURCE_CLOCK_AHEAD_MS)
+                    .unwrap_or(now_ms);
+                set_in_place(&mut entry.metrics, name, value);
+                set_in_place(&mut entry.metric_ts_ms, name, ts);
+                if quality.is_good() {
+                    if !entry.quality.is_empty() {
+                        entry.quality.remove(name);
+                    }
+                } else {
+                    set_in_place(&mut entry.quality, name, quality);
+                }
+                set_detail(&mut entry.quality_detail, name, detail);
+            }
+        })
+        .await;
+    }
+
+    /// Set the quality detail bits of metrics a driver has just published (0 clears).
+    pub async fn set_quality_details(&self, device_id: &str, details: &HashMap<String, u16>) {
+        if details.is_empty() {
+            return;
+        }
+        let mut devices = self.devices.write().await;
+        if let Some(shared) = devices.get_mut(device_id) {
+            let entry = Arc::make_mut(shared);
+            for (name, bits) in details {
+                set_detail(&mut entry.quality_detail, name, *bits);
+            }
+        }
+    }
+
     /// Mark a device online, let `write` change its metrics (given the time
     /// now in Unix ms), and tell the subscribers.
     async fn write_device(
@@ -245,6 +297,7 @@ impl DeviceCache {
                         ts_ms: 0,
                         quality: HashMap::new(),
                         metric_ts_ms: HashMap::new(),
+                        quality_detail: HashMap::new(),
                     }),
                 );
             }

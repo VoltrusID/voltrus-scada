@@ -237,6 +237,25 @@ impl PollerManager {
         self.handles.write().await.insert(device_id, handle);
     }
 
+    /// Start (or restart) the poller of an IEC 104 station. Values are reported by exception, so
+    /// no poll interval is registered: they are fresh while the connection is up, and the whole
+    /// station goes offline when it drops.
+    #[cfg(feature = "iec104")]
+    pub async fn start_iec104(&self, device: &crate::models::Iec104Device) {
+        let device_id = device.cache_id();
+        self.cache.register_protocol(&device_id, "iec104").await;
+        if self.is_running(&device_id).await {
+            self.stop(&device_id).await;
+        }
+        let cache = self.cache.clone();
+        let station = device.station.clone();
+        let id = device_id.clone();
+        let handle = tokio::spawn(async move {
+            crate::iec104::poll_iec104_device(id, station, cache).await;
+        });
+        self.handles.write().await.insert(device_id, handle);
+    }
+
     #[cfg(feature = "bacnet")]
     pub async fn start_bacnet(&self, config: crate::models::BacnetDeviceConfig) {
         let device_id = config.id.clone();
@@ -408,6 +427,15 @@ impl PollerManager {
             if !points.is_empty() {
                 self.start_dnp3(Dnp3DeviceConfig::from_rows(&device, &points))
                     .await;
+                started += 1;
+            }
+        }
+        // IEC 104 stations always start on a node that takes over: a takeover must never leave
+        // substations unmonitored (docs/specs/iec104-driver.md section 5).
+        #[cfg(feature = "iec104")]
+        for device in self.storage.list_iec104_devices().await? {
+            if device.station.enabled && !device.station.points.is_empty() {
+                self.start_iec104(&device).await;
                 started += 1;
             }
         }

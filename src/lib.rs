@@ -48,11 +48,14 @@ pub mod edr_compat;
 pub mod equipment_types;
 #[cfg(feature = "ethernet-ip")]
 pub mod ethernet_ip;
+pub mod events;
 pub mod expression;
 pub mod faceplate;
 pub mod flow_engine;
 pub mod hardware_cert;
 pub mod health;
+#[cfg(feature = "iec104")]
+pub mod iec104;
 pub mod import_nodered;
 pub mod integration;
 pub mod license;

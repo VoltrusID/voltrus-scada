@@ -104,12 +104,79 @@ enum Publish {
     Changes,
 }
 
+/// Every event among `points` that belongs to a configured point, as an event record with the
+/// outstation's time stamp. Unlike [`points_to_readings`], nothing is collapsed: five changes of
+/// a breaker in one response are five records (review R1, docs/research/grid-protocol-review.md).
+pub fn event_records(
+    config: &Dnp3DeviceConfig,
+    points: &[objects::Dnp3PointValue],
+    cause: &str,
+    recv_ts_ms: i64,
+) -> Vec<crate::events::EventRecord> {
+    points
+        .iter()
+        .filter(|p| p.is_event())
+        .filter_map(|p| {
+            let point = config.points.iter().find(|c| {
+                reading_group(c.group_num) == reading_group(p.group) && c.point_index == p.index
+            })?;
+            let source = p.time_ms.map(|t| t as i64);
+            let suspect = source.is_some_and(|t| t > recv_ts_ms + 5_000);
+            Some(crate::events::EventRecord {
+                device_id: config.id.clone(),
+                metric: point.name.clone(),
+                source_ts_ms: source,
+                recv_ts_ms,
+                value: p.value * point.scale,
+                quality: flags_quality(p.flags).unwrap_or(Quality::Good),
+                quality_detail: crate::quality::detail::from_dnp3_flags(p.flags),
+                cause: cause.to_string(),
+                flags: if suspect {
+                    crate::events::flags::CLOCK_SUSPECT
+                } else {
+                    0
+                },
+            })
+        })
+        .collect()
+}
+
+/// The quality detail bits of the configured points among `points` (the last report wins).
+fn detail_bits(
+    config: &Dnp3DeviceConfig,
+    points: &[objects::Dnp3PointValue],
+) -> HashMap<String, u16> {
+    let mut out = HashMap::new();
+    for p in points {
+        if let Some(point) = config.points.iter().find(|c| {
+            reading_group(c.group_num) == reading_group(p.group) && c.point_index == p.index
+        }) {
+            out.insert(
+                point.name.clone(),
+                crate::quality::detail::from_dnp3_flags(p.flags),
+            );
+        }
+    }
+    out
+}
+
 async fn publish(
     config: &Dnp3DeviceConfig,
     cache: &crate::cache::DeviceCache,
     points: &[objects::Dnp3PointValue],
     kind: Publish,
 ) {
+    let cause = match kind {
+        Publish::Integrity => "integrity",
+        Publish::Changes => "event",
+    };
+    crate::events::record(event_records(
+        config,
+        points,
+        cause,
+        crate::timeutil::now_millis(),
+    ));
+    let details = detail_bits(config, points);
     let (metrics, quality) = points_to_readings(config, points);
     if metrics.is_empty() {
         return;
@@ -124,6 +191,7 @@ async fn publish(
         // keep their value.
         Publish::Changes => cache.merge_with_quality(&config.id, metrics, quality).await,
     }
+    cache.set_quality_details(&config.id, &details).await;
 }
 
 async fn try_poll(
@@ -277,6 +345,46 @@ mod quality_tests {
             flags: point_flags,
             time_ms: None,
         }
+    }
+
+    #[test]
+    fn every_event_is_a_record_with_its_own_time() {
+        let cfg = config();
+        let ev = |value: f64, t: u64, point_flags: u8| Dnp3PointValue {
+            group: 32,
+            variation: 3,
+            index: 0,
+            value,
+            flags: point_flags,
+            time_ms: Some(t),
+        };
+        let points = [
+            ev(1.0, 1_000, flags::ONLINE),
+            ev(2.0, 1_100, flags::ONLINE),
+            ev(3.0, 1_200, flags::ONLINE | 0x10),
+            analog(1, 9.0, flags::ONLINE), // static, not an event
+        ];
+        let records = event_records(&cfg, &points, "event", 2_000);
+        assert_eq!(
+            records.len(),
+            3,
+            "three changes of one point stay three events"
+        );
+        assert_eq!(
+            records.iter().map(|r| r.source_ts_ms).collect::<Vec<_>>(),
+            [Some(1_000), Some(1_100), Some(1_200)]
+        );
+        assert_eq!(
+            records[2].quality_detail,
+            crate::quality::detail::LOCAL_FORCED
+        );
+        assert_eq!(records[0].metric, "good");
+        // A time stamp from the future is kept but flagged.
+        let future = event_records(&cfg, &[ev(1.0, 60_000, flags::ONLINE)], "event", 2_000);
+        assert_eq!(future[0].flags, crate::events::flags::CLOCK_SUSPECT);
+        // The cache keeps the last one, as before.
+        let (metrics, _) = points_to_readings(&cfg, &points[..3]);
+        assert_eq!(metrics["good"], 3.0);
     }
 
     #[test]

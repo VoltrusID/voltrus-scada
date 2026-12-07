@@ -42,6 +42,7 @@ fn collect_devices(snap_or_doc: &dyn Fn(&str) -> Vec<Mapping>) -> HashSet<String
         ("s7_devices", "name"),
         ("enip_devices", "name"),
         ("dnp3_devices", "name"),
+        ("iec104_devices", "name"),
         ("bacnet_devices", "name"),
         ("voltrus_plc_devices", "name"),
         ("screens", "id"),

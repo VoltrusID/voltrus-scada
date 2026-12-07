@@ -4633,6 +4633,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mt-iec104"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "multer"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8405,6 +8415,7 @@ dependencies = [
  "lettre",
  "libc",
  "mime_guess",
+ "mt-iec104",
  "password-hash",
  "rand 0.9.4",
  "regex",

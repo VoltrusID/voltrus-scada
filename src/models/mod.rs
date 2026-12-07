@@ -7,6 +7,7 @@ pub mod command_types;
 pub mod config_types;
 #[cfg(feature = "dnp3")]
 pub mod dnp3_types;
+pub mod iec104_types;
 pub mod notification_types;
 pub mod operations;
 pub mod protocol_device_types;
@@ -22,6 +23,7 @@ pub use command_types::*;
 pub use config_types::*;
 #[cfg(feature = "dnp3")]
 pub use dnp3_types::*;
+pub use iec104_types::*;
 pub use notification_types::*;
 pub use operations::*;
 pub use protocol_device_types::*;
@@ -59,6 +61,11 @@ pub struct DeviceSnapshot {
     /// Unix milliseconds at which each metric was last read from the device.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub metric_ts_ms: HashMap<String, i64>,
+    /// [`crate::quality::detail`] bits of each metric that has any (the protocol's own flags:
+    /// substituted, blocked, forced, ...). Only non-zero entries are listed.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    #[schema(value_type = Object)]
+    pub quality_detail: HashMap<String, u16>,
 }
 
 impl DeviceSnapshot {

@@ -218,6 +218,8 @@ pub(crate) async fn serve(
     let storage =
         Storage::new_with_key(&app_config.db_path, app_config.db_encryption_key.as_deref())?;
     let cache = cache.with_storage(storage.clone());
+    // Telecontrol drivers record every event here (src/events.rs).
+    crate::events::spawn_writer(storage.clone());
     match storage.flag_interrupted_ai_applies().await {
         Ok(0) => {}
         Ok(n) => tracing::warn!(
