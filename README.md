@@ -180,7 +180,7 @@ level, and this table says where each one stands so you can plan around it.
 | Device templates | Copied or (Modbus) linked: saving a template rewrites the registers of linked devices after a preview. BACnet devices are always copies |
 | Faceplates | Definitions with state, fault, analog, command and setpoint roles, mapped per symbol. No graphics of their own and no MCP tools yet |
 | Project format | Unknown fields and enumerated values outside their list are refused while parsing; JSON Schema generated from the parser's field lists |
-| Docker image | Dockerfile and a CI build; no published image in a registry yet |
+| Docker image | Dockerfile and a CI build. The release workflow publishes `ghcr.io/voltrusid/scada` from the first release after 0.55.2; none is published yet. Compose files in [`deploy/compose`](deploy/compose/README.md) |
 | Native console ([`native/`](native/README-native.md)) | Experimental, macOS first |
 
 Help with any of these is welcome; see [Contributing](#contributing).
@@ -254,7 +254,10 @@ The image is Alpine with the static binary (web UI and every driver inside),
 runs as an unprivileged user and keeps its database and `config.yaml` in the
 `/data` volume. Size and idle memory are measured in
 [docs/docker.md](docs/docker.md), which also covers devices on the plant network.
-No image is published to a registry yet.
+No image is published to a registry yet; from the first release after 0.55.2 on,
+each release publishes `ghcr.io/voltrusid/scada:<version>` (amd64 and arm64).
+Docker Compose files (one node, or an Enterprise hot standby pair) are in
+[deploy/compose](deploy/compose/README.md).
 
 ### Build from source
 

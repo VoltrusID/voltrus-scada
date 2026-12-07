@@ -9,7 +9,7 @@
 mode: single
 
 image:
-  repository: ghcr.io/voltrusid/voltrus-scada
+  repository: ghcr.io/voltrusid/scada
   tag: ""                # default: .Chart.AppVersion
   digest: ""             # sha256:...; when set it wins over the tag (deploy what was tested)
   pullPolicy: IfNotPresent
