@@ -949,6 +949,7 @@ impl Drop for Runtime {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn sh() -> PathBuf {
         PathBuf::from("/bin/sh")
     }

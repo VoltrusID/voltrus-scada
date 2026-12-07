@@ -1062,13 +1062,14 @@ fn the_warm_up_never_draws_the_page_on_show() {
     assert_eq!(super::warm::next(&mut queue, Page::Overview), None);
 }
 
+// A shell script stands in for a hanging server.
+#[cfg(unix)]
 #[gpui::test]
 fn closing_a_studio_project_that_hangs_can_be_forced_and_says_so(cx: &mut TestAppContext) {
     let (scratch, project) = ScratchProject::new("close");
     // A server whose `project export` never ends.
     let server = scratch.0.join("hangs.sh");
     std::fs::write(&server, "#!/bin/sh\nsleep 600\n").unwrap();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
