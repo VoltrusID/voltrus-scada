@@ -12,7 +12,8 @@
 # * VOLTRUS_HA_POD_INDEX=<n> (StatefulSet pod index, 0 or 1): derive the hot
 #   standby settings of a two-node pair: HA_NODE_ID=node-<n>, HA_ROLE=primary
 #   for 0 and standby for 1, HA_PEER_INDEX=<the other index>, and
-#   HA_PEER_ADDRESS from VOLTRUS_HA_PEER_FORMAT with {peer} replaced by it.
+#   HA_PEER_ADDRESS from VOLTRUS_HA_PEER_FORMAT with {peer} replaced by it,
+#   and HA_PEER_POD (the partner's pod name, POD_NAME with the other index).
 #   The roles are only where a fresh pair starts: afterwards each node keeps
 #   its role in its database (docs/enterprise/hot-standby.md).
 #
@@ -33,7 +34,11 @@ if [ -n "${VOLTRUS_HA_POD_INDEX:-}" ]; then
     esac
     HA_NODE_ID="node-$VOLTRUS_HA_POD_INDEX"
     HA_PEER_ADDRESS=$(printf '%s' "${VOLTRUS_HA_PEER_FORMAT:-}" | sed "s/{peer}/$HA_PEER_INDEX/g")
-    export HA_ROLE HA_PEER_INDEX HA_NODE_ID HA_PEER_ADDRESS
+    # The partner's pod name (voltrus-0 <-> voltrus-1): a node that takes over
+    # also labels it standby, in case it is frozen and cannot do it itself.
+    HA_PEER_POD="${POD_NAME:-${HOSTNAME:-}}"
+    HA_PEER_POD="${HA_PEER_POD%-*}-$HA_PEER_INDEX"
+    export HA_ROLE HA_PEER_INDEX HA_NODE_ID HA_PEER_ADDRESS HA_PEER_POD
 fi
 
 if [ -n "${VOLTRUS_CONFIG_TEMPLATE:-}" ]; then

@@ -39,6 +39,10 @@ out=$(run VOLTRUS_CONFIG_TEMPLATE="$work/tpl.yaml" VOLTRUS_HA_POD_INDEX=1 \
 check "index 1 is the standby" "$(echo "$out" | grep 'role:' | tr -d ' ')" "role:standby"
 check "index 1 peers with index 0" "$(echo "$out" | grep peer_address | tr -d ' ')" 'peer_address:"voltrus-0.voltrus-ha:7901"'
 
+printf 'peer_pod: "${HA_PEER_POD}"\n' > "$work/tpl2.yaml"
+out=$(run VOLTRUS_CONFIG_TEMPLATE="$work/tpl2.yaml" VOLTRUS_HA_POD_INDEX=1 POD_NAME=scada-1)
+check "the partner's pod name" "$(echo "$out" | grep peer_pod)" 'peer_pod: "scada-0"'
+
 if run VOLTRUS_CONFIG_TEMPLATE="$work/tpl.yaml" VOLTRUS_HA_POD_INDEX=2 >/dev/null 2>&1; then
     check "a third node is refused" "started" "refused"
 else
