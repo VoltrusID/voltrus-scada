@@ -9,7 +9,6 @@ use vt_ui::Icon;
 use vt_ui::components::Button;
 use vt_ui::theme::*;
 
-use super::window_controls;
 use crate::console::Console;
 use crate::console::station::{self, Local, Setup, Status};
 
@@ -141,38 +140,28 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                 ),
         );
 
-    div()
-        .id("station-screen")
-        .size_full()
+    let brand = div()
         .flex()
         .flex_col()
         .items_center()
-        .justify_center()
-        .gap(SPACE_8)
-        .when(window_controls::SHOWN, |this| this.pt(TITLE_BAR_HEIGHT))
-        .bg(theme.chrome)
+        .gap(SPACE_5)
+        .child(super::brand::scada_mark(px(64.0)))
         .child(
             div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(SPACE_5)
-                .child(super::brand::scada_mark(px(64.0)))
-                .child(
-                    div()
-                        .text_size(FONT_TITLE)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Voltrus SCADA"),
-                ),
-        )
-        .child(card)
-        .child(
-            div()
-                .text_size(FONT_CAPTION)
-                .text_color(theme.fg_dim)
-                .child(concat!("Voltrus SCADA console ", env!("CARGO_PKG_VERSION"))),
-        )
-        .into_any_element()
+                .text_size(FONT_TITLE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Voltrus SCADA"),
+        );
+    super::sign_in::screen(
+        "station-screen",
+        &console.entry_scroll,
+        &theme,
+        vec![
+            brand.into_any_element(),
+            card.into_any_element(),
+            super::sign_in::version(&theme),
+        ],
+    )
 }
 
 /// The sign-in card's station row: back to the station, or setting this

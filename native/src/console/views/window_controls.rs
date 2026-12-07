@@ -8,6 +8,12 @@
 //! test (`WindowControlArea`: snap layouts, double-click to maximize);
 //! elsewhere clicks call the window.
 //!
+//! On macOS the system draws the traffic lights and moves the window, but
+//! the console's own title bar covers the strip AppKit would answer a
+//! double-click in. The same areas take the double-click there and do what
+//! System Settings says (`AppleActionOnDoubleClick`: zoom, minimize or
+//! nothing), as in Zed; no buttons are drawn.
+//!
 //! Drawn by the console's root, which redraws every frame: GPUI does not
 //! replay a cached view's control areas, and the navbar is cached.
 
@@ -35,10 +41,33 @@ enum Control {
     Close,
 }
 
-/// Make `area` move the window, and maximize it on a double click.
+/// What a double click on the title bar does here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoubleClick {
+    /// The system's setting (macOS: zoom, minimize or nothing).
+    System,
+    /// Maximize or restore (Linux; Windows does it by hit test).
+    Zoom,
+}
+
+/// What a double click on the title bar does on this platform.
+pub const DOUBLE_CLICK: DoubleClick = if cfg!(target_os = "macos") {
+    DoubleClick::System
+} else {
+    DoubleClick::Zoom
+};
+
+/// Make `area` move the window, and maximize it on a double click (on
+/// macOS, where AppKit moves the window, only the double click).
 fn drag<E: InteractiveElement>(area: E) -> E {
     if cfg!(windows) {
         area.window_control_area(WindowControlArea::Drag)
+    } else if DOUBLE_CLICK == DoubleClick::System {
+        area.on_mouse_down(MouseButton::Left, |event, window, _| {
+            if event.click_count == 2 {
+                window.titlebar_double_click();
+            }
+        })
     } else {
         area.on_mouse_down(MouseButton::Left, |event, window, _| {
             if event.click_count >= 2 {
@@ -120,6 +149,7 @@ fn buttons(window: &Window, cx: &mut Context<Console>) -> AnyElement {
 /// The window's controls over the top strip of the window: in the console,
 /// the buttons right of the navbar and a drag area over its empty middle
 /// (`navbar_gap`, as the navbar last drew it); else the whole strip drags.
+/// On macOS only the areas, for the double click.
 pub fn render(
     in_console: bool,
     navbar_gap: Option<Bounds<Pixels>>,
@@ -137,6 +167,7 @@ pub fn render(
             .when_some(navbar_gap, |this, gap| {
                 this.child(drag(
                     div()
+                        .debug_selector(|| "title-bar-drag".into())
                         .absolute()
                         .left(gap.origin.x)
                         .top(gap.origin.y)
@@ -144,19 +175,26 @@ pub fn render(
                         .h(gap.size.height),
                 ))
             })
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .child(buttons(window, cx)),
-            )
+            .when(SHOWN, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .child(buttons(window, cx)),
+                )
+            })
             .into_any_element()
     } else {
         strip
             .flex()
-            .child(drag(div().flex_1().h_full()))
-            .child(buttons(window, cx))
+            .child(drag(
+                div()
+                    .debug_selector(|| "title-bar-drag".into())
+                    .flex_1()
+                    .h_full(),
+            ))
+            .when(SHOWN, |this| this.child(buttons(window, cx)))
             .into_any_element()
     }
 }

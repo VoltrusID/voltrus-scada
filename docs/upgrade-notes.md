@@ -4,7 +4,28 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## v0.55.1
+## v0.55.2
+
+Nothing needs action. Fixes in the native app (Voltrus SCADA console 0.3.2),
+found on macOS:
+
+* The sign-in screen no longer opens shifted up after a disconnect, with the
+  title under the traffic lights and the sign-in card running past the
+  window's bottom. It opens at its top, scrolls when the window is short, and
+  the card is as tall as its content.
+* Double-clicking the title bar zooms the window on macOS (or minimises it,
+  as System Settings › Desktop & Dock says), in the console's navbar and on
+  the sign-in screen.
+* Closing a Studio project (Close project, Simulate devices, Reload from
+  files, Disconnect) can no longer wait forever on "Saving and closing…". The
+  card shows the step and the seconds; saving the files stops after 90 s;
+  *Force close* appears after 5 s. A close that could not save says so and
+  offers to open the project again: its runtime keeps the changes.
+* The pages drawn out of sight after sign-in (to make the first switch to
+  each fast) no longer share a cached frame with the page on show. Replaying
+  that transparent frame is the likely cause of an empty page area seen on
+  macOS on the Project page.
+
 
 Nothing needs action. The macOS downloads are now signed with a Developer ID
 certificate and notarised by Apple: the Studio app (`voltrus-native-…-macos-aarch64.zip`)

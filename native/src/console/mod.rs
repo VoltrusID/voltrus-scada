@@ -337,8 +337,15 @@ pub struct Console {
     /// What the navbar showed at its last draw (see `navfit`).
     pub nav_fit: navfit::Fit,
     /// The navbar's empty middle, where the window drags from on Windows
-    /// and Linux (`views::window_controls`).
+    /// and Linux and takes the title bar's double click everywhere
+    /// (`views::window_controls`).
     pub navbar_gap: overlay::Anchor,
+    /// The sign-in and station screens' scrolling (`views::sign_in`): back
+    /// at the top whenever they show again.
+    pub entry_scroll: gpui::ScrollHandle,
+    /// The last frame drew the console's pages (not the sign-in or station
+    /// screen).
+    pub(crate) drew_console: bool,
     /// The local station, and local station mode while in it.
     pub station: station::Station,
     /// Studio: the open project and its runtime (docs/studio.md).
@@ -601,6 +608,8 @@ impl Console {
             menu_anchor: Rc::default(),
             nav_fit: navfit::Fit::Full,
             navbar_gap: Rc::default(),
+            entry_scroll: gpui::ScrollHandle::new(),
+            drew_console: false,
             station,
             studio: studio::Studio::new(),
             meter: Rc::new(RefCell::new(meter::FrameMeter::default())),
@@ -1100,6 +1109,8 @@ impl Console {
         }
         self.send(Command::SignOut);
         self.phase = Phase::SignIn;
+        self.entry_scroll
+            .set_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)));
         self.user = None;
         // Local station mode ends: the sign-in card offers to come back.
         station::leave(self, cx);

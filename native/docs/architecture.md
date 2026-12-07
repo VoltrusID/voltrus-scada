@@ -248,7 +248,11 @@ the drag area there each frame. A drag area must never lie under a
 clickable element: Windows' hit test takes the first control area under
 the pointer, so it would swallow the click. On Windows the areas are the
 system's own (`WindowControlArea::{Drag, Min, Max, Close}`: snap layouts,
-double-click to maximize); elsewhere click handlers call the window.
+double-click to maximize); elsewhere click handlers call the window. On
+macOS AppKit draws the traffic lights and moves the window, so only the
+areas are drawn, for the double click: `Window::titlebar_double_click`
+does what System Settings says (`AppleActionOnDoubleClick`: zoom,
+minimise or nothing), as Zed does.
 
 ## Animate
 

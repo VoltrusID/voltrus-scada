@@ -32,7 +32,9 @@ console on Windows), which the station setup already relies on.
 1. **Studio (default for engineering): managed runtime, on demand.** Opening
    a project folder starts `voltrus service run --dir <project>/.voltrus` as a
    child process on a free loopback port. Closing the project or quitting the
-   app stops it. Nothing is installed, no service is registered, no admin
+   app saves the files (at most 90 s) and stops it (at most a 5 s grace,
+   then killed); while a close runs the sign-in card shows the step and the
+   seconds, and offers *Force close* after 5 s. Nothing is installed, no service is registered, no admin
    rights are needed, and two projects can be open in two windows on two
    ports. The runtime account is an admin of that runtime only (the folder is
    private to the engineer's OS account), so the Designer and every

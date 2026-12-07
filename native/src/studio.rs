@@ -18,11 +18,12 @@
 //!   changes it.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::time::Duration;
-#[cfg(unix)]
-use std::time::Instant;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The runtime's directory inside a project.
 pub const RUNTIME_DIR: &str = ".voltrus";
@@ -385,7 +386,70 @@ pub struct Prepared {
 /// The most of a failed command's output shown.
 const OUTPUT_LIMIT: usize = 1200;
 
-fn execute(server: &Path, args: &[OsString]) -> Result<Output, String> {
+/// The longest a `voltrus` command Studio waits for may run before it is
+/// stopped (loading a large project, an inspection): nothing waits forever.
+pub const COMMAND_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// The longest saving the project to its files may take; closing the
+/// project waits for it.
+pub const SAVE_LIMIT: Duration = Duration::from_secs(90);
+/// How long a finished command's output may take to arrive once it exited
+/// (a process it started may hold its pipes open).
+const OUTPUT_GRACE: Duration = Duration::from_secs(2);
+
+/// Stops what Studio waits for (a command, the runtime's grace period):
+/// the console's *Force close*. Clones share the flag.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// What a command printed and how it ended.
+struct Finished {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// A pipe read to its end on a thread of its own, so a command that writes
+/// a lot never blocks on a full pipe.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut out);
+        }
+        let _ = sender.send(out);
+    });
+    receiver
+}
+
+/// Run `server` with `args`, at most `limit` long and until `cancel`: past
+/// either the command is killed and the answer says why.
+fn execute(
+    server: &Path,
+    args: &[OsString],
+    limit: Duration,
+    cancel: Option<&Cancel>,
+) -> Result<Finished, String> {
+    let shown: Vec<String> = args
+        .iter()
+        .take(2)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let shown = format!("voltrus {}", shown.join(" "));
     let mut command = Command::new(server);
     command
         .args(args)
@@ -393,9 +457,44 @@ fn execute(server: &Path, args: &[OsString]) -> Result<Output, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     no_window(&mut command);
-    command
-        .output()
-        .map_err(|error| format!("Could not run {}: {error}", server.display()))
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Could not run {}: {error}", server.display()))?;
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let since = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{shown} could not be waited for: {error}"));
+            }
+        }
+        let stopped = if cancel.is_some_and(Cancel::is_cancelled) {
+            Some(format!("{shown} was stopped"))
+        } else if since.elapsed() >= limit {
+            Some(format!(
+                "{shown} did not finish in {} s and was stopped",
+                limit.as_secs()
+            ))
+        } else {
+            None
+        };
+        if let Some(stopped) = stopped {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(stopped);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    Ok(Finished {
+        status,
+        stdout: stdout.recv_timeout(OUTPUT_GRACE).unwrap_or_default(),
+        stderr: stderr.recv_timeout(OUTPUT_GRACE).unwrap_or_default(),
+    })
 }
 
 #[cfg(windows)]
@@ -408,14 +507,25 @@ fn no_window(command: &mut Command) {
 #[cfg(not(windows))]
 fn no_window(_: &mut Command) {}
 
-/// Run `voltrus <args>`; why it failed is its last output.
+/// Run `voltrus <args>`, at most [`COMMAND_LIMIT`] long; why it failed is
+/// its last output.
 fn run(server: &Path, args: Vec<OsString>) -> Result<String, String> {
+    run_within(server, args, COMMAND_LIMIT, None)
+}
+
+/// Run `voltrus <args>`, at most `limit` long and until `cancel`.
+fn run_within(
+    server: &Path,
+    args: Vec<OsString>,
+    limit: Duration,
+    cancel: Option<&Cancel>,
+) -> Result<String, String> {
     let shown: Vec<String> = args
         .iter()
         .take(3)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let output = execute(server, &args)?;
+    let output = execute(server, &args, limit, cancel)?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if output.status.success() {
         return Ok(stdout);
@@ -671,11 +781,22 @@ pub struct Saved {
 /// are replaced too). When nothing but the manifest's `generated_at` would
 /// change, the manifest is left as it was, so a save without edits leaves
 /// git clean. Runs while the runtime runs (SQLite reads alongside it).
+/// At most [`SAVE_LIMIT`] long.
 pub fn save(server: &Path, project: &Project) -> Result<Saved, String> {
+    save_within(server, project, SAVE_LIMIT, None)
+}
+
+/// [`save`], at most `limit` long and until `cancel`.
+pub fn save_within(
+    server: &Path,
+    project: &Project,
+    limit: Duration,
+    cancel: Option<&Cancel>,
+) -> Result<Saved, String> {
     let before = project.fingerprint().ok();
     let manifest = project.root.join(MANIFEST);
     let old_manifest = std::fs::read_to_string(&manifest).ok();
-    run(
+    run_within(
         server,
         os(&[
             &"project",
@@ -684,6 +805,8 @@ pub fn save(server: &Path, project: &Project) -> Result<Saved, String> {
             &"--config",
             &project.config_path(),
         ]),
+        limit,
+        cancel,
     )?;
     let after = project
         .fingerprint()
@@ -781,6 +904,12 @@ impl Runtime {
 
     /// Stop the runtime, blocking up to the grace period.
     pub fn stop(&mut self) {
+        self.stop_within(None);
+    }
+
+    /// Stop the runtime, blocking up to the grace period or until `cancel`
+    /// (then it is killed at once).
+    pub fn stop_within(&mut self, cancel: Option<&Cancel>) {
         if let Some(pid_file) = self.pid_file.take() {
             let _ = std::fs::remove_file(pid_file);
         }
@@ -796,13 +925,15 @@ impl Runtime {
                 }
             }
             let since = Instant::now();
-            while since.elapsed() < STOP_GRACE {
+            while since.elapsed() < STOP_GRACE && !cancel.is_some_and(Cancel::is_cancelled) {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+        #[cfg(not(unix))]
+        let _ = cancel;
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -817,6 +948,89 @@ impl Drop for Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn sh() -> PathBuf {
+        PathBuf::from("/bin/sh")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_hangs_is_stopped_at_its_limit() {
+        let since = Instant::now();
+        let error = run_within(
+            &sh(),
+            os(&[&"-c", &"sleep 30"]),
+            Duration::from_millis(300),
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            since.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            since.elapsed()
+        );
+        assert!(error.contains("did not finish in 0 s"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_command_stops_at_once() {
+        let cancel = Cancel::new();
+        let stopper = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            stopper.cancel();
+        });
+        let since = Instant::now();
+        let error = run_within(
+            &sh(),
+            os(&[&"-c", &"sleep 30"]),
+            Duration::from_secs(60),
+            Some(&cancel),
+        )
+        .unwrap_err();
+        assert!(
+            since.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            since.elapsed()
+        );
+        assert!(error.contains("was stopped"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_whose_child_keeps_its_output_open_still_finishes() {
+        // The command exits; what it started holds stdout for 30 s more.
+        let since = Instant::now();
+        let out = run_within(
+            &sh(),
+            os(&[&"-c", &"sleep 30 & echo done"]),
+            Duration::from_secs(60),
+            None,
+        )
+        .unwrap();
+        assert!(
+            since.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            since.elapsed()
+        );
+        // Its output arrives if it can, else the command still finishes.
+        assert!(out.is_empty() || out.trim() == "done", "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_command_says_why() {
+        let error = run_within(
+            &sh(),
+            os(&[&"-c", &"echo broken >&2; exit 3"]),
+            Duration::from_secs(10),
+            None,
+        )
+        .unwrap_err();
+        assert!(error.contains("broken"), "{error}");
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
