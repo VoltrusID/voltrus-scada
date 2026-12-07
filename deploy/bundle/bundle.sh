@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # CONNECTED side: build the offline bundle for an air-gapped site.
 #   bundle.sh <out-dir> <image-ref>...
-# e.g. bundle.sh ./voltrus-bundle ghcr.io/voltrusid/voltrus-scada:0.56.0 docker.io/bitnami/kubectl:1.33
+# e.g. bundle.sh ./voltrus-bundle ghcr.io/voltrusid/scada:0.56.0 docker.io/bitnami/kubectl:1.33
 # Writes:
 #   images/<name>/      one OCI image layout per image (crane pull --format oci keeps
 #                       the layers' media types; a docker-archive tarball does not)
 #   images.txt          per image: directory, repository path:tag (no registry host),
 #                       and the digest it will have in the site registry (pin it in values)
 #   voltrus-scada-<v>.tgz   the Helm chart;  upgrade-pair.sh;  install.sh
+#   compose/            the Docker Compose files (deploy/compose: single node,
+#                       pair, two-host pair, their upgrade-pair.sh); bundle the
+#                       router image too for a pair (caddy:2.10-alpine)
 #   SHA256SUMS          checksums of everything above
 # Carry the directory across the air gap (USB, data diode, approved transfer),
 # then run install.sh at the site. Needs crane and helm on both sides.
@@ -33,5 +36,6 @@ for ref in "$@"; do
 done
 helm package -d "$OUT" "$CHART" >/dev/null
 cp "$CHART/upgrade-pair.sh" "$HERE/install.sh" "$OUT/"
+rm -rf "$OUT/compose" && cp -r "$HERE/../compose" "$OUT/compose" && rm -f "$OUT/compose/.env"
 (cd "$OUT" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
 echo "bundle: $OUT ($(du -sh "$OUT" | cut -f1), $(wc -l < "$OUT/images.txt") image(s))"

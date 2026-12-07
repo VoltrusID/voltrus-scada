@@ -1,0 +1,48 @@
+# One node of a hot standby pair on its own machine (the real deployment):
+# this file on host A with VOLTRUS_NODE_INDEX=0 and on host B with
+# VOLTRUS_NODE_INDEX=1, compose.witness.yaml on a third machine.
+# Enterprise image. README.md, "Two hosts".
+#
+#   host A .env: VOLTRUS_NODE_INDEX=0  VOLTRUS_PEER_ADDRESS=host-b:7901  VOLTRUS_WITNESS_ADDRESS=host-c:7902
+#   host B .env: VOLTRUS_NODE_INDEX=1  VOLTRUS_PEER_ADDRESS=host-a:7901  VOLTRUS_WITNESS_ADDRESS=host-c:7902
+#   both:        same VOLTRUS_IMAGE, VOLTRUS_AUTH_SECRET, VOLTRUS_HA_SECRET and config.pair.yaml
+#   docker compose -f compose.node.yaml up -d --wait     (host A first on a fresh pair)
+name: voltrus-node
+
+services:
+  voltrus:
+    image: ${VOLTRUS_IMAGE:?set VOLTRUS_IMAGE to the Enterprise image}
+    restart: unless-stopped
+    ports:
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_HTTP_PORT:-3000}:3000"
+      # The pair link (TLS 1.3, HMAC). Open it to the other node only.
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_HA_PORT:-7901}:7901"
+    environment:
+      VOLTRUS_CONFIG_TEMPLATE: /etc/voltrus-template/config.yaml
+      VOLTRUS_HA_POD_INDEX: ${VOLTRUS_NODE_INDEX:?set VOLTRUS_NODE_INDEX to 0 (starts as primary) or 1 (standby)}
+      # No {peer} in it: used as it is.
+      VOLTRUS_HA_PEER_FORMAT: ${VOLTRUS_PEER_ADDRESS:?set VOLTRUS_PEER_ADDRESS to the other node, host:7901}
+      VOLTRUS_WITNESS_ADDRESS: ${VOLTRUS_WITNESS_ADDRESS:?set VOLTRUS_WITNESS_ADDRESS to the witness, host:7902}
+      VOLTRUS_AUTH_SECRET: ${VOLTRUS_AUTH_SECRET:?set VOLTRUS_AUTH_SECRET (same on both nodes)}
+      VOLTRUS_HA_SECRET: ${VOLTRUS_HA_SECRET:?set VOLTRUS_HA_SECRET (32+ characters, same on both nodes)}
+      VOLTRUS_SHUTDOWN_DELAY_MS: ${VOLTRUS_SHUTDOWN_DELAY_MS:-2000}
+      VOLTRUS_BUILD_ID: ${VOLTRUS_BUILD_ID:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - voltrus-data:/data
+      - ${VOLTRUS_CONFIG_TEMPLATE_FILE:-./config.pair.yaml}:/etc/voltrus-template/config.yaml:ro
+    stop_grace_period: ${VOLTRUS_STOP_GRACE_PERIOD:-22s}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:3000/api/v1/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  voltrus-data:

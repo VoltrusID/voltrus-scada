@@ -7,6 +7,9 @@
 # path as at the vendor without its registry host; the values file names them.
 # With GitOps, skip the Helm step: push the images, then commit the new tag in
 # the site Git repository (Argo CD does the rest).
+# Docker Compose (compose/ in the bundle): SKIP_HELM=1 install.sh <site-registry> -
+# pushes the images only; then set VOLTRUS_IMAGE=<site-registry>/<path>@<digest>
+# (printed below) in compose/.env and start or upgrade as in compose/README.md.
 set -euo pipefail
 REG=${1:?usage: install.sh <site-registry> <values.yaml> [release] [namespace]}
 VALUES=$(realpath "${2:?values file}")

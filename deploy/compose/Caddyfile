@@ -1,0 +1,40 @@
+# Router in front of a Voltrus hot standby pair (compose.pair.yaml,
+# compose.witness.yaml). VOLTRUS_UPSTREAMS: the two nodes, "host:port host:port".
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Operators: only the active node (200 on /api/v1/health/ready?role=active; 503
+# on the standby and on a node that is stopping). Health checked every second;
+# a request that finds no healthy node is retried for up to 5 s, which covers a
+# switchover (about 0.3 s), not a failover (heartbeat x missed, 3 s by default,
+# plus the lease).
+:3000 {
+	reverse_proxy {$VOLTRUS_UPSTREAMS} {
+		lb_policy first
+		health_uri /api/v1/health/ready?role=active
+		health_interval 1s
+		health_timeout 1s
+		health_passes 1
+		health_fails 1
+		lb_try_duration 5s
+		lb_try_interval 100ms
+	}
+}
+
+# Wallboards and read-only screens: any ready node (the standby serves reads
+# with live values when standby_polling is on).
+:3010 {
+	reverse_proxy {$VOLTRUS_UPSTREAMS} {
+		lb_policy round_robin
+		health_uri /api/v1/health/ready
+		health_interval 1s
+		health_timeout 1s
+		health_passes 1
+		health_fails 1
+		lb_try_duration 5s
+		lb_try_interval 100ms
+	}
+}
