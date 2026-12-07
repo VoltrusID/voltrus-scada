@@ -2,7 +2,9 @@
 
 Status (2026-12-08): layers 0–2 (compose files included) and E2–E4 built and measured, and CI image
 publishing added, on branch `feat/robust-infra` in `voltrus-scada` (Core) and `voltrus-scada-enterprise`
-(Enterprise); E1 (`deploy.sh` rollback) and the licence change (S6) are not done. Results:
+(Enterprise). E1 (`deploy.sh` readiness and rollback) and the installation-bound licence (S6) are built
+in Enterprise; the licence's activation worker is not deployed yet (see the Enterprise
+`docs/plans/robust-infra.md`). Results:
 [docs/benchmarks/upgrade-availability.md](../benchmarks/upgrade-availability.md).
 
 ### Done
@@ -25,12 +27,17 @@ publishing added, on branch `feat/robust-infra` in `voltrus-scada` (Core) and `v
 | E4 ledger tables node-local, core bumped | enterprise `enterprise/src/ha/store.rs`, `core` |
 | Lab and measurements | `scripts/lab/`, `docs/benchmarks/` |
 
-Not done: E1, S6. The image workflow has not run on GitHub yet: it runs on the next version tag
+E1 and S6 are tracked in the Enterprise plan (`docs/plans/robust-infra.md` there). The image workflow has not run on GitHub yet: it runs on the next version tag
 (checked with actionlint 1.7.12 and by reading). No Enterprise image is published. The compose pair
 was run and measured on one Docker host with a locally built `voltrus-ha-test-node` image (3 ordered
 upgrades, no failed request); the two-host files were checked with `docker compose config` only, not
 run on separate machines. The offline bundle with the compose files was built, installed into a
 local registry (`SKIP_HELM=1`) and started from the bundle's `compose.yaml` by digest.
+
+Where the build differs from the plan below: the ledger command is `voltrus db migrations` (not
+`voltrus migrate status`); readiness reports the ledger as `schema` (with `newer_binary_seen`) but
+does not turn 503 on it; the historian queue (`history_buffer.queued_rows`, `dropped_rows`) is
+reported in `/api/v1/health/ready` only, not in `/metrics`.
 
 Goal: a plant can install Voltrus SCADA declaratively (OCI image, compose bundle, Helm chart),
 air-gapped, from a local registry. It can upgrade it through GitOps, and the operator view never
@@ -87,8 +94,8 @@ Much of the lab's main/backup design already exists here, as a licensed add-on:
   - a controlled switchover (`POST /api/v1/ha/force-failover`) and a load-balancer probe
     (`GET /api/v1/ha/active`, 200 on the active node, 503 on the standby);
   - one licence for both nodes (`licensing/pair.rs`).
-- Measured by the authors on 2026-11-16 (`hot-standby.md:63-68`): takeover 2.9 s after `kill -9`,
-  switchover 327 ms. I have not re-measured these yet.
+- Measured by the authors on 2026-11-16 (`hot-standby.md`, "Verified on 2026-11-16"): takeover 2.9 s
+  after `kill -9`, switchover 327 ms. The lab below measures the pair again, in Kubernetes and Compose.
 
 The lab used a Postgres advisory lock because its historian was Postgres. Voltrus keeps a
 local SQLite file on each node and replicates between them, with the witness acting as the
@@ -148,7 +155,7 @@ for containers and Kubernetes, fixes the gaps below, and measures it.
 - The pair has no shared address (`hot-standby.md:33-37`). In Kubernetes something must route
   operators to the active node and keep read-only screens on either node.
 
-### S6. The licence in containers and pods (Enterprise; needs a decision, no code yet)
+### S6. The licence in containers and pods (Enterprise; decided and built since, see the Enterprise plan)
 
 - The fingerprint has five components and three must match
   (`enterprise/src/licensing/fingerprint.rs:15, 63-74, 91-207`): hostname (`$HOSTNAME`), CPU brand,
@@ -242,7 +249,10 @@ for containers and Kubernetes, fixes the gaps below, and measures it.
 | E3 | On demotion (switchover or fencing), close WebSockets with 1012. Browsers then reconnect through the `voltrus` Service to the new active node, instead of staying on a read-only standby. |
 | E4 | Bump the `core` submodule to the Core commit with layer 0. |
 
-### Licence for containers (S6): decision needed before any code
+### Licence for containers (S6)
+
+Decided 2026-12-07: option B, built in Enterprise (`docs/enterprise/licensing.md` there). The
+options as they were weighed:
 
 | Option | How it binds | Survives a pod reschedule | Offline | Copy risk | Effort |
 |---|---|---|---|---|---|
@@ -255,7 +265,7 @@ Recommendation: **B, limited to the pair** (one installation id per pair, which 
 already shares), plus a reactivation path for DR. **The lab prototype uses none of these.** It runs
 the existing `voltrus-ha-test-node` build, which the integration test already uses: the real
 add-on with the licence resolved without a signature, never released
-(`enterprise/src/bin/ha_test_node.rs`). No licensing code changes until this is decided.
+(`enterprise/src/bin/ha_test_node.rs`).
 
 ## 3. Measurement (lab method)
 
@@ -272,8 +282,9 @@ cluster is never touched. Both are removed at the end.
     vs now), `X-Voltrus-Version` and the node role.
   - The summary reports: probes, failed requests, longest unavailable window, maximum data age,
     and versions seen.
-- **Runs**, each recorded in `measurements/upgrade-availability.csv` with date, method, image
-  digests and the probe file; failed runs are kept and labelled:
+- **Runs**, each recorded in `docs/benchmarks/upgrade-availability.csv` (date, run, metric, value,
+  unit, note), with the raw probes in `docs/benchmarks/upgrade-runs/<run>.jsonl.gz`; failed runs are
+  kept and labelled:
   1. **before:** `mode: single`, released v0.55.2 → candidate, a plain chart upgrade;
   2. **after (single):** the same with layer 0 (readiness + drain), to show what a single node can
      and cannot do;

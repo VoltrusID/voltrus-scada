@@ -4,7 +4,9 @@ Measured on 2026-12-07 on one Linux laptop with a kind cluster, `voltrus-lab` (t
 runs, 2026-12-07/08, have [their own section](#docker-compose-no-kubernetes)). The cluster has one
 control plane and two workers, and the two workers play the two machines of a pair. Every number below
 comes from [`upgrade-availability.csv`](upgrade-availability.csv), and the raw probes are in
-[`upgrade-runs/`](upgrade-runs/). The scripts are in [`scripts/lab/`](../../scripts/lab/README.md).
+[`upgrade-runs/`](upgrade-runs/), with two exceptions that the CSV does not keep: the switchover
+durations (`duration_ms` in the `force-failover` answer that `upgrade-pair.sh` prints) and the Argo CD
+sync times (printed by `gitops-upgrade.sh`). The scripts are in [`scripts/lab/`](../../scripts/lab/README.md).
 These are lab seconds, on one machine, so read them for the shape of the result.
 
 ## Method
@@ -75,8 +77,8 @@ From the push to both nodes upgraded:
 
 | GitOps run | Argo CD synced | Both nodes upgraded |
 |---|---|---|
-| 1 | 31 s | 68 s |
-| 2 | 20 s | 54 s |
+| 1 | 31 s | 68.8 s |
+| 2 | 20 s | 54.5 s |
 
 Argo CD polls the site Git every 30 s.
 
@@ -86,11 +88,15 @@ Argo CD polls the site Git every 30 s.
   about half of all requests landed on the read-only standby, so control actions would have been
   refused there. For 3.8–5.8 s no request reached an active node: Kubernetes stopped the primary with
   no hand-over, and the standby waited for missed heartbeats.
-- **After:** operators always reach the active node, apart from at most one probe.
+- **After:** operators reach the active node, apart from at most one probe (0.25 s) per run. The
+  exception is the run with the real image change: there 3 probes in a row (0.75 s) reached the
+  standby.
 - **The one failed probe** in each "after" run is a 1 s timeout right after the switchover, when the
   Service's endpoint moves from one pod to the other. The same upgrade probed through `voltrus-view`,
   whose endpoints do not change, had 0 failures in 221 probes. So I attribute that probe to the
   endpoint switch in kube-proxy, not to Voltrus. That is an inference; I did not trace the packets.
+  The run with the real image change has a second failed probe, about 20 s after the switchover and
+  right after the 3 probes that reached the standby. Its cause was not investigated.
 
 ### Failover: active node frozen for 40 s
 
@@ -104,7 +110,8 @@ Argo CD polls the site Git every 30 s.
 
 - **The takeover itself is the same in every version:** 3 s of heartbeat silence
   (`heartbeat_interval_ms` 1000 × `failover_after_missed` 3), then the witness lease, then promotion.
-  The 4.3 s without an active node is that window, and it is a setting.
+  In the "after" runs, the 4.3 s without an active node is that window, and it is a setting. The
+  "before" runs show longer gaps (6.28 and 11.64 s), because requests also went to the frozen node.
 - **What changed is where requests go afterwards.**
   - With the Service over both nodes, half the requests went to the frozen node and timed out for the
     whole 40 s.
@@ -112,7 +119,7 @@ Argo CD polls the site Git every 30 s.
     The Service then had two endpoints, and timeouts went on for the whole freeze (the last one 38.6 s
     in). Kubernetes had not yet declared the node dead.
   - Since a6d8f2f the node that takes over relabels its partner. The failures stop after the takeover:
-    4 timeouts, all in the first 6.3 s.
+    4 timeouts in each run, all within 6.3 s of the first one.
 - **A real finding from the "before" run:** when the frozen node thawed, it answered one request with
   live data 40.83 s old before it noticed it had lost the active role. With the label fencing, the
   Service no longer routes to it.

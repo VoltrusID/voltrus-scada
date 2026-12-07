@@ -52,11 +52,12 @@ helm upgrade --install voltrus deploy/helm/voltrus-scada -n voltrus --create-nam
 
 Two choices to make before going to production:
 
-- **Licence in pods.** The Enterprise licence is bound to machine properties: hostname, MAC, CPU, disk
-  serial and machine-id, with 3 of 5 needing to match. In a pod, the hostname stays stable (it is the
-  StatefulSet pod name), but the MAC changes with every pod. CPU and disk serial change when the pod
-  moves to another machine. Keep each node on its machine (`nodeSelector`), or ask for an
-  installation-bound licence (see `docs/plans/robust-infra.md`).
+- **Licence in pods.** By default the Enterprise licence is bound to machine properties: hostname, MAC,
+  CPU, disk serial and machine-id, with 3 of 5 needing to match. In a pod, the hostname stays stable (it
+  is the StatefulSet pod name), but the MAC changes with every pod. CPU and disk serial change when the
+  pod moves to another machine. Keep each node on its machine (`nodeSelector`), or ask for an
+  installation-bound licence, which is bound to an id kept in the database instead (Enterprise
+  `docs/enterprise/licensing.md`).
 - **Secrets.** Without `auth.existingSecret`, Helm generates the session and pair secrets once and keeps
   them. Argo CD renders charts without cluster access, so with GitOps you must create the Secret
   yourself (see [deploy/gitops](../../gitops/application.yaml)).
