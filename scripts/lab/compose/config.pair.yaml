@@ -1,0 +1,30 @@
+# Lab: deploy/compose/config.pair.yaml plus the two simulated meters of config.single.yaml.
+server_port: 3000
+db_path: /data/voltrus.db
+persist_interval_secs: 5
+shutdown_delay_ms: ${VOLTRUS_SHUTDOWN_DELAY_MS}
+history_buffer_max_rows: 100000
+auth_secret: "${VOLTRUS_AUTH_SECRET}"
+ha:
+  enabled: true
+  node_id: "${HA_NODE_ID}"
+  # Only where a fresh pair starts: afterwards each node keeps its role in its database.
+  role: ${HA_ROLE}
+  bind_address: "0.0.0.0:7901"
+  peer_address: "${HA_PEER_ADDRESS}"
+  heartbeat_interval_ms: 1000
+  failover_after_missed: 3
+  sync_interval_ms: 200
+  # The standby polls too (never writes, never stores), so the view address
+  # shows live values on either node. Turn off if your PLCs refuse a second poller.
+  standby_polling: true
+  witness:
+    kind: arbiter
+    address: "${VOLTRUS_WITNESS_ADDRESS}"
+simulate_devices: true
+devices:
+  - {id: meter_a, ip: 192.0.2.10, port: 502, unit_id: 1, interval_ms: 1000, endianness: big,
+     registers: [{name: voltage, address: 40001, type: float32}, {name: current, address: 40003, type: float32},
+                 {name: power, address: 40005, type: float32}]}
+  - {id: meter_b, ip: 192.0.2.11, port: 502, unit_id: 1, interval_ms: 1000, endianness: big,
+     registers: [{name: voltage, address: 40001, type: float32}, {name: frequency, address: 40007, type: float32}]}

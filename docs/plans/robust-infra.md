@@ -1,8 +1,9 @@
 # Plan: robust infrastructure for Voltrus SCADA (Core + Enterprise)
 
-Status (2026-12-07): layers 0–2 and E2–E4 built and measured on branch `feat/robust-infra` in
-`voltrus-scada` (Core) and `voltrus-scada-enterprise` (Enterprise); E1 (`deploy.sh` rollback) and the
-licence change (S6) are not done. Results: [docs/benchmarks/upgrade-availability.md](../benchmarks/upgrade-availability.md).
+Status (2026-12-08): layers 0–2 (compose files included) and E2–E4 built and measured, and CI image
+publishing added, on branch `feat/robust-infra` in `voltrus-scada` (Core) and `voltrus-scada-enterprise`
+(Enterprise); E1 (`deploy.sh` rollback) and the licence change (S6) are not done. Results:
+[docs/benchmarks/upgrade-availability.md](../benchmarks/upgrade-availability.md).
 
 ### Done
 
@@ -15,16 +16,21 @@ licence change (S6) are not done. Results: [docs/benchmarks/upgrade-availability
 | 0.5 design-history maintenance only on the active node | `src/storage/design_history.rs` |
 | 0.6 systemd stop timeout, watchdog | `deploy/voltrus.service`, `src/app.rs` |
 | 0.7 config template + pair settings in the entrypoint | `deploy/docker/entrypoint.sh` (+ tests) |
-| Layer 1: offline bundle (OCI layouts, digests, SHA256SUMS, install.sh) | `deploy/bundle/` |
+| Layer 1: offline bundle (OCI layouts, digests, SHA256SUMS, install.sh), carrying the compose files too | `deploy/bundle/` |
+| Layer 1: compose files (single node; pair on one host with witness and Caddy router; two-host variant) and the ordered compose pair upgrade | `deploy/compose/` |
+| CI publishing of the image: `ghcr.io/voltrusid/scada`, built once from the release's musl binaries (amd64, arm64), pushed by digest, multi-arch index, build provenance, digest attached to the release | `.github/workflows/release.yml` (jobs `image`, `image-publish`), `docs/docker.md` |
 | Layer 2: Helm chart (single / pair, witness, PDB, label routing, upgrade hook), GitOps example | `deploy/helm/voltrus-scada/`, `deploy/gitops/` |
 | E2 pod role label (+ the partner's, for a frozen former active) | enterprise `enterprise/src/ha/kube.rs` |
 | E3 reconnect on demotion | enterprise `enterprise/src/ha/node.rs` |
 | E4 ledger tables node-local, core bumped | enterprise `enterprise/src/ha/store.rs`, `core` |
 | Lab and measurements | `scripts/lab/`, `docs/benchmarks/` |
 
-Not done: the compose files of layer 1 (`compose.yaml`, `compose.pair.yaml`; the chart and bundle
-cover Kubernetes, and `docs/docker.md` covers one container), CI publishing of the image (needs a
-decision on the registry), E1, S6.
+Not done: E1, S6. The image workflow has not run on GitHub yet: it runs on the next version tag
+(checked with actionlint 1.7.12 and by reading). No Enterprise image is published. The compose pair
+was run and measured on one Docker host with a locally built `voltrus-ha-test-node` image (3 ordered
+upgrades, no failed request); the two-host files were checked with `docker compose config` only, not
+run on separate machines. The offline bundle with the compose files was built, installed into a
+local registry (`SKIP_HELM=1`) and started from the bundle's `compose.yaml` by digest.
 
 Goal: a plant can install Voltrus SCADA declaratively (OCI image, compose bundle, Helm chart),
 air-gapped, from a local registry. It can upgrade it through GitOps, and the operator view never
@@ -182,7 +188,7 @@ for containers and Kubernetes, fixes the gaps below, and measures it.
 | 0.4 | **Historian store-and-forward.** When `insert_batch` fails, keep the batch in a bounded in-memory queue (`history_buffer_max_rows`, default 100,000) and retry it before the next pass, oldest first. Overflow drops the oldest rows, counted, and logged once per minute. The queue depth and drop count appear in `/metrics` and `/api/v1/health/ready`. The final persistence pass at shutdown writes the queue too. | Unit test with a storage that fails N times then recovers: no sample lost under the cap, the oldest dropped over it. |
 | 0.5 | Gate design-history maintenance on `node_role::is_active()`. | Unit: the passive node does no maintenance. |
 | 0.6 | `deploy/voltrus.service`: `TimeoutStopSec=20`. `--watchdog`: poll the configured port, and restart only its own child process. | Small, reviewed by reading. |
-| 0.7 | Image: `deploy/docker/entrypoint.sh` gains `VOLTRUS_CONFIG_TEMPLATE` (render the config from env on every start, for the pair: `VOLTRUS_HA_NODE_ID`, `..._ROLE`, `..._PEER`). CI publishes `ghcr.io/voltrusid/voltrus-scada:<tag>` on release, multi-arch, with OCI labels for version and git SHA. **The workflow file is added, but nothing is published without approval.** | CI's docker smoke test extended to `/health/ready`. |
+| 0.7 | Image: `deploy/docker/entrypoint.sh` gains `VOLTRUS_CONFIG_TEMPLATE` (render the config from env on every start, for the pair: `VOLTRUS_HA_NODE_ID`, `..._ROLE`, `..._PEER`). CI publishes `ghcr.io/voltrusid/scada:<version>` on release, multi-arch, with OCI labels for version and git SHA. Publishing happens only on a pushed version tag. | CI's docker smoke test extended to `/health/ready`. |
 
 ### Layer 1: compose bundle and offline bundle (Core repo, `deploy/compose/`, `deploy/bundle/`)
 

@@ -172,3 +172,39 @@ date,run,metric,value,unit,note
 2026-12-07T17:57:03+07:00,gitops-r2,versions_seen,0.56.1+gitops-1/active -> 0.56.1+gitops-2/active,,distinct, in order of first appearance
 2026-12-07T17:57:03+07:00,gitops-r2,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
 2026-12-07T17:57:03+07:00,gitops-r2,longest_without_active_s,0.0,s,
+2026-12-07T21:49:40+07:00,compose-single-r1,failed_requests,8,count,139 probes @0.25 s through the compose node's published port
+2026-12-07T21:49:40+07:00,compose-single-r1,longest_unavailable_s,2.07,s,
+2026-12-07T21:49:40+07:00,compose-single-r1,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T21:49:40+07:00,compose-single-r1,command_s,6.1,s,scripts/lab/compose/upgrade.sh single 
+2026-12-07T21:49:40+07:00,compose-single-r1,versions_seen,0.55.2+c0/active -> 0.55.2+c1/active,,distinct, in order of first appearance
+2026-12-07T21:50:18+07:00,compose-single-r2,failed_requests,5,count,141 probes @0.25 s through the compose node's published port
+2026-12-07T21:50:18+07:00,compose-single-r2,longest_unavailable_s,1.25,s,
+2026-12-07T21:50:18+07:00,compose-single-r2,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T21:50:18+07:00,compose-single-r2,command_s,6.3,s,scripts/lab/compose/upgrade.sh single 
+2026-12-07T21:50:18+07:00,compose-single-r2,versions_seen,0.55.2+c1/active -> 0.55.2+c2/active,,distinct, in order of first appearance
+2026-12-07T21:50:56+07:00,compose-single-r3,failed_requests,11,count,143 probes @0.25 s through the compose node's published port
+2026-12-07T21:50:56+07:00,compose-single-r3,longest_unavailable_s,2.85,s,
+2026-12-07T21:50:56+07:00,compose-single-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T21:50:56+07:00,compose-single-r3,command_s,6.5,s,scripts/lab/compose/upgrade.sh single 
+2026-12-07T21:50:56+07:00,compose-single-r3,versions_seen,0.55.2+c2/active -> 0.55.2+c3/active,,distinct, in order of first appearance
+2026-12-08T01:24:15+07:00,compose-pair-r1,failed_requests,0,count,161 probes @0.25 s through the compose router's operator port
+2026-12-08T01:24:15+07:00,compose-pair-r1,longest_unavailable_s,0.0,s,
+2026-12-08T01:24:15+07:00,compose-pair-r1,max_live_data_age_s,0.91,s,newest device ts_ms vs probe time
+2026-12-08T01:24:15+07:00,compose-pair-r1,command_s,10.2,s,scripts/lab/compose/upgrade.sh pair /tmp/voltrus-lab-scada-env/pair.env p1
+2026-12-08T01:24:15+07:00,compose-pair-r1,versions_seen,0.56.1+p0/active -> 0.56.1+p0/standby -> 0.56.1+p1/active,,distinct, in order of first appearance
+2026-12-08T01:24:15+07:00,compose-pair-r1,active_node_share,0.988,ratio,probes whose GET /api/v1/ha/active through the same address reached the active node
+2026-12-08T01:24:15+07:00,compose-pair-r1,longest_without_active_s,0.5,s,
+2026-12-08T01:25:02+07:00,compose-pair-r2,failed_requests,0,count,160 probes @0.25 s through the compose router's operator port
+2026-12-08T01:25:02+07:00,compose-pair-r2,longest_unavailable_s,0.0,s,
+2026-12-08T01:25:02+07:00,compose-pair-r2,max_live_data_age_s,0.83,s,newest device ts_ms vs probe time
+2026-12-08T01:25:02+07:00,compose-pair-r2,command_s,10.5,s,scripts/lab/compose/upgrade.sh pair /tmp/voltrus-lab-scada-env/pair.env p2
+2026-12-08T01:25:02+07:00,compose-pair-r2,versions_seen,0.56.1+p1/active -> 0.56.1+p2/active,,distinct, in order of first appearance
+2026-12-08T01:25:02+07:00,compose-pair-r2,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the same address reached the active node
+2026-12-08T01:25:02+07:00,compose-pair-r2,longest_without_active_s,0.0,s,
+2026-12-08T01:25:42+07:00,compose-pair-r3,failed_requests,0,count,162 probes @0.25 s through the compose router's operator port
+2026-12-08T01:25:42+07:00,compose-pair-r3,longest_unavailable_s,0.0,s,
+2026-12-08T01:25:42+07:00,compose-pair-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-08T01:25:42+07:00,compose-pair-r3,command_s,10.3,s,scripts/lab/compose/upgrade.sh pair /tmp/voltrus-lab-scada-env/pair.env p3
+2026-12-08T01:25:42+07:00,compose-pair-r3,versions_seen,0.56.1+p2/active -> 0.56.1+p2/standby -> 0.56.1+p3/active,,distinct, in order of first appearance
+2026-12-08T01:25:42+07:00,compose-pair-r3,active_node_share,0.988,ratio,probes whose GET /api/v1/ha/active through the same address reached the active node
+2026-12-08T01:25:42+07:00,compose-pair-r3,longest_without_active_s,0.5,s,

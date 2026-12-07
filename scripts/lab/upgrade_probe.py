@@ -92,6 +92,10 @@ def summary(path: str, stale: float = 3.0) -> dict:
     for r in fails:
         errs[r.get("err", "?")] = errs.get(r.get("err", "?"), 0) + 1
     act = [r for r in recs if r.get("active") is not None]
+    if not any(r["active"] for r in act):
+        # A lone node answers 404 (None); its failed requests during a restart
+        # are False. No probe ever reached an active node: not a pair.
+        act = []
     longest_na, start = 0.0, None
     for r in act:
         if not r["active"]:

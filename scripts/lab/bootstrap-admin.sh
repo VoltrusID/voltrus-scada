@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Lab: take over the generated admin account on a fresh install and create a
 # read-only API key for the probe. usage: bootstrap-admin.sh <pod>
+# Compose: EXEC="docker exec <container>" bootstrap-admin.sh - (runs in that container).
 # Writes $HOME/.cache/voltrus-lab-admin (password) and $HOME/.cache/voltrus-lab-key (API key).
 set -euo pipefail
 cd "$(dirname "$0")"; source ./lib.sh
@@ -8,7 +9,7 @@ POD=$1
 PW_FILE=$HOME/.cache/voltrus-lab-admin KEY_FILE=$HOME/.cache/voltrus-lab-key
 [ -f "$PW_FILE" ] || head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-20 | sed 's/$/-Lab1/' > "$PW_FILE"
 NEW=$(cat "$PW_FILE")
-x() { k -n "$NS" exec "$POD" -c voltrus -- "$@"; }
+x() { if [ -n "${EXEC:-}" ]; then $EXEC "$@"; else k -n "$NS" exec "$POD" -c voltrus -- "$@"; fi; }
 post() { # post <path> <json> [cookie]  -> prints "set-cookie token" then body
   x wget -S -q -O - -T 10 --header 'Content-Type: application/json' ${3:+--header "Cookie: voltrus_token=$3"} --post-data "$2" "http://127.0.0.1:3000$1" 2>&1
 }

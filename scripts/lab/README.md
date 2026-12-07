@@ -79,3 +79,31 @@ VOLTRUS_SKIP_UI_EMBED=1 cargo zigbuild --release --target x86_64-unknown-linux-m
 ```
 
 That build is the real add-on with the licence resolved without a signature. It is never released.
+
+## Docker Compose runs
+
+The same probe against `deploy/compose`, without Kubernetes. The project is `voltrus-lab-scada`,
+everything carries the label `voltrus-lab=1`, and the host ports are 29180-29184 on 127.0.0.1.
+
+| File | What it does |
+|---|---|
+| `compose/compose.lab.yaml` | Override for `compose.yaml`: renders `compose/config.single.yaml` (two simulated meters), lab label. |
+| `compose/compose.lab.pair.yaml` | Override for `compose.pair.yaml`: lab labels (the env file points the template at `compose/config.pair.yaml`). |
+| `compose/upgrade.sh single\|pair <env-file> <build-id> [image]` | One upgrade: sets `VOLTRUS_BUILD_ID` (and the image), then `docker compose up -d --wait` (single) or `deploy/compose/upgrade-pair.sh` (pair). |
+
+```bash
+S=$PWD/scripts/lab C=$PWD/deploy/compose
+# single node: an env file with VOLTRUS_IMAGE, VOLTRUS_BIND=127.0.0.1, VOLTRUS_HTTP_PORT=29180,
+# VOLTRUS_AUTH_SECRET, VOLTRUS_CONFIG_TEMPLATE_FILE=$S/compose/config.single.yaml, VOLTRUS_BUILD_ID=c0
+docker compose -p voltrus-lab-scada --env-file single.env -f $C/compose.yaml -f $S/compose/compose.lab.yaml up -d --wait
+EXEC="docker exec voltrus-lab-scada-voltrus-1" $S/bootstrap-admin.sh -
+PROBE_VIA="the compose node's published port" $S/measure.sh compose-single-r1 http://127.0.0.1:29180 $S/compose/upgrade.sh single single.env c1
+
+# pair (Enterprise ha-test-node image): VOLTRUS_IMAGE, VOLTRUS_BIND=127.0.0.1, VOLTRUS_HTTP_PORT=29181,
+# VOLTRUS_VIEW_PORT=29182, VOLTRUS_NODE0_PORT=29183, VOLTRUS_NODE1_PORT=29184, both secrets,
+# VOLTRUS_CONFIG_TEMPLATE_FILE=$S/compose/config.pair.yaml, VOLTRUS_BUILD_ID=p0
+docker compose -p voltrus-lab-scada --env-file pair.env -f $C/compose.pair.yaml -f $S/compose/compose.lab.pair.yaml up -d --wait
+EXEC="docker exec voltrus-lab-scada-voltrus-0-1" $S/bootstrap-admin.sh -
+PROBE_VIA="the compose router's operator port" $S/measure.sh compose-pair-r1 http://127.0.0.1:29181 $S/compose/upgrade.sh pair pair.env p1
+docker compose -p voltrus-lab-scada down -v
+```

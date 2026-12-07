@@ -1,6 +1,7 @@
 # Upgrade and failover availability (lab)
 
-Measured on 2026-12-07 on one Linux laptop with a kind cluster, `voltrus-lab`. The cluster has one
+Measured on 2026-12-07 on one Linux laptop with a kind cluster, `voltrus-lab` (the Docker Compose
+runs, 2026-12-07/08, have [their own section](#docker-compose-no-kubernetes)). The cluster has one
 control plane and two workers, and the two workers play the two machines of a pair. Every number below
 comes from [`upgrade-availability.csv`](upgrade-availability.csv), and the raw probes are in
 [`upgrade-runs/`](upgrade-runs/). The scripts are in [`scripts/lab/`](../../scripts/lab/README.md).
@@ -115,6 +116,41 @@ Argo CD polls the site Git every 30 s.
 - **A real finding from the "before" run:** when the frozen node thawed, it answered one request with
   live data 40.83 s old before it noticed it had lost the active role. With the label fencing, the
   Service no longer routes to it.
+
+## Docker Compose (no Kubernetes)
+
+Measured on 2026-12-07 (single node) and 2026-12-08 (pair) on the same laptop, with plain Docker and
+the files in [`deploy/compose`](../../deploy/compose/README.md), project `voltrus-lab-scada`
+([lab steps](../../scripts/lab/README.md#docker-compose-runs)). Same probe and `measure.sh`; it
+calls the published port of the node (single) or the router's operator port (pair). Devices are two
+`simulate_devices` meters polled every second. As in the kind runs, each upgrade changes
+`VOLTRUS_BUILD_ID`, so compose replaces the containers on the same image; no run changes the binary.
+
+| Image | What it is |
+|---|---|
+| `voltrus-lab-scada-core:a8dad2a` | Core from this branch at a8dad2a (reports 0.55.2), Dockerfile target `prebuilt` |
+| `voltrus-lab-scada-ent:b1a7dbc` | Enterprise b1a7dbc with Core a8dad2a (reports 0.56.1), `voltrus-ha-test-node` build |
+
+| Run | Probes | Failed requests | Longest outage | Max data age | Reached the active node | Longest without it |
+|---|---|---|---|---|---|---|
+| single node, `compose.yaml`, `docker compose up -d --wait`, `VOLTRUS_SHUTDOWN_DELAY_MS=0`, 3 runs | 139, 141, 143 | 8, 5, 11 | 2.07, 1.25, 2.85 s | ≤ 1.0 s | n/a | n/a |
+| pair, `compose.pair.yaml` (two nodes, witness, Caddy router), ordered `upgrade-pair.sh`, 3 runs | 161, 160, 162 | **0, 0, 0** | 0 s | ≤ 1.0 s | 98.8, 100, 98.8 % | 0.5, 0, 0.5 s |
+
+The switchover reported 318, 319 and 319 ms (`duration_ms`); the whole ordered upgrade took 10.2–10.5 s.
+
+**Reading:**
+
+- **Single node:** the same outage as in Kubernetes, a little shorter (1.3–2.9 s against 3.3–4.5 s):
+  the old container stops, then the new one opens the database. Compose has no Service endpoint to
+  update, so the outage is the restart alone.
+- **Pair:** no request failed. Two probes in runs 1 and 3 (0.5 s) were answered by the node that had
+  just handed over, as standby: Caddy checks `/api/v1/health/ready?role=active` once a second, so for
+  up to a second after the switchover it still sends requests to the former active node. Reads are
+  served there; a control action in that second would be refused as read-only. In run 2 the probe did
+  not hit that second.
+- These are one-host runs: the two nodes, the witness and the router share a machine. The two-host
+  files (`compose.node.yaml`, `compose.witness.yaml`) were checked with `docker compose config`, not
+  run on separate machines.
 
 ## What these numbers do not cover
 
