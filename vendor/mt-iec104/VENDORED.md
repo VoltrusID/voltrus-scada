@@ -1,6 +1,6 @@
 # mt-iec104 (vendored copy)
 
-Source: `voltrus-explorers/crates/mt-iec104`, commit 13b6541 (branch `feat/iec104-explorer`, not merged yet).
+Source: `voltrus-explorers/crates/mt-iec104`, commit b50cc80 (branch `feat/iec104-explorer`, not merged yet).
 The voltrus-explorers copy is the one to change; this copy follows it.
 
 How the two repositories should share the crate (a git dependency, publishing it, or keeping this copy) is open:
