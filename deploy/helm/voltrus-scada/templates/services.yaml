@@ -1,0 +1,58 @@
+{{- $pair := eq .Values.mode "pair" }}
+{{- $name := include "voltrus.name" . }}
+# Operators: in a pair, only the node that acts (voltrus.io/role=active, set by
+# the node itself), so control actions are never refused by a standby.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "voltrus.selector" . | nindent 4 }}
+    {{- if and $pair .Values.pair.routeByLabel }}
+    voltrus.io/role: active
+    {{- end }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      {{- if and .Values.service.nodePort (eq .Values.service.type "NodePort") }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
+{{- if and $pair .Values.service.view.enabled }}
+---
+# Read-only screens: every ready node (the standby polls too: pair.standbyPolling).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-view
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.view.type }}
+  selector: {{- include "voltrus.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      {{- if and .Values.service.view.nodePort (eq .Values.service.view.type "NodePort") }}
+      nodePort: {{ .Values.service.view.nodePort }}
+      {{- end }}
+{{- end }}
+---
+# Stable DNS names for the pair link (<name>-0.<name>-ha), and the StatefulSet's governing Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-ha
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true   # the link must connect before a node is ready
+  selector: {{- include "voltrus.selector" . | nindent 4 }}
+  ports:
+    - {name: http, port: 3000, targetPort: http}
+    {{- if $pair }}
+    - {name: ha, port: {{ .Values.pair.port }}, targetPort: ha}
+    {{- end }}

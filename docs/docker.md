@@ -43,7 +43,17 @@ does not push the image anywhere.
   first sign-in deletes the file.
 * Arguments replace the default command, for example
   `docker run --rm -v voltrus-data:/data -v $PWD/site:/site voltrus-scada voltrus project validate /site`.
-* A health check calls `GET /api/v1/health` every 30 s.
+* A health check calls `GET /api/v1/health` every 30 s. Orchestrators should use
+  `GET /api/v1/health/live` (liveness: the process answers) and
+  `GET /api/v1/health/ready` (readiness: 503 while stopping or when the database does
+  not answer; `?role=active` also 503 on the standby of a pair).
+* `docker stop` drains: readiness turns 503 first, the server keeps answering for
+  `shutdown_delay_ms` (0 by default; `VOLTRUS_SHUTDOWN_DELAY_MS`), then browsers are
+  asked to reconnect (WebSocket close 1012) and the last samples are written.
+* `VOLTRUS_CONFIG_TEMPLATE=<file>` renders `/data/config.yaml` from a template on every
+  start (`${NAME}` is replaced by the environment variable `NAME`); the Helm chart
+  (`deploy/helm/voltrus-scada`) uses it. With it, the template, not the copy in `/data`,
+  is the configuration.
 
 ## Reaching devices
 

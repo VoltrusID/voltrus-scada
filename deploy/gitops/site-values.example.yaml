@@ -1,0 +1,22 @@
+# Site values (site/values.yaml in the site's Git repository). This file is
+# what a project team edits, reviews and commits; Argo CD applies each commit.
+mode: pair
+image:
+  repository: registry.site.local/voltrus/scada-enterprise
+  tag: "0.56.1"
+  # digest: sha256:...      # pin the exact image that was tested (wins over the tag)
+auth:
+  existingSecret: voltrus-secrets
+pair:
+  upgradeHook:
+    enabled: true
+    image: registry.site.local/tools/kubectl:1.33
+    adminSecret: voltrus-admin
+  witness:
+    nodeSelector: {voltrus/site: core}
+config:
+  extra:
+    devices: []             # or configure devices in the web UI
+service:
+  type: NodePort
+  nodePort: 30080

@@ -1,0 +1,15 @@
+# Lab "before", a pair: Enterprise master (core v0.54.0) as the ha-test-node build,
+# behind a plain Service over both nodes (readiness /api/v1/health; the standby
+# polls too, so reads work on both), upgraded by Kubernetes' own rolling update.
+# Readiness on /api/v1/ha/active (what hot-standby.md suggests for a load
+# balancer) is not used: the standby would never be Ready, and a StatefulSet
+# rolling update waits for each pod to be Ready before the next.
+mode: pair
+image: {repository: voltrus-lab-registry:5000/voltrus/scada-ent, tag: "before-bd1f764"}
+probes: {livenessPath: /api/v1/health, readinessPath: /api/v1/health}
+config: {persistIntervalSecs: 5, shutdownDelayMs: 0}
+pair: {labelPods: false, routeByLabel: false, updateStrategy: RollingUpdate, standbyPolling: true,
+  witness: {nodeSelector: {voltrus/site: core}, tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]}}
+service: {type: NodePort, nodePort: 30080, view: {type: NodePort, nodePort: 30081}}
+persistence: {size: 1Gi}
+resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 512Mi}}

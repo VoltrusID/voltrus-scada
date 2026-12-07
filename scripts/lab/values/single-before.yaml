@@ -1,0 +1,8 @@
+# Lab "before": the released 0.55.2 binary as one node, probes on the only health route it has.
+mode: single
+image: {repository: voltrus-lab-registry:5000/voltrus/scada, tag: "0.55.2"}
+probes: {livenessPath: /api/v1/health, readinessPath: /api/v1/health}
+config: {persistIntervalSecs: 5, shutdownDelayMs: 0}
+service: {type: NodePort, nodePort: 30080}
+persistence: {size: 1Gi}
+resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 512Mi}}

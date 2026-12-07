@@ -1,0 +1,107 @@
+# Voltrus SCADA chart. A site keeps one small values file in Git (see
+# deploy/gitops/) and changes only that.
+
+# single: one node with its own database (Core image). An upgrade restarts it:
+#   operators see the last values and a reconnecting badge until it is back.
+# pair:   two nodes, primary and standby, with an arbiter witness (Enterprise
+#   image: hot standby is an Enterprise feature). Upgrades go standby first,
+#   then a switchover, then the other node, so one node always serves.
+mode: single
+
+image:
+  repository: ghcr.io/voltrusid/voltrus-scada
+  tag: ""                # default: .Chart.AppVersion
+  digest: ""             # sha256:...; when set it wins over the tag (deploy what was tested)
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+# Set as VOLTRUS_BUILD_ID: shows up in x-voltrus-version and /api/v1/health/ready
+buildId: ""
+
+# Shared by both nodes of a pair. Empty: generated once and kept across upgrades.
+auth:
+  existingSecret: ""     # keys: auth-secret (and ha-secret for a pair)
+  authSecret: ""
+
+config:
+  persistIntervalSecs: 5
+  # Keep serving after SIGTERM while the Service drops this pod (readiness is 503 by then).
+  shutdownDelayMs: 5000
+  historyBufferMaxRows: 100000
+  # Lab and demos only: simulate every Modbus device instead of polling it.
+  simulateDevices: false
+  # Anything else for config.yaml (devices, smtp, retention, ...), merged in as YAML.
+  extra: {}
+
+persistence:
+  size: 5Gi
+  storageClass: ""
+
+service:
+  type: ClusterIP
+  port: 3000
+  nodePort: null
+  # Pair only: a second Service to every ready node (wallboards, read-only screens).
+  view:
+    enabled: true
+    type: ClusterIP
+    nodePort: null
+
+pair:
+  sharedSecret: ""       # empty: generated once (at least 32 characters)
+  port: 7901
+  heartbeatIntervalMs: 1000
+  failoverAfterMissed: 3
+  syncIntervalMs: 200
+  # Keep pollers running on the standby, so voltrus-view shows live values there.
+  # The standby never writes to devices. Some PLCs limit connections: turn off if
+  # yours refuse a second poller.
+  standbyPolling: true
+  # The active node labels its own pod voltrus.io/role=active (RBAC: patch its pods).
+  # The voltrus Service selects that label, so operators reach the node that acts.
+  labelPods: true
+  # true: the voltrus Service selects voltrus.io/role=active (needs labelPods).
+  # false: it selects both nodes and relies on the readiness probe alone (set
+  # probes.readinessPath to /api/v1/ha/active for images without the label).
+  routeByLabel: true
+  # OnDelete: pods restart only when upgrade-pair.sh (or the hook) deletes them,
+  # standby first with a switchover. RollingUpdate: Kubernetes restarts them
+  # itself, highest index first, without a switchover (not recommended).
+  updateStrategy: OnDelete
+  witness:
+    enabled: true
+    port: 7902
+    # The witness must not share a failure domain with either node: frozen
+    # together with the active node, the standby could not take the lease and
+    # would refuse to take over. Required anti-affinity keeps it off both
+    # nodes' machines; give it a third machine with nodeSelector/tolerations.
+    nodeSelector: {}
+    tolerations: []
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {memory: 64Mi}
+  # The ordered upgrade (standby, switchover, other node: upgrade-pair.sh) as a
+  # Helm post-upgrade hook and Argo CD PostSync hook Job, so a GitOps commit that
+  # changes the image upgrades the pair without anyone running the script.
+  # Needs an image with kubectl and a POSIX shell (mirror it into the site
+  # registry for air-gapped sites), and an admin password in a Secret (the
+  # switchover needs an admin session; API keys never get admin rights).
+  upgradeHook:
+    enabled: false
+    image: docker.io/bitnami/kubectl:1.33
+    adminSecret: ""          # Secret name; keys: username (optional, default admin), password
+    timeoutSeconds: 600
+
+# Probe paths. Images before 0.56 have only /api/v1/health: set both to it.
+probes:
+  livenessPath: /api/v1/health/live
+  readinessPath: /api/v1/health/ready
+
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 1Gi}
+nodeSelector: {}
+tolerations: []
+# Pair: the nodes always land on different Kubernetes nodes (required anti-affinity).
+topologyKey: kubernetes.io/hostname
+podSecurity:
+  enabled: true

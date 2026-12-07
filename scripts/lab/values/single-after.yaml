@@ -1,0 +1,7 @@
+# Lab "after", one node: this branch's Core (readiness, drain, 1012 reconnect).
+mode: single
+image: {repository: voltrus-lab-registry:5000/voltrus/scada, tag: "rinfra-7ac9657"}
+config: {persistIntervalSecs: 5, shutdownDelayMs: 5000}
+service: {type: NodePort, nodePort: 30080}
+persistence: {size: 1Gi}
+resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 512Mi}}

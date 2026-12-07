@@ -1,0 +1,28 @@
+{{- if and (eq .Values.mode "pair") .Values.pair.labelPods }}
+{{- $name := include "voltrus.name" . }}
+# Each node may patch pods in its own namespace, only to set its voltrus.io/role label.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-node
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-node
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [{{ $name }}-0, {{ $name }}-1]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-node
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-node}
+subjects: [{kind: ServiceAccount, name: {{ $name }}-node, namespace: {{ .Release.Namespace }}}]
+{{- end }}

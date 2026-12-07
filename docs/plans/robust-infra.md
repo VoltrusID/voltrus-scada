@@ -1,7 +1,30 @@
 # Plan: robust infrastructure for Voltrus SCADA (Core + Enterprise)
 
-Status: draft for review (2026-12-07). Branch `feat/robust-infra` in `voltrus-scada` (Core) and
-`voltrus-scada-enterprise` (Enterprise).
+Status (2026-12-07): layers 0–2 and E2–E4 built and measured on branch `feat/robust-infra` in
+`voltrus-scada` (Core) and `voltrus-scada-enterprise` (Enterprise); E1 (`deploy.sh` rollback) and the
+licence change (S6) are not done. Results: [docs/benchmarks/upgrade-availability.md](../benchmarks/upgrade-availability.md).
+
+### Done
+
+| Item | Where |
+|---|---|
+| 0.1 liveness/readiness, `x-voltrus-version` | `src/health/probes.rs`, `src/api/mod.rs` |
+| 0.2 drain + 1012 reconnect (server and client) | `src/lifecycle.rs`, `src/app.rs`, `src/api/websocket.rs`, `client/src/api/websocket.ts` |
+| 0.3 schema ledger, `voltrus db migrations` | `src/storage/schema/ledger.rs`, `src/cli.rs` |
+| 0.4 historian store-and-forward | `src/history_buffer.rs`, `src/app.rs` |
+| 0.5 design-history maintenance only on the active node | `src/storage/design_history.rs` |
+| 0.6 systemd stop timeout, watchdog | `deploy/voltrus.service`, `src/app.rs` |
+| 0.7 config template + pair settings in the entrypoint | `deploy/docker/entrypoint.sh` (+ tests) |
+| Layer 1: offline bundle (OCI layouts, digests, SHA256SUMS, install.sh) | `deploy/bundle/` |
+| Layer 2: Helm chart (single / pair, witness, PDB, label routing, upgrade hook), GitOps example | `deploy/helm/voltrus-scada/`, `deploy/gitops/` |
+| E2 pod role label (+ the partner's, for a frozen former active) | enterprise `enterprise/src/ha/kube.rs` |
+| E3 reconnect on demotion | enterprise `enterprise/src/ha/node.rs` |
+| E4 ledger tables node-local, core bumped | enterprise `enterprise/src/ha/store.rs`, `core` |
+| Lab and measurements | `scripts/lab/`, `docs/benchmarks/` |
+
+Not done: the compose files of layer 1 (`compose.yaml`, `compose.pair.yaml`; the chart and bundle
+cover Kubernetes, and `docs/docker.md` covers one container), CI publishing of the image (needs a
+decision on the registry), E1, S6.
 
 Goal: a plant can install Voltrus SCADA declaratively (OCI image, compose bundle, Helm chart),
 air-gapped, from a local registry. It can upgrade it through GitOps, and the operator view never

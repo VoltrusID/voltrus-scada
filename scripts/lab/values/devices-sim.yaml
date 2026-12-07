@@ -1,0 +1,25 @@
+# Two meters on the lab Modbus simulator (modbus-sim.yaml), polled every second.
+# Used for the pair runs: Enterprise master's core (v0.54.0) has no simulate_devices.
+config:
+  simulateDevices: false
+  extra:
+    devices:
+      - id: meter_a
+        ip: 10.96.200.20
+        port: 5020
+        unit_id: 1
+        interval_ms: 1000
+        endianness: big
+        registers:
+          - {name: voltage, address: 40001, type: float32}
+          - {name: current, address: 40003, type: float32}
+          - {name: power, address: 40005, type: float32}
+      - id: meter_b
+        ip: 10.96.200.20
+        port: 5020
+        unit_id: 2
+        interval_ms: 1000
+        endianness: big
+        registers:
+          - {name: voltage, address: 40001, type: float32}
+          - {name: current, address: 40003, type: float32}

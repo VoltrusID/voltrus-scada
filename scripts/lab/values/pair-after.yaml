@@ -1,0 +1,10 @@
+# Lab "after", a pair: this branch's Enterprise (pod role label, reconnect on
+# demotion) on this branch's Core, ordered upgrade by upgrade-pair.sh.
+mode: pair
+image: {repository: voltrus-lab-registry:5000/voltrus/scada-ent, tag: "rinfra-a6d8f2f"}
+config: {persistIntervalSecs: 5, shutdownDelayMs: 5000}
+pair: {labelPods: true, routeByLabel: true, updateStrategy: OnDelete, standbyPolling: true,
+  witness: {nodeSelector: {voltrus/site: core}, tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]}}
+service: {type: NodePort, nodePort: 30080, view: {type: NodePort, nodePort: 30081}}
+persistence: {size: 1Gi}
+resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 512Mi}}

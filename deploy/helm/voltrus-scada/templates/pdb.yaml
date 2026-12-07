@@ -1,0 +1,12 @@
+{{- if eq .Values.mode "pair" }}
+# Voluntary disruptions (node drains) take at most one node of the pair at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "voltrus.name" . }}
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "voltrus.selector" . | nindent 6 }}
+{{- end }}

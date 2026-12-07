@@ -1,0 +1,37 @@
+{{- $pair := eq .Values.mode "pair" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "voltrus.name" . }}-config
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+data:
+  # Rendered by the image's entrypoint on every start (VOLTRUS_CONFIG_TEMPLATE):
+  # ${NAME} is replaced by the environment variable NAME.
+  config.yaml: |
+    server_port: 3000
+    db_path: /data/voltrus.db
+    persist_interval_secs: {{ .Values.config.persistIntervalSecs }}
+    shutdown_delay_ms: {{ .Values.config.shutdownDelayMs }}
+    history_buffer_max_rows: {{ .Values.config.historyBufferMaxRows }}
+    simulate_devices: {{ .Values.config.simulateDevices }}
+    auth_secret: "${VOLTRUS_AUTH_SECRET}"
+    {{- if $pair }}
+    ha:
+      enabled: true
+      node_id: "${HA_NODE_ID}"
+      role: ${HA_ROLE}
+      bind_address: "0.0.0.0:{{ .Values.pair.port }}"
+      peer_address: "${HA_PEER_ADDRESS}"
+      heartbeat_interval_ms: {{ .Values.pair.heartbeatIntervalMs }}
+      failover_after_missed: {{ .Values.pair.failoverAfterMissed }}
+      sync_interval_ms: {{ .Values.pair.syncIntervalMs }}
+      standby_polling: {{ .Values.pair.standbyPolling }}
+      {{- if .Values.pair.witness.enabled }}
+      witness:
+        kind: arbiter
+        address: "{{ include "voltrus.name" . }}-witness:{{ .Values.pair.witness.port }}"
+      {{- end }}
+    {{- end }}
+    {{- with .Values.config.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}

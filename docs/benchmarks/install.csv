@@ -1,0 +1,5 @@
+date,run,metric,value,unit,note
+2026-12-07T17:58:32+07:00,airgap-install-r1,operator_commands,1,count,install.sh from the offline bundle (verify SHA256SUMS; push 3 OCI images; helm upgrade --install)
+2026-12-07T17:58:32+07:00,airgap-install-r1,install_command_s,2,s,egress from every kind node blocked (egress.sh test: HTTPS 000; gcr.io pull refused)
+2026-12-07T17:58:32+07:00,airgap-install-r1,until_both_nodes_ready_s,9,s,pair (2 nodes + witness) Ready; running image digest = bundle digest sha256:441c3360
+2026-12-07T17:58:32+07:00,airgap-install-r1,bundle_size,55,MB,3 images (Enterprise ha-test-node; kubectl for the upgrade hook; lab Modbus simulator) + chart + scripts
