@@ -749,6 +749,15 @@ pub fn start_card(console: &mut Console, cx: &mut Context<Console>) -> Option<An
     let busy = work.is_some();
     let error = studio.error.clone();
     let recent: Vec<PathBuf> = studio.recent.clone();
+    let forceable = studio
+        .closing
+        .as_ref()
+        .is_some_and(crate::console::studio::Closing::forceable);
+    let reopen = studio
+        .reopen
+        .as_ref()
+        .and_then(|root| root.file_name())
+        .map(|name| name.to_string_lossy().into_owned());
     Some(
         div()
             .w(px(380.0))
@@ -856,8 +865,33 @@ pub fn start_card(console: &mut Console, cx: &mut Context<Console>) -> Option<An
                         .child(work),
                 )
             })
+            // A close that takes long can be cut short: the save and the
+            // runtime's grace period stop at once.
+            .when(forceable, |this| {
+                this.child(
+                    div().debug_selector(|| "studio-force-close".into()).child(
+                        Button::new("studio-force-close", "Force close")
+                            .icon(Icon::X)
+                            .tooltip("Stop saving and stop the project's runtime now; its runtime keeps the changes")
+                            .on_click(cx.listener(|console, _, _, cx| {
+                                crate::console::studio::force_close(console, cx);
+                            })),
+                    ),
+                )
+            })
             .when_some(error, |this, error| {
                 this.child(note(error, theme.danger, &theme))
+            })
+            .when_some(reopen.filter(|_| !busy), |this, name| {
+                this.child(
+                    div().debug_selector(|| "studio-reopen".into()).child(
+                        Button::new("studio-reopen", format!("Open {name} again"))
+                            .icon(Icon::RefreshCw)
+                            .on_click(cx.listener(|console, _, _, cx| {
+                                crate::console::studio::reopen(console, cx);
+                            })),
+                    ),
+                )
             })
             .into_any_element(),
     )

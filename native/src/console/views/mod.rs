@@ -26,7 +26,7 @@ pub(crate) mod performance;
 pub(crate) mod settings;
 pub(crate) mod shift;
 pub(crate) mod sign;
-mod sign_in;
+pub(crate) mod sign_in;
 pub(crate) mod spark;
 mod station;
 pub(crate) mod status_bar;
@@ -154,11 +154,19 @@ impl Render for Console {
                     ),
                 )
                 .into_any_element()
-        } else if self.phase == Phase::SignIn && self.station.local.is_some() {
-            station::render(self, cx)
         } else {
-            sign_in::render(self, cx)
+            // The sign-in or station screen opens at its top, whatever the
+            // pages left (a disconnect, a sign-out, a failed link).
+            if self.drew_console {
+                self.entry_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            }
+            if self.phase == Phase::SignIn && self.station.local.is_some() {
+                station::render(self, cx)
+            } else {
+                sign_in::render(self, cx)
+            }
         };
+        self.drew_console = in_console;
 
         // Bottom right, above the status bar and left of the page's side
         // panel (tag detail, trend picker): clear of headers and controls.
@@ -415,14 +423,12 @@ impl Render for Console {
             .child(body)
             // Over the navbar or the sign-in screen's top, under toasts
             // and overlays.
-            .when(window_controls::SHOWN, |this| {
-                this.child(window_controls::render(
-                    in_console,
-                    self.navbar_gap.get(),
-                    window,
-                    cx,
-                ))
-            })
+            .child(window_controls::render(
+                in_console,
+                self.navbar_gap.get(),
+                window,
+                cx,
+            ))
             .when(!self.toasts.is_empty(), |this| {
                 this.child(
                     AnyView::from(self.views.toasts.clone()).cached(
@@ -507,6 +513,7 @@ pub(crate) fn page(
         console.meter.borrow_mut().expect_frame(Instant::now());
     }
     div()
+        .debug_selector(|| "page".into())
         .relative()
         .size_full()
         .flex()
@@ -763,6 +770,7 @@ pub(crate) fn page_header(
 ) -> Div {
     let theme = theme(cx);
     div()
+        .debug_selector(|| "page-header".into())
         .flex()
         .flex_none()
         .items_center()

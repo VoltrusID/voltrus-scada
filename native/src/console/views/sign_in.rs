@@ -1,12 +1,12 @@
 //! The sign-in card, and the new-password card the server may ask for first.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, FontWeight, div, px};
+use gpui::{AnyElement, Context, Div, FontWeight, ScrollHandle, div, px};
 use vt_ui::Icon;
 use vt_ui::components::{Button, field};
 use vt_ui::theme::*;
 
-use super::{host, station, window_controls};
+use super::{host, station};
 use crate::console::{Console, Phase};
 
 /// Why the server wants a new password, in the web client's words.
@@ -183,6 +183,7 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
         .children(methods)
         .child(
             div()
+                .debug_selector(|| "sign-in-lock".into())
                 .flex()
                 .items_start()
                 .gap(SPACE_3)
@@ -203,53 +204,93 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                 })),
         );
 
-    div()
-        .id("sign-in")
-        .size_full()
+    let brand = div()
         .flex()
         .flex_col()
         .items_center()
-        .justify_center()
+        .gap(SPACE_5)
+        .debug_selector(|| "sign-in-brand".into())
+        .child(super::brand::scada_mark(px(64.0)))
+        .child(
+            div()
+                .text_size(FONT_TITLE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(crate::console::shell::product_name(console)),
+        )
+        .children(
+            crate::console::shell::product_subtitle(console).map(|subtitle| {
+                div()
+                    .text_size(FONT_CAPTION)
+                    .text_color(theme.fg_muted)
+                    .child(subtitle)
+            }),
+        )
+        .children(edition);
+    // Studio beside the sign-in card: engineer here, or sign in to a server.
+    let cards = div()
+        .flex()
         .gap(SPACE_8)
-        .when(window_controls::SHOWN, |this| this.pt(TITLE_BAR_HEIGHT))
+        .child(slot(card))
+        .children(studio_card.map(slot));
+    screen(
+        "sign-in",
+        &console.entry_scroll,
+        &theme,
+        vec![
+            brand.into_any_element(),
+            cards.into_any_element(),
+            version(&theme),
+        ],
+    )
+}
+
+/// A card in a row of cards, as tall as its own content. A row aligning
+/// its cards to the top (`items_start`) lays them out taller than that
+/// in this GPUI (the sign-in card ran past the window's bottom), so the
+/// row stretches a column per card and the card sits at its top.
+fn slot(card: impl IntoElement) -> Div {
+    div().flex().flex_col().child(card)
+}
+
+/// The console's version, under a screen's cards.
+pub(super) fn version(theme: &Theme) -> AnyElement {
+    div()
+        .text_size(FONT_CAPTION)
+        .text_color(theme.fg_dim)
+        .child(concat!("Voltrus SCADA console ", env!("CARGO_PKG_VERSION")))
+        .into_any_element()
+}
+
+/// The sign-in and station screens' frame: `parts` in a column, centred
+/// in the window when they fit, else from the top and scrolling (never
+/// centred past the window's top edge, under the title bar). The column
+/// starts below the title bar, which takes the window's double click.
+pub(super) fn screen(
+    id: &'static str,
+    scroll: &ScrollHandle,
+    theme: &Theme,
+    parts: Vec<AnyElement>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .debug_selector(|| "entry-screen".into())
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
         .bg(theme.chrome)
         .child(
             div()
+                .w_full()
+                .min_h_full()
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(SPACE_5)
-                .child(super::brand::scada_mark(px(64.0)))
-                .child(
-                    div()
-                        .text_size(FONT_TITLE)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(crate::console::shell::product_name(console)),
-                )
-                .children(
-                    crate::console::shell::product_subtitle(console).map(|subtitle| {
-                        div()
-                            .text_size(FONT_CAPTION)
-                            .text_color(theme.fg_muted)
-                            .child(subtitle)
-                    }),
-                )
-                .children(edition),
-        )
-        // Studio beside the sign-in card: engineer here, or sign in to a server.
-        .child(
-            div()
-                .flex()
-                .items_start()
+                .justify_center()
                 .gap(SPACE_8)
-                .child(card)
-                .children(studio_card),
-        )
-        .child(
-            div()
-                .text_size(FONT_CAPTION)
-                .text_color(theme.fg_dim)
-                .child(concat!("Voltrus SCADA console ", env!("CARGO_PKG_VERSION"))),
+                .pt(TITLE_BAR_HEIGHT)
+                .pb(SPACE_10)
+                .px(SPACE_8)
+                .children(parts),
         )
         .into_any_element()
 }

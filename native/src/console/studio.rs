@@ -13,21 +13,47 @@
 //! (`voltrus_scada_native::studio`).
 
 use std::path::{Path, PathBuf};
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use gpui::{Context, PathPromptOptions, Window};
 use serde::{Deserialize, Serialize};
 use voltrus_scada_native::connect;
-use voltrus_scada_native::studio::{self, Prepared, Project, Runtime};
+use voltrus_scada_native::studio::{self, Cancel, Prepared, Project, Runtime};
 
 use super::{Console, Page, station};
 
 /// Whether a project is open: the Project page is offered only then
 /// (`pages::opens` has no console at hand).
+#[cfg(not(test))]
 static OPEN: AtomicBool = AtomicBool::new(false);
 
+#[cfg(not(test))]
 pub fn is_open() -> bool {
     OPEN.load(Ordering::Relaxed)
+}
+
+#[cfg(not(test))]
+fn set_open(open: bool) {
+    OPEN.store(open, Ordering::Relaxed);
+}
+
+// Tests run side by side on threads of one process: each test's console
+// keeps its own flag.
+#[cfg(test)]
+thread_local! {
+    static OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub fn is_open() -> bool {
+    OPEN.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn set_open(open: bool) {
+    OPEN.with(|flag| flag.set(open));
 }
 
 /// How many recent projects the sign-in card lists.
@@ -44,6 +70,11 @@ pub struct Studio {
     /// What runs now (starting, saving, reloading, stopping), for the card
     /// and the Project page.
     pub work: Option<String>,
+    /// A project closing: its files being saved, then its runtime stopped.
+    pub closing: Option<Closing>,
+    /// The project whose files the last close could not save: the sign-in
+    /// card offers to open it again (its runtime kept the changes).
+    pub reopen: Option<PathBuf>,
     /// Why the last Studio action failed.
     pub error: Option<String>,
     /// What the last action did (saved, loaded), for the Project page.
@@ -123,6 +154,47 @@ pub fn listen_for_urls(cx: &mut Context<Console>) -> gpui::Task<()> {
             }
         }
     })
+}
+
+/// A project closing (`close`): what it does now, since when, and the
+/// switch that stops it (*Force close*).
+pub struct Closing {
+    pub name: String,
+    pub step: CloseStep,
+    pub since: Instant,
+    pub cancel: Cancel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseStep {
+    /// `voltrus project export`, at most [`studio::SAVE_LIMIT`].
+    Saving,
+    /// The runtime asked to stop, killed after its grace period.
+    Stopping,
+}
+
+/// How long a close runs before the sign-in card offers *Force close*.
+pub const FORCE_AFTER: Duration = Duration::from_secs(5);
+
+impl Closing {
+    /// What the card says, with the seconds once it takes a while.
+    pub fn text(&self) -> String {
+        let seconds = self.since.elapsed().as_secs();
+        let step = match self.step {
+            CloseStep::Saving => format!("Saving {} to its files…", self.name),
+            CloseStep::Stopping => format!("Stopping {}'s runtime…", self.name),
+        };
+        if seconds >= 3 {
+            format!("{step} {seconds} s")
+        } else {
+            step
+        }
+    }
+
+    /// *Force close* is offered.
+    pub fn forceable(&self) -> bool {
+        !self.cancel.is_cancelled() && self.since.elapsed() >= FORCE_AFTER
+    }
 }
 
 /// An open project and its runtime.
@@ -290,6 +362,7 @@ fn start(console: &mut Console, project: Project, simulate: bool, cx: &mut Conte
         return;
     }
     console.studio.error = None;
+    console.studio.reopen = None;
     console.studio.notice = None;
     console.studio.work = Some(format!("Starting {}…", project.name()));
     console.studio.remember(&project.root);
@@ -332,7 +405,7 @@ fn start(console: &mut Console, project: Project, simulate: bool, cx: &mut Conte
                     prepared: Some(prepared),
                     runtime: Some(runtime),
                 });
-                OPEN.store(true, Ordering::Relaxed);
+                set_open(true);
                 // The Project page, unless the command line asked for another.
                 console.pending_page.get_or_insert(Page::Project);
                 station::open(console, cx);
@@ -344,9 +417,13 @@ fn start(console: &mut Console, project: Project, simulate: bool, cx: &mut Conte
     .detach();
 }
 
-/// Close the open project: its files are saved, the session ends and the
-/// runtime stops, off the UI thread; then `next` opens, or the sign-in card
-/// shows.
+/// Close the open project: its files are saved (at most
+/// [`studio::SAVE_LIMIT`]), the session ends and the runtime stops (at
+/// most its grace period), off the UI thread, with the step and the time on
+/// the sign-in card and *Force close* after [`FORCE_AFTER`]; then `next`
+/// opens, or the sign-in card shows. Files that could not be saved are
+/// said, and the card offers to open the project again: its runtime keeps
+/// the changes.
 pub fn close(
     console: &mut Console,
     next: Option<(Project, bool)>,
@@ -369,25 +446,58 @@ pub fn close(
     let Some(open) = console.studio.open.take() else {
         return;
     };
-    OPEN.store(false, Ordering::Relaxed);
+    set_open(false);
+    let cancel = Cancel::new();
+    let closing = Closing {
+        name: open.project.name(),
+        step: CloseStep::Saving,
+        since: Instant::now(),
+        cancel: cancel.clone(),
+    };
     console.studio.inspection = None;
-    console.studio.work = Some(format!("Saving and closing {}…", open.project.name()));
+    console.studio.error = None;
+    console.studio.reopen = None;
+    console.studio.work = Some(closing.text());
+    console.studio.closing = Some(closing);
     console.studio.notice = None;
     // The session ends before the runtime does (sign-out also leaves local
     // station mode).
     console.sign_out(window, cx);
     console.station.dir = console.studio.station_dir.take();
     station::leave(console, cx);
+    tick_closing(cx);
     let server = console.studio.server.clone();
     cx.spawn(async move |this, cx| {
-        let saved = cx
+        let root = open.project.root.clone();
+        let saving = cancel.clone();
+        let (saved, open) = cx
             .background_executor()
-            .spawn(async move { stop(server.as_deref(), open) })
+            .spawn(async move {
+                let saved = save_files(server.as_deref(), &open, Some(&saving));
+                (saved, open)
+            })
             .await;
         let _ = this.update(cx, |console, cx| {
+            if let Some(closing) = &mut console.studio.closing {
+                closing.step = CloseStep::Stopping;
+                console.studio.work = Some(closing.text());
+            }
+            cx.notify();
+        });
+        cx.background_executor()
+            .spawn(async move { stop_runtime(open, Some(&cancel)) })
+            .await;
+        let _ = this.update(cx, |console, cx| {
+            let closing = console.studio.closing.take();
             console.studio.work = None;
             if let Err(error) = saved {
-                console.studio.error = Some(error);
+                let name = closing.map(|closing| closing.name).unwrap_or_default();
+                eprintln!("voltrus-native: studio: closing {name}: {error}");
+                console.studio.error = Some(unsaved(&name, &error));
+                console.studio.reopen = Some(root);
+                cx.notify();
+                // A restart does not go on over files it could not save.
+                return;
             }
             match next {
                 Some((project, simulate)) => start(console, project, simulate, cx),
@@ -398,22 +508,82 @@ pub fn close(
     .detach();
 }
 
-/// Save the files and stop the runtime, blocking.
-fn stop(server: Option<&Path>, mut open: Open) -> Result<(), String> {
-    let saved = match server {
-        Some(server) => studio::save(server, &open.project).map(|_| ()),
-        None => Ok(()),
-    };
-    if let Some(mut runtime) = open.runtime.take() {
-        runtime.stop();
+/// Why a close left the files as they were, and what to do.
+fn unsaved(name: &str, error: &str) -> String {
+    format!(
+        "{name} is closed, but its files were not saved: {error}. \
+         Its runtime keeps the changes: open {name} again and use Save to files."
+    )
+}
+
+/// While a project closes, its step and time on the card, once a second.
+fn tick_closing(cx: &mut Context<Console>) {
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let going = this
+                .update(cx, |console, cx| {
+                    let Some(closing) = &console.studio.closing else {
+                        return false;
+                    };
+                    console.studio.work = Some(closing.text());
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !going {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+/// *Force close*: the save and the runtime's grace period stop at once.
+pub fn force_close(console: &mut Console, cx: &mut Context<Console>) {
+    if let Some(closing) = &console.studio.closing {
+        closing.cancel.cancel();
+        cx.notify();
     }
+}
+
+/// The sign-in card's *Open again* after a close that could not save.
+pub fn reopen(console: &mut Console, cx: &mut Context<Console>) {
+    if let Some(root) = console.studio.reopen.take() {
+        open_path(console, root, cx);
+    }
+}
+
+/// Save the open project's files, blocking: at most
+/// [`studio::SAVE_LIMIT`], and until `cancel`.
+fn save_files(server: Option<&Path>, open: &Open, cancel: Option<&Cancel>) -> Result<(), String> {
+    match server {
+        Some(server) => {
+            studio::save_within(server, &open.project, studio::SAVE_LIMIT, cancel).map(|_| ())
+        }
+        None => Ok(()),
+    }
+}
+
+/// Stop the project's runtime, blocking: at most its grace period, and
+/// until `cancel`.
+fn stop_runtime(mut open: Open, cancel: Option<&Cancel>) {
+    if let Some(mut runtime) = open.runtime.take() {
+        runtime.stop_within(cancel);
+    }
+}
+
+/// Save the files and stop the runtime, blocking.
+fn stop(server: Option<&Path>, open: Open) -> Result<(), String> {
+    let saved = save_files(server, &open, None);
+    stop_runtime(open, None);
     saved
 }
 
 /// The console quits: save the open project and stop its runtime, blocking.
 pub fn shutdown(console: &mut Console) {
     if let Some(open) = console.studio.open.take() {
-        OPEN.store(false, Ordering::Relaxed);
+        set_open(false);
         if let Err(error) = stop(console.studio.server.as_deref(), open) {
             eprintln!("voltrus-native: studio: {error}");
         }
@@ -558,4 +728,18 @@ pub fn suppress(
     studio::suppress(&open.project, rule, at, reason)?;
     inspect(console, cx);
     Ok(())
+}
+
+/// A project open in the console as Studio opens one, without its runtime
+/// (tests): the Project page shows next.
+#[cfg(test)]
+pub(crate) fn open_without_runtime(console: &mut Console, project: Project) {
+    console.studio.open = Some(Open {
+        project,
+        simulate: false,
+        prepared: None,
+        runtime: None,
+    });
+    set_open(true);
+    console.pending_page = Some(Page::Project);
 }

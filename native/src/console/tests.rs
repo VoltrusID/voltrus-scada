@@ -864,3 +864,256 @@ fn trended_and_mimic_trend_tags_get_their_history_fetched(cx: &mut TestAppContex
     h.update(|console, _, _| console.set_mimic_trend([6, 2].into_iter().collect()));
     assert!(h.commands().is_empty());
 }
+
+/// A new Studio project in a scratch folder, removed when dropped.
+struct ScratchProject(std::path::PathBuf);
+
+impl ScratchProject {
+    fn new(name: &str) -> (Self, voltrus_scada_native::studio::Project) {
+        let root = std::env::temp_dir().join(format!(
+            "voltrus-native-console-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let project = voltrus_scada_native::studio::Project::create(&root).expect("a project");
+        (Self(root), project)
+    }
+}
+
+impl Drop for ScratchProject {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Where the sign-in screen's parts are, in a window `height` tall.
+fn assert_sign_in_fits(h: &mut Harness, height: f32) {
+    let brand = h.cx.debug_bounds("sign-in-brand").expect("the brand");
+    let card = h.cx.debug_bounds("sign-in-card").expect("the sign-in card");
+    let fields =
+        h.cx.debug_bounds("sign-in-lock")
+            .expect("the card's last line");
+    // Below the title bar (the traffic lights, the double-click strip).
+    assert!(
+        brand.top() >= vt_ui::theme::TITLE_BAR_HEIGHT - px(0.5),
+        "{height}: the brand {brand:?} is under the title bar"
+    );
+    // As tall as its content, not stretched past it.
+    assert!(
+        card.bottom() <= fields.bottom() + px(80.0),
+        "{height}: the card {card:?} runs on past its content {fields:?}"
+    );
+}
+
+#[gpui::test]
+fn the_sign_in_screen_opens_at_its_top_after_a_disconnect(cx: &mut TestAppContext) {
+    let mut h = Harness::new(cx);
+    // Room for it all: centred, under the title bar.
+    h.cx.simulate_resize(size(px(1000.0), px(900.0)));
+    h.draw();
+    assert_sign_in_fits(&mut h, 900.0);
+    // Less room: from the top, scrolling, never past the window's top.
+    h.cx.simulate_resize(size(px(1000.0), px(480.0)));
+    h.draw();
+    assert_sign_in_fits(&mut h, 480.0);
+    let max = h.update(|console, _, _| console.entry_scroll.max_offset());
+    assert!(max.height > px(0.0), "the screen scrolls in a short window");
+    h.update(|console, _, _| {
+        console
+            .entry_scroll
+            .set_offset(gpui::point(px(0.0), -max.height));
+    });
+    h.draw();
+    assert!(h.update(|console, _, _| console.entry_scroll.offset().y) < px(0.0));
+
+    // The top strip takes the title bar's double click (zoom, or on macOS
+    // what System Settings says).
+    let strip =
+        h.cx.debug_bounds("title-bar-drag")
+            .expect("the title bar strip");
+    assert!(
+        strip.top() <= px(0.5) && strip.size.height >= vt_ui::theme::TITLE_BAR_HEIGHT - px(0.5)
+    );
+
+    // Signed in, then disconnected: the screen is back at its top.
+    h.sign_in("admin");
+    h.draw();
+    h.draw();
+    let gap =
+        h.cx.debug_bounds("title-bar-drag")
+            .expect("the navbar's empty middle");
+    assert!(
+        gap.size.width > px(0.0) && gap.bottom() <= vt_ui::theme::TITLE_BAR_HEIGHT + px(0.5),
+        "{gap:?}"
+    );
+    h.update(|console, window, cx| console.sign_out(window, cx));
+    h.draw();
+    assert_eq!(
+        h.update(|console, _, _| console.entry_scroll.offset().y),
+        px(0.0),
+        "the sign-in screen opens scrolled to the top"
+    );
+    assert_sign_in_fits(&mut h, 480.0);
+
+    // A link that fails ends the session too (the station screen's way).
+    h.update(|console, _, _| {
+        console
+            .entry_scroll
+            .set_offset(gpui::point(px(0.0), px(-40.0)));
+    });
+    h.sign_in("admin");
+    h.draw();
+    h.event(Event::Link(Link::Failed("Not authorised: revoked".into())));
+    h.update(|console, window, cx| console.sign_out(window, cx));
+    h.draw();
+    assert_eq!(
+        h.update(|console, _, _| console.entry_scroll.offset().y),
+        px(0.0)
+    );
+}
+
+/// The page on show fills the page area (between the navbar and the status
+/// bar) and draws its header, where it has one.
+fn assert_page_shows(h: &mut Harness, page: pages::Page, window: gpui::Size<Pixels>) {
+    let id = pages::spec(page).id;
+    let area = h.cx.debug_bounds("page").expect("the page");
+    let top = vt_ui::theme::TITLE_BAR_HEIGHT;
+    let bottom = window.height - vt_ui::theme::STATUS_BAR_HEIGHT;
+    assert!(
+        (area.top() - top).abs() < px(8.0)
+            && (area.bottom() - bottom).abs() < px(8.0)
+            && area.size.width >= window.width - px(1.0),
+        "{id}: the page {area:?} does not fill the page area {top:?}..{bottom:?}"
+    );
+    // Pages made of their own sections draw no common header.
+    if !matches!(
+        page,
+        pages::Page::DataManager | pages::Page::Mimic | pages::Page::Dashboard
+    ) {
+        let header = h.cx.debug_bounds("page-header");
+        assert!(
+            header.is_some_and(|header| header.top() >= top - px(1.0)
+                && header.bottom() <= bottom
+                && header.size.height > px(0.0)),
+            "{id}: no header on show: {header:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn every_page_shows_its_content_with_a_studio_project_open(cx: &mut TestAppContext) {
+    let (_scratch, project) = ScratchProject::new("pages");
+    let window = size(px(1000.0), px(630.0));
+    let mut h = Harness::new(cx);
+    h.cx.simulate_resize(window);
+    h.update(|console, _, _| super::studio::open_without_runtime(console, project));
+    h.sign_in("admin");
+    h.draw();
+    assert_eq!(h.update(|console, _, _| console.page), pages::Page::Project);
+    assert!(
+        h.cx.debug_bounds("studio-deploy").is_some(),
+        "the Project page draws its cards"
+    );
+    assert_page_shows(&mut h, pages::Page::Project, window);
+    let open: Vec<pages::Page> = h.update(|console, _, _| {
+        pages::PAGES
+            .iter()
+            .filter(|spec| pages::opens(spec, console.role()))
+            .map(|spec| spec.page)
+            .collect()
+    });
+    assert!(open.contains(&pages::Page::Project));
+    for page in open {
+        h.update(|console, window, cx| console.show(page, window, cx));
+        h.draw();
+        assert_page_shows(&mut h, page, window);
+    }
+
+    // Signed out and in again (as *Simulate devices* restarts the
+    // runtime): the Project page shows again.
+    h.update(|console, window, cx| console.sign_out(window, cx));
+    h.draw();
+    h.update(|console, _, _| console.pending_page = Some(pages::Page::Project));
+    h.sign_in("admin");
+    h.draw();
+    assert_page_shows(&mut h, pages::Page::Project, window);
+    assert!(h.cx.debug_bounds("studio-deploy").is_some());
+}
+
+#[test]
+fn the_warm_up_never_draws_the_page_on_show() {
+    use pages::Page;
+    // The page on show waits in the queue (switched to while it waited).
+    let mut queue = vec![Page::Alarms, Page::Tags];
+    assert_eq!(
+        super::warm::next(&mut queue, Page::Tags),
+        Some(Page::Alarms)
+    );
+    assert_eq!(super::warm::next(&mut queue, Page::Tags), None);
+    let mut queue = vec![Page::Alarms, Page::Tags];
+    assert_eq!(
+        super::warm::next(&mut queue, Page::Overview),
+        Some(Page::Tags)
+    );
+    assert_eq!(
+        super::warm::next(&mut queue, Page::Overview),
+        Some(Page::Alarms)
+    );
+    assert_eq!(super::warm::next(&mut queue, Page::Overview), None);
+}
+
+#[gpui::test]
+fn closing_a_studio_project_that_hangs_can_be_forced_and_says_so(cx: &mut TestAppContext) {
+    let (scratch, project) = ScratchProject::new("close");
+    // A server whose `project export` never ends.
+    let server = scratch.0.join("hangs.sh");
+    std::fs::write(&server, "#!/bin/sh\nsleep 600\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut h = Harness::new(cx);
+    h.update(|console, _, _| {
+        console.studio.server = Some(server.clone());
+        super::studio::open_without_runtime(console, project);
+    });
+    h.sign_in("admin");
+    h.update(|console, window, cx| {
+        super::studio::close(console, None, window, cx);
+        let closing = console.studio.closing.as_ref().expect("closing");
+        assert_eq!(closing.step, super::studio::CloseStep::Saving);
+        assert!(
+            console
+                .studio
+                .work
+                .as_deref()
+                .is_some_and(|work| work.starts_with("Saving ")),
+            "{:?}",
+            console.studio.work
+        );
+        assert_eq!(console.phase, Phase::SignIn);
+        // *Force close*, before the save could finish by itself.
+        super::studio::force_close(console, cx);
+    });
+    let since = Instant::now();
+    h.cx.run_until_parked();
+    assert!(
+        since.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        since.elapsed()
+    );
+    h.draw();
+    h.update(|console, _, _| {
+        assert!(console.studio.closing.is_none(), "the close is over");
+        assert!(console.studio.work.is_none(), "{:?}", console.studio.work);
+        assert!(console.studio.open.is_none());
+        let error = console.studio.error.clone().unwrap_or_default();
+        assert!(
+            error.contains("files were not saved") && error.contains("was stopped"),
+            "{error}"
+        );
+        assert!(console.studio.reopen.is_some(), "it can be opened again");
+    });
+    assert!(h.cx.debug_bounds("studio-reopen").is_some());
+}

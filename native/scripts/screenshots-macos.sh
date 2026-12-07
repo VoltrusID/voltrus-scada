@@ -133,6 +133,11 @@ shots=(
   # runtime, on the From manuals page (Spec → SCADA): signed out, and with a
   # recorded generate answer under review (studio-manuals-review*).
   "studio-manuals|--window 1440x1000 --project @PROJECT@ --page manuals --appearance dark"
+  # The Project page of a new project, and the sign-in screen, in a window
+  # as short as a 13" MacBook's half screen: neither may come out empty or
+  # shifted under the traffic lights.
+  "studio-project|--window 1000x630 --project @PROJECT@ --page project --appearance dark"
+  "sign-in-short|--window 1000x630 --appearance dark"
   "studio-manuals-review|--window 1440x1000 --project @PROJECT@ --page manuals --appearance dark"
   "studio-manuals-review-light|--window 1440x1000 --project @PROJECT@ --page manuals --appearance light"
 )

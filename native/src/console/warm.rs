@@ -19,7 +19,11 @@ use super::{Console, Phase, pages};
 /// with a layer over it that takes every mouse event: nothing of it is
 /// seen, hovered or clicked. Put it before the shown page.
 pub(crate) fn hidden(view: Entity<CachedView>, size: Size<Pixels>) -> AnyElement {
+    // Its own element id: without it the hidden view's cached frame is
+    // keyed as the page slot's (the same view at the same place and size),
+    // and the slot could replay the transparent warm-up frame, a blank page.
     div()
+        .id("warm")
         .absolute()
         .top(TITLE_BAR_HEIGHT)
         .left_0()
@@ -35,6 +39,19 @@ pub(crate) fn hidden(view: Entity<CachedView>, size: Size<Pixels>) -> AnyElement
         )
         .child(div().id("warm-shield").absolute().inset_0().occlude())
         .into_any_element()
+}
+
+/// The next page of `queue` to warm, never `shown`, the page on show (it
+/// was switched to while it waited): it is drawn in its slot already, and
+/// a transparent copy of the same view in the same frame is at best wasted
+/// work.
+pub(crate) fn next(queue: &mut Vec<pages::Page>, shown: pages::Page) -> Option<pages::Page> {
+    let page = queue.pop()?;
+    if page == shown {
+        queue.pop()
+    } else {
+        Some(page)
+    }
 }
 
 impl Console {
@@ -60,7 +77,7 @@ impl Console {
         if self.phase != Phase::Console {
             return None;
         }
-        let Some(page) = self.warm.pop() else {
+        let Some(page) = next(&mut self.warm, self.page) else {
             self.meter.borrow_mut().set_warming(false);
             return None;
         };
