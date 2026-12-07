@@ -151,12 +151,36 @@ pub struct CreateDnp3PointRequest {
     pub display_name: String,
     #[serde(default = "default_float64")]
     pub data_type: String,
-    #[serde(default)]
+    /// Multiplier applied to the raw value. Defaults to 1: a point created
+    /// without one reads what the outstation sends, not zero.
+    #[serde(default = "default_scale")]
     pub scale: f64,
     #[serde(default)]
     pub deadband: f64,
 }
 
+fn default_scale() -> f64 {
+    1.0
+}
+
 fn default_true() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_created_without_scale_reads_the_raw_value() {
+        let req: CreateDnp3PointRequest =
+            serde_json::from_str(r#"{"group_num":30,"variation":1,"point_index":0,"name":"p"}"#)
+                .unwrap();
+        assert_eq!(req.scale, 1.0);
+        let req: CreateDnp3PointRequest = serde_json::from_str(
+            r#"{"group_num":30,"variation":1,"point_index":0,"name":"p","scale":0.1}"#,
+        )
+        .unwrap();
+        assert_eq!(req.scale, 0.1);
+    }
 }

@@ -483,6 +483,8 @@ pub async fn scan_network(
     responses(
         (status = 200, body = Dnp3ActionResponse),
         (status = 403),
+        (status = 409, description = "The device has no connected poller"),
+        (status = 502, description = "The outstation did not answer the poll"),
     ),
     tag = "DNP3",
     security(("api_key" = []), ("cookie_auth" = []))
@@ -496,13 +498,21 @@ pub async fn trigger_integrity(
         return Err(AppError::forbidden("Admin access required"));
     }
 
-    // Verify device exists
     let device = state.storage.get_dnp3_device(id).await?;
     device.ok_or_else(|| AppError::not_found("Device not found"))?;
 
-    Ok(Json(
-        json!({ "ok": true, "message": "Integrity poll triggered" }),
-    ))
+    // Through the poller's own session: outstations often take one master.
+    match crate::dnp3::commands::integrity_via_poller(&format!("dnp3_{id}")).await {
+        Some(Ok(points)) => Ok(Json(json!({
+            "ok": true,
+            "message": format!("Integrity poll done: {points} points"),
+            "points": points,
+        }))),
+        Some(Err(e)) => Err(AppError::bad_gateway(e)),
+        None => Err(AppError::conflict(
+            "The device is not connected: enable it and wait for its poller to connect",
+        )),
+    }
 }
 
 /// POST /api/v1/dnp3/devices/{id}/freeze
@@ -513,8 +523,8 @@ pub async fn trigger_integrity(
         ("id" = i64, Path, description = "Device ID")
     ),
     responses(
-        (status = 200, body = Dnp3ActionResponse),
         (status = 403),
+        (status = 501, description = "Counter freeze is not implemented yet"),
     ),
     tag = "DNP3",
     security(("api_key" = []), ("cookie_auth" = []))
@@ -523,16 +533,20 @@ pub async fn trigger_freeze(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(id): Path<i64>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Json<serde_json::Value>, AppError> {
     if user.role != "admin" {
         return Err(AppError::forbidden("Admin access required"));
     }
 
-    // Verify device exists
     let device = state.storage.get_dnp3_device(id).await?;
     device.ok_or_else(|| AppError::not_found("Device not found"))?;
 
-    Ok(Json(json!({ "ok": true, "message": "Freeze triggered" })))
+    // This used to answer "Freeze triggered" without sending anything. Say
+    // so plainly until counter freeze is implemented in the master.
+    Err(AppError(anyhow::Error::new(super::Rejected(
+        axum::http::StatusCode::NOT_IMPLEMENTED,
+        "Counter freeze is not implemented for DNP3 devices yet".into(),
+    ))))
 }
 
 /// GET /api/v1/dnp3/group-variations

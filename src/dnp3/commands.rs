@@ -16,18 +16,30 @@ use crate::dnp3::application::{AnalogCommand, Control, Crob};
 use crate::dnp3::master::OperateMode;
 use crate::models::WriteResult;
 
-pub struct Dnp3Command {
-    pub control: Control,
-    pub mode: OperateMode,
-    pub reply: oneshot::Sender<WriteResult>,
+/// What a caller asks of the poller's session.
+pub enum Dnp3Request {
+    /// Run a control.
+    Operate {
+        control: Control,
+        mode: OperateMode,
+        reply: oneshot::Sender<WriteResult>,
+    },
+    /// Run an integrity poll (class 1, 2, 3 and 0) now and publish it. The
+    /// reply is the number of points the outstation reported.
+    IntegrityPoll {
+        reply: oneshot::Sender<Result<usize, String>>,
+    },
 }
 
-static SESSIONS: LazyLock<DashMap<String, mpsc::Sender<Dnp3Command>>> = LazyLock::new(DashMap::new);
+static SESSIONS: LazyLock<DashMap<String, mpsc::Sender<Dnp3Request>>> = LazyLock::new(DashMap::new);
+
+/// How long a caller waits for the poller to answer a request.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Keeps a poller's command channel registered while it lives.
 pub struct Registration {
     key: String,
-    tx: mpsc::Sender<Dnp3Command>,
+    tx: mpsc::Sender<Dnp3Request>,
 }
 
 impl Drop for Registration {
@@ -36,7 +48,7 @@ impl Drop for Registration {
     }
 }
 
-pub fn register(device_key: &str) -> (Registration, mpsc::Receiver<Dnp3Command>) {
+pub fn register(device_key: &str) -> (Registration, mpsc::Receiver<Dnp3Request>) {
     let (tx, rx) = mpsc::channel(8);
     SESSIONS.insert(device_key.to_string(), tx.clone());
     (
@@ -57,14 +69,14 @@ pub async fn operate_via_poller(
 ) -> Option<WriteResult> {
     let tx = SESSIONS.get(device_key)?.clone();
     let (reply, rx) = oneshot::channel();
-    tx.send(Dnp3Command {
+    tx.send(Dnp3Request::Operate {
         control,
         mode,
         reply,
     })
     .await
     .ok()?;
-    match tokio::time::timeout(Duration::from_secs(15), rx).await {
+    match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
         Ok(Ok(r)) => Some(r),
         Ok(Err(_)) => Some(WriteResult {
             success: false,
@@ -79,6 +91,20 @@ pub async fn operate_via_poller(
             latency_ms: 0,
         }),
     }
+}
+
+/// Run an integrity poll on the poller session for `device_key`
+/// (`dnp3_<id>`). `None` when no poller is connected; otherwise the number of
+/// points reported, or why it failed.
+pub async fn integrity_via_poller(device_key: &str) -> Option<Result<usize, String>> {
+    let tx = SESSIONS.get(device_key)?.clone();
+    let (reply, rx) = oneshot::channel();
+    tx.send(Dnp3Request::IntegrityPoll { reply }).await.ok()?;
+    Some(match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err("DNP3 poller dropped the request (connection lost)".into()),
+        Err(_) => Err("DNP3 integrity poll timeout (15s)".into()),
+    })
 }
 
 /// Build the control for writing `value` to the tag described by

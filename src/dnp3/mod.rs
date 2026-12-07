@@ -152,14 +152,17 @@ async fn try_poll(
     let mut next_integrity = Instant::now() + integrity_every;
 
     loop {
-        if let Some(cmd) = session.idle_until(next_scan, &mut commands).await? {
-            let result = session.operate(cmd.control, cmd.mode).await;
-            match result {
+        match session.idle_until(next_scan, &mut commands).await? {
+            Some(commands::Dnp3Request::Operate {
+                control,
+                mode,
+                reply,
+            }) => match session.operate(control, mode).await {
                 Ok(r) => {
-                    let _ = cmd.reply.send(r);
+                    let _ = reply.send(r);
                 }
                 Err(e) => {
-                    let _ = cmd.reply.send(crate::models::WriteResult {
+                    let _ = reply.send(crate::models::WriteResult {
                         success: false,
                         device_response: None,
                         error: Some(format!("DNP3 link failure: {e}")),
@@ -167,7 +170,21 @@ async fn try_poll(
                     });
                     return Err(e);
                 }
+            },
+            Some(commands::Dnp3Request::IntegrityPoll { reply }) => {
+                match session.integrity_poll().await {
+                    Ok(points) => {
+                        publish(config, cache, &points, Publish::Integrity).await;
+                        next_integrity = Instant::now() + integrity_every;
+                        let _ = reply.send(Ok(points.len()));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(format!("DNP3 link failure: {e}")));
+                        return Err(e);
+                    }
+                }
             }
+            None => {}
         }
         let unsolicited = session.take_unsolicited();
         publish(config, cache, &unsolicited, Publish::Changes).await;

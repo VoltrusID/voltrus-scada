@@ -318,3 +318,56 @@ fn points_map_to_configured_tags() {
     assert_eq!(m.get("relay"), Some(&2.0));
     assert_eq!(m.get("di"), None);
 }
+
+/// The integrity endpoint runs the poll on the running poller's session and
+/// publishes it; without a poller there is nothing to ask.
+#[tokio::test]
+async fn integrity_poll_runs_on_the_poller_session() {
+    use crate::models::{Dnp3DeviceConfig, Dnp3PointConfig};
+
+    assert!(
+        crate::dnp3::commands::integrity_via_poller("dnp3_no_such_device")
+            .await
+            .is_none()
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let outstation = serve(listener, quiet()).await;
+    outstation.update(|db| db.set_analog_input(2, 777));
+    let config = Dnp3DeviceConfig {
+        id: "dnp3_integrity_test".into(),
+        ip: "127.0.0.1".into(),
+        port,
+        master_address: 1,
+        outstation_address: 10,
+        event_scan_interval_ms: Some(60_000),
+        enable_unsolicited: false,
+        integrity_poll_interval_secs: 0,
+        points: vec![Dnp3PointConfig {
+            group_num: 30,
+            variation: 1,
+            point_index: 2,
+            name: "ai2".into(),
+            scale: 1.0,
+        }],
+    };
+    let cache = crate::cache::DeviceCache::new();
+    let poller = tokio::spawn(crate::dnp3::poll_dnp3_device(config, cache.clone()));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let result = loop {
+        if let Some(r) = crate::dnp3::commands::integrity_via_poller("dnp3_integrity_test").await {
+            break r;
+        }
+        assert!(Instant::now() < deadline, "the poller never connected");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let points = result.unwrap();
+    assert!(points > 0, "the outstation reported points");
+    assert_eq!(
+        cache.get_device_metric("dnp3_integrity_test", "ai2").await,
+        Some(777.0)
+    );
+    poller.abort();
+}

@@ -435,6 +435,7 @@ async fn insert_write(
         ..
     } = checked;
     let now = crate::timeutil::now_secs();
+    let max_retries = crate::command_queue::max_retries_for(&target.protocol);
     let cmd = Command {
         id: command_id,
         data_source_id: req.tag_id,
@@ -445,7 +446,7 @@ async fn insert_write(
         policy: req.policy,
         scheduled_at: req.scheduled_at,
         retry_count: 0,
-        max_retries: 3,
+        max_retries,
         error_message: None,
         created_at: now,
         sent_at: None,
