@@ -315,11 +315,21 @@ impl Dnp3MasterSession {
     }
 
     /// SELECT then OPERATE, or DIRECT OPERATE, one CROB or analog output.
+    ///
+    /// Refused while this node is the passive one of a redundant pair, checked
+    /// before each request: a node demoted between SELECT and OPERATE sends no
+    /// OPERATE, and the outstation's select times out by itself.
     pub async fn operate(&mut self, control: Control, mode: OperateMode) -> Result<WriteResult> {
+        if !crate::node_role::is_active() {
+            return Ok(WriteResult::refused_passive());
+        }
         let start = std::time::Instant::now();
         let outcome = match mode {
             OperateMode::SelectBeforeOperate => {
                 match self.control_step(control, FunctionCode::Select).await? {
+                    Ok(()) if !crate::node_role::is_active() => {
+                        return Ok(WriteResult::refused_passive());
+                    }
                     Ok(()) => self.control_step(control, FunctionCode::Operate).await?,
                     Err(e) => Err(format!("select: {e}")),
                 }

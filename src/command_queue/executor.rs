@@ -204,6 +204,11 @@ impl CommandQueue {
         cmd: &crate::models::Command,
         value: f64,
     ) -> WriteResult {
+        // Before anything else: a passive node must not even open a second
+        // session to the outstation. `operate` checks again per request.
+        if !crate::node_role::is_active() {
+            return WriteResult::refused_passive();
+        }
         let ds = match self.storage.get_data_source_by_id(cmd.data_source_id).await {
             Ok(Some(ds)) => ds,
             _ => {
@@ -326,6 +331,9 @@ impl CommandQueue {
         cmd: &crate::models::Command,
         value: f64,
     ) -> WriteResult {
+        if !crate::node_role::is_active() {
+            return WriteResult::refused_passive();
+        }
         let ds = match self.storage.get_data_source_by_id(cmd.data_source_id).await {
             Ok(Some(ds)) => ds,
             _ => {

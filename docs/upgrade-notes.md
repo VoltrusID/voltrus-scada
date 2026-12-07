@@ -4,6 +4,30 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## Unreleased
+
+Behaviour changes for DNP3 controls (breakers, switches, analog outputs):
+
+* A DNP3 write is sent **once**. It used to be retried up to 3 times, also
+  after the outstation refused it (interlock, local mode) or after a timeout
+  whose outcome was unknown, which could operate the equipment twice. Other
+  protocols keep their 3 retries.
+* A DNP3 write that cannot reach its outstation within **10 seconds** expires
+  instead of waiting up to 30 minutes for the device to come back. A breaker
+  command must not land half an hour after the operator gave it.
+* A passive node of a redundant pair refuses DNP3 controls and MQTT command
+  publishes in the driver itself, as it already did for the other protocols.
+  A DNP3 control is also refused between SELECT and OPERATE when the node is
+  demoted in between.
+* `POST /api/v1/dnp3/devices/{id}/integrity` now runs an integrity poll on the
+  connected session and answers with the number of points (409 when the device
+  is not connected, 502 when the outstation does not answer). It used to
+  answer "triggered" without sending anything. `POST .../freeze` answers 501:
+  counter freeze is not implemented yet, where it used to claim success.
+* A DNP3 point created over the REST API without `scale` reads the raw value
+  (scale 1). It used to read 0. Points created with `scale: 0` on purpose are
+  unchanged; points created over REST without a scale should be checked.
+
 ## v0.55.2
 
 Nothing needs action. Fixes in the native app (Voltrus SCADA console 0.3.2),

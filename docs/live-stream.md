@@ -58,7 +58,7 @@ records the user and the reason. A refused write is answered at once with a `Com
 of status `rejected` and the reason. An accepted one is answered when the command is
 final: the first `CommandAck` the requester receives for its `command_id` is `acked`
 (the device took it), `failed` (retries used up) or `expired` (the device stayed
-unreachable for 30 minutes), so a client may take that first acknowledgement as the
+unreachable for 30 minutes; 10 seconds for a DNP3 control, which is never retried), so a client may take that first acknowledgement as the
 outcome, as it could when writes went straight to the device. The intermediate `sent`
 and `queued` (a retry) acknowledgements are broadcast to every other connection but not
 to the requester. A device that is offline leaves the write queued, so a client should

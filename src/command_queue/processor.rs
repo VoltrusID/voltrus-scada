@@ -40,10 +40,21 @@ impl CommandQueue {
     }
 }
 
-/// True once a command due at `due_at` (Unix seconds) has waited longer than
-/// the expiry window.
-fn is_expired(due_at: i64, now: i64) -> bool {
-    due_at + COMMAND_EXPIRY_SECS < now
+/// True once a command of `protocol` due at `due_at` (Unix seconds) has
+/// waited longer than its expiry window.
+fn is_expired(protocol: &str, due_at: i64, now: i64) -> bool {
+    due_at + expiry_secs_for(protocol) < now
+}
+
+/// Why a command of `protocol` was expired, in the operator's words.
+fn expired_message(protocol: &str) -> String {
+    let secs = expiry_secs_for(protocol);
+    let window = if secs % 60 == 0 {
+        format!("{} minutes", secs / 60)
+    } else {
+        format!("{secs} seconds")
+    };
+    format!("Command expired: not delivered within {window}")
 }
 
 impl CommandQueue {
@@ -128,7 +139,9 @@ impl CommandQueue {
                 .scheduled_at
                 .unwrap_or(cmd.created_at)
                 .max(cmd.created_at);
-            if matches!(cmd.status.as_str(), "pending" | "queued") && is_expired(due_at, now) {
+            if matches!(cmd.status.as_str(), "pending" | "queued")
+                && is_expired(&cmd.protocol, due_at, now)
+            {
                 self.publish_status_event(&cmd.id, "expired", None);
                 // Logged, not returned: devices already claimed in this pass
                 // must still be delivered and released.
@@ -137,7 +150,7 @@ impl CommandQueue {
                     .update_command_status(
                         &cmd.id,
                         "expired",
-                        Some("Command expired: not delivered within 30 minutes"),
+                        Some(&expired_message(&cmd.protocol)),
                         "system",
                         Some("auto-expired"),
                     )
@@ -437,10 +450,29 @@ mod tests {
     #[test]
     fn commands_expire_after_the_window_from_when_they_were_due() {
         let now = 1_000_000;
-        assert!(!is_expired(now - COMMAND_EXPIRY_SECS, now));
-        assert!(is_expired(now - COMMAND_EXPIRY_SECS - 1, now));
+        assert!(!is_expired("modbus", now - COMMAND_EXPIRY_SECS, now));
+        assert!(is_expired("modbus", now - COMMAND_EXPIRY_SECS - 1, now));
         // A command scheduled in the future is not expired.
-        assert!(!is_expired(now + 60, now));
+        assert!(!is_expired("modbus", now + 60, now));
+    }
+
+    #[test]
+    fn telecontrol_commands_expire_within_seconds() {
+        let now = 1_000_000;
+        assert!(!is_expired("dnp3", now - TELECONTROL_EXPIRY_SECS, now));
+        assert!(is_expired("dnp3", now - TELECONTROL_EXPIRY_SECS - 1, now));
+        // A breaker command for a station that stays offline for a minute
+        // never lands, where a Modbus write would still wait.
+        assert!(is_expired("dnp3", now - 60, now));
+        assert!(!is_expired("modbus", now - 60, now));
+        assert_eq!(
+            expired_message("dnp3"),
+            "Command expired: not delivered within 10 seconds"
+        );
+        assert_eq!(
+            expired_message("modbus"),
+            "Command expired: not delivered within 30 minutes"
+        );
     }
 
     fn queue(storage: Storage, cache: DeviceCache) -> CommandQueue {
