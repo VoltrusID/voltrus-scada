@@ -54,6 +54,8 @@ pub mod faceplate;
 pub mod flow_engine;
 pub mod hardware_cert;
 pub mod health;
+#[cfg(feature = "iec104")]
+pub mod iec104;
 pub mod import_nodered;
 pub mod integration;
 pub mod license;

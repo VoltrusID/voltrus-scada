@@ -25,6 +25,8 @@ mod faceplates;
 mod flows;
 mod historian;
 mod hub;
+#[cfg(feature = "iec104")]
+mod iec104;
 mod license_storage;
 mod login_failures;
 mod mobile;

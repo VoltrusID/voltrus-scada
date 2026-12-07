@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "native", "collab", "dissect"]
+members = [".", "native", "collab", "dissect", "vendor/mt-iec104"]
 exclude = ["enterprise"]
 resolver = "2"
 
@@ -56,7 +56,7 @@ path = "src/bin/bacnet-sim.rs"
 required-features = ["bacnet"]
 
 [features]
-default = ["openapi", "snmp_scan", "modbus", "opcua", "mqtt-broker", "bacnet", "dnp3", "ethernet-ip", "s7", "scripts", "mcp"]
+default = ["openapi", "snmp_scan", "modbus", "opcua", "mqtt-broker", "bacnet", "dnp3", "iec104", "ethernet-ip", "s7", "scripts", "mcp"]
 openapi = []
 mcp = []
 snmp_scan = []
@@ -65,6 +65,8 @@ opcua = ["dep:async-opcua"]
 mqtt-broker = ["dep:rumqttd"]
 bacnet = ["dep:bacnet-rs"]
 dnp3 = []
+# IEC 60870-5-104 master driver (src/iec104, on vendor/mt-iec104).
+iec104 = ["dep:mt-iec104"]
 ethernet-ip = []
 s7 = []
 scripts = ["dep:rquickjs"]
@@ -72,6 +74,7 @@ scripts = ["dep:rquickjs"]
 alloc-count = []
 
 [dependencies]
+mt-iec104 = { path = "vendor/mt-iec104", optional = true }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time", "process"] }
 bytes = "1"
 tokio-modbus = { version = "=0.16.1", default-features = false, features = ["tcp", "tcp-server"], optional = true }

@@ -18,7 +18,7 @@ licence key and no calls to Voltrus servers:
 | Area | In Core |
 |---|---|
 | Runtime | Single binary server, SQLite historian, compression and retention tiers, backup and restore |
-| Protocols | Modbus TCP, MQTT (embedded broker), OPC UA, Siemens S7, EtherNet/IP, DNP3, BACnet/IP |
+| Protocols | Modbus TCP, MQTT (embedded broker), OPC UA, Siemens S7, EtherNet/IP, DNP3, IEC 60870-5-104, BACnet/IP |
 | HMI | Grid, canvas, 3D digital twin and 2D SCADA editor dashboards, widgets, screens and layouts |
 | Alarms | Priorities, shelving, deadband, on/off delay, acknowledgement, analytics |
 | Data | Historian and trends, SPC (control, histogram, run charts), annotations, CSV and Excel import and export |

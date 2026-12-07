@@ -32,6 +32,8 @@ mod firmware_catalog;
 pub(crate) mod flows;
 mod generators;
 pub(crate) mod hardware_cert;
+#[cfg(feature = "iec104")]
+mod iec104_devices;
 mod import_nodered;
 mod integration;
 mod layouts;
@@ -666,6 +668,25 @@ fn dnp3_admin_routes() -> Router<AppState> {
         .route(
             "/api/v1/dnp3/group-variations",
             get(dnp3_devices::list_group_variations),
+        )
+}
+
+#[cfg(feature = "iec104")]
+fn iec104_admin_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/iec104/devices",
+            get(iec104_devices::list_devices).post(iec104_devices::create_device),
+        )
+        .route(
+            "/api/v1/iec104/devices/{id}",
+            get(iec104_devices::get_device)
+                .put(iec104_devices::update_device)
+                .delete(iec104_devices::delete_device),
+        )
+        .route(
+            "/api/v1/iec104/devices/{id}/tags",
+            post(iec104_devices::create_tags),
         )
 }
 
@@ -1624,6 +1645,8 @@ pub fn create_router(state: AppState) -> Router {
     let demo_protected = demo_protected.merge(enip_admin_routes());
     #[cfg(feature = "dnp3")]
     let demo_protected = demo_protected.merge(dnp3_admin_routes());
+    #[cfg(feature = "iec104")]
+    let demo_protected = demo_protected.merge(iec104_admin_routes());
     #[cfg(feature = "bacnet")]
     let demo_protected = demo_protected.merge(bacnet_admin_routes());
     #[cfg(feature = "mqtt-broker")]

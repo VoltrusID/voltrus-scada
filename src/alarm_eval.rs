@@ -185,7 +185,7 @@ impl TagConfigs {
 pub fn is_device_source_type(source_type: &str) -> bool {
     matches!(
         source_type,
-        "modbus" | "s7" | "opcua" | "enip" | "ethernet_ip"
+        "modbus" | "s7" | "opcua" | "enip" | "ethernet_ip" | "iec104"
     )
 }
 
@@ -195,6 +195,7 @@ fn protocol_prefix(source_type: &str) -> Option<&'static str> {
     match source_type {
         "s7" => Some("s7"),
         "opcua" => Some("opcua"),
+        "iec104" => Some("iec104"),
         "enip" | "ethernet_ip" => Some("enip"),
         _ => None,
     }

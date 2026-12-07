@@ -7,6 +7,7 @@ pub mod command_types;
 pub mod config_types;
 #[cfg(feature = "dnp3")]
 pub mod dnp3_types;
+pub mod iec104_types;
 pub mod notification_types;
 pub mod operations;
 pub mod protocol_device_types;
@@ -22,6 +23,7 @@ pub use command_types::*;
 pub use config_types::*;
 #[cfg(feature = "dnp3")]
 pub use dnp3_types::*;
+pub use iec104_types::*;
 pub use notification_types::*;
 pub use operations::*;
 pub use protocol_device_types::*;

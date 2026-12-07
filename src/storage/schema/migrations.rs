@@ -256,7 +256,15 @@ pub(super) fn run_migrations(conn: &Connection) {
         CREATE INDEX IF NOT EXISTS idx_events_device_metric_time
             ON events(device_id, metric, source_ts_ms);
         CREATE INDEX IF NOT EXISTS idx_events_time ON events(COALESCE(source_ts_ms, recv_ts_ms));
-        CREATE INDEX IF NOT EXISTS idx_events_recv ON events(recv_ts_ms);",
+        CREATE INDEX IF NOT EXISTS idx_events_recv ON events(recv_ts_ms);
+
+        CREATE TABLE IF NOT EXISTS iec104_devices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            config TEXT NOT NULL DEFAULT '{}',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );",
     );
 
     // Migration: carry the text device id of a command. Modbus ids are text,

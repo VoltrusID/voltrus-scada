@@ -6,6 +6,10 @@ page is where such changes are written down. Newest release first.
 
 ## Unreleased
 
+New: IEC 60870-5-104 stations ([iec104.md](iec104.md)), and an events table that keeps every telecontrol event with
+the device's time stamp ([events.md](events.md)). DNP3 now records every event object of a response there (the cache
+still holds the last value), and passes its point flags on as `quality_detail`.
+
 Behaviour changes for DNP3 controls (breakers, switches, analog outputs):
 
 * A DNP3 write is sent **once**. It used to be retried up to 3 times, also

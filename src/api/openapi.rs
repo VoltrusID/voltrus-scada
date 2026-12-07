@@ -118,6 +118,13 @@ use utoipa::{Modify, OpenApi};
         crate::api::dnp3_devices::trigger_integrity,
         crate::api::dnp3_devices::trigger_freeze,
         crate::api::dnp3_devices::list_group_variations,
+        // IEC 104 stations
+        crate::api::iec104_devices::list_devices,
+        crate::api::iec104_devices::get_device,
+        crate::api::iec104_devices::create_device,
+        crate::api::iec104_devices::update_device,
+        crate::api::iec104_devices::delete_device,
+        crate::api::iec104_devices::create_tags,
         // BACnet devices
         crate::api::bacnet_devices::list_devices,
         crate::api::bacnet_devices::create_device,
@@ -442,6 +449,9 @@ use utoipa::{Modify, OpenApi};
         crate::api::tag_tree::TagPathUpdatedResponse,
         // DNP3 schemas
         crate::models::Dnp3Device,
+        crate::models::Iec104Device,
+        crate::models::Iec104Station,
+        crate::models::Iec104Point,
         crate::models::Dnp3Point,
         crate::models::CreateDnp3DeviceRequest,
         crate::api::dnp3_devices::Dnp3ActionResponse,

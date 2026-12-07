@@ -274,6 +274,7 @@ const DEVICE_SECTIONS: &[(&str, &str)] = &[
     ("s7_devices", "name"),
     ("enip_devices", "name"),
     ("dnp3_devices", "name"),
+    ("iec104_devices", "name"),
     ("bacnet_devices", "name"),
     ("voltrus_plc_devices", "name"),
 ];

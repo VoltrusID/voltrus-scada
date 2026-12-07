@@ -412,6 +412,20 @@ static DNP3: Plain = Plain {
     hook: None,
 };
 
+/// IEC 104 stations: the name, and the rest of the station (endpoints, parameters, points) as
+/// one mapping, as `src/models/iec104_types.rs` defines it.
+const IEC104_DEVICE: &[Field] = &[Field::r("name", Text), Field::d("config", Json, Map)];
+
+static IEC104: Plain = Plain {
+    table: "iec104_devices",
+    pk: Pk::Auto,
+    stamp: Stamp::Secs,
+    created: Some("created_at"),
+    updated: Some("updated_at"),
+    children: &[],
+    hook: None,
+};
+
 const BACNET_OBJECT: &[Field] = &[
     Field::r("object_type", Text)
         .one_of(&crate::device_templates::BACNET_TYPES)
@@ -1120,6 +1134,16 @@ pub static SECTIONS: &[Section] = &[
         key: &["name"],
         unique: false,
         kind: Kind::Plain(&DNP3),
+    },
+    Section {
+        name: "iec104_devices",
+        label: "IEC 104 station",
+        path: "devices/iec104",
+        layout: Layout::Dir,
+        fields: IEC104_DEVICE,
+        key: &["name"],
+        unique: false,
+        kind: Kind::Plain(&IEC104),
     },
     Section {
         name: "bacnet_devices",

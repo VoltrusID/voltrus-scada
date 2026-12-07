@@ -999,6 +999,19 @@
       ],
       "type": "object"
     },
+    "iec104_devices": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {},
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "modbus_devices": {
       "additionalProperties": false,
       "properties": {
@@ -2264,6 +2277,12 @@
     "hub_sites": {
       "items": {
         "$ref": "#/$defs/hub_sites"
+      },
+      "type": "array"
+    },
+    "iec104_devices": {
+      "items": {
+        "$ref": "#/$defs/iec104_devices"
       },
       "type": "array"
     },

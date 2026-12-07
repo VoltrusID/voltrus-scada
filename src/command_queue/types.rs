@@ -47,7 +47,7 @@ pub struct CommandQueue {
 /// mode) or after a timeout whose outcome is unknown could operate the
 /// equipment twice, and a late command is worse than a failed one.
 pub fn is_telecontrol(protocol: &str) -> bool {
-    matches!(protocol, "dnp3")
+    matches!(protocol, "dnp3" | "iec104")
 }
 
 /// Automatic retries for a new command of `protocol`.
