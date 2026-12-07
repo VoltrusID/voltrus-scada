@@ -124,6 +124,11 @@ function addUnique<T>(list: T[], item: T): void {
  * falls back to the server's `text/event-stream` endpoint (JSON, read-only) and
  * tries the WebSocket again every minute, switching back as soon as one works.
  */
+/** Close code the server sends when it asks clients to reconnect elsewhere (RFC 6455). */
+export const SERVICE_RESTART_CLOSE_CODE = 1012;
+/** Delay before reconnecting after a 1012 close (jittered like every reconnect). */
+export const SERVICE_RESTART_RECONNECT_MS = 250;
+
 export class VoltrusWebSocket {
   private ws: WebSocket | null = null;
   private es: EventSource | null = null;
@@ -285,7 +290,11 @@ export class VoltrusWebSocket {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event: CloseEvent) => {
+      // 1012 "service restart": the server is stopping or handed the active role to
+      // its partner. Come back at once (through the load balancer, to a node that
+      // runs) instead of waiting out the backoff; the last values stay on screen.
+      if (event?.code === SERVICE_RESTART_CLOSE_CODE) this.reconnectDelay = SERVICE_RESTART_RECONNECT_MS;
       if (isProbe) {
         if (this.probe === ws) {
           this.probe = null;

@@ -376,6 +376,10 @@ async fn edition_header_middleware(
         HeaderName::from_static("x-license-tier"),
         HeaderValue::from_static(state.tier().as_str()),
     );
+    if let Ok(v) = HeaderValue::from_str(crate::health::probes::build_version()) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("x-voltrus-version"), v);
+    }
     resp
 }
 
@@ -860,6 +864,8 @@ pub fn create_router(state: AppState) -> Router {
     let public = Router::new()
         .route("/api/v1/health", get(system::get_health))
         .route("/api/v1/health/detailed", get(crate::health::health_check))
+        .route("/api/v1/health/live", get(crate::health::probes::live))
+        .route("/api/v1/health/ready", get(crate::health::probes::ready))
         .route(
             "/api/v1/auth/login",
             post(auth::login).route_layer(axum::middleware::from_fn_with_state(

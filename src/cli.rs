@@ -21,6 +21,8 @@ USAGE:
     voltrus db vacuum [CONFIG]         Rebuild the database file to return free space to the
                                             filesystem (stop the server first; needs free disk
                                             equal to the database size)
+    voltrus db migrations [CONFIG]     Show the schema ledger (applied and pending steps, the
+                                            versions that opened the database); read-only
     voltrus edr report [CONFIG]        Show EDR compatibility report
     voltrus edr exclusions [CONFIG]    Show recommended EDR exclusions
     voltrus edr exclusions-ps1 [CONFIG] Generate Defender exclusion PowerShell script
@@ -1109,13 +1111,17 @@ fn handle_factory_reset(args: &[String]) -> bool {
 
 fn handle_db(args: &[String]) -> bool {
     if args.len() < 3 {
-        eprintln!("Usage: {} db <stats|vacuum> [CONFIG_PATH]", args[0]);
+        eprintln!(
+            "Usage: {} db <stats|vacuum|migrations> [CONFIG_PATH]",
+            args[0]
+        );
         return true;
     }
 
     match args[2].as_str() {
         "stats" => handle_db_stats(args),
         "vacuum" => handle_db_vacuum(args),
+        "migrations" => handle_db_migrations(args),
         other => {
             eprintln!("Unknown db subcommand: {}", other);
             true
@@ -1178,6 +1184,75 @@ fn handle_db_stats(args: &[String]) -> bool {
 /// `voltrus db vacuum`: rebuild the database file with `VACUUM`, which returns
 /// every free page to the filesystem and switches the file to
 /// `auto_vacuum=INCREMENTAL` so the server can keep it small from then on.
+/// `voltrus db migrations [CONFIG]`: the schema ledger, read-only (opening the
+/// database through `Storage` would apply pending steps).
+fn handle_db_migrations(args: &[String]) -> bool {
+    let db_path = config::load_config(&find_config_path(args))
+        .map(|c| c.db_path.clone())
+        .unwrap_or_else(|_| "voltrus.db".to_string());
+    if !std::path::Path::new(&db_path).exists() {
+        eprintln!("Database not found: {db_path}");
+        std::process::exit(1);
+    }
+    let conn = match rusqlite::Connection::open_with_flags(
+        &db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Failed to open database: {e}");
+            std::process::exit(1);
+        }
+    };
+    let ledger = crate::storage::schema_ledger::status(
+        &conn,
+        crate::storage::schema_ledger::MIGRATIONS,
+        env!("CARGO_PKG_VERSION"),
+    );
+    match ledger {
+        Ok(state) => {
+            println!("Database: {db_path}");
+            println!("Applied steps: {}", state.applied);
+            if state.pending.is_empty() {
+                println!("Pending: none");
+            } else {
+                println!(
+                    "Pending (applied at the next start): {}",
+                    state.pending.join(", ")
+                );
+            }
+            if !state.unknown.is_empty() {
+                println!(
+                    "Applied by a newer binary, unknown to this one: {}",
+                    state.unknown.join(", ")
+                );
+            }
+            if let Some(newer) = state.newer_binary_seen {
+                println!(
+                    "WARNING: Voltrus {newer} opened this database; this binary is {}.",
+                    env!("CARGO_PKG_VERSION")
+                );
+            }
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT binary_version, datetime(first_opened_at, 'unixepoch'), datetime(last_opened_at, 'unixepoch')
+                 FROM schema_versions ORDER BY first_opened_at",
+            ) && let Ok(rows) = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            }) {
+                println!("Versions that opened it (first / last, UTC):");
+                for (v, first, last) in rows.flatten() {
+                    println!("  {v:<16} {first}  {last}");
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("Cannot read the schema ledger: {e:#}");
+            std::process::exit(1);
+        }
+    }
+    true
+}
+
 fn handle_db_vacuum(args: &[String]) -> bool {
     let db_path = config::load_config(&find_config_path(args))
         .map(|c| c.db_path.clone())
@@ -1249,6 +1324,7 @@ fn find_config_path(args: &[String]) -> String {
             && arg != "db"
             && arg != "stats"
             && arg != "vacuum"
+            && arg != "migrations"
             && arg != "edr"
             && arg != "hw"
             && arg != "egress"

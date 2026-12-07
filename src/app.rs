@@ -10,65 +10,72 @@ use crate::{
 use axum::serve::ListenerExt;
 use std::sync::Arc;
 
-fn run_watchdog() {
-    tracing_subscriber::fmt::init();
+/// `voltrus --watchdog [CONFIG]`: run the server as a child process and
+/// restart it when `GET /api/v1/health/live` on the configured port fails three
+/// times in a row (at most five restarts). It only ever stops its own child.
+/// On a machine with systemd or Kubernetes, prefer their restart policy and
+/// liveness probe; this is for hosts without a supervisor.
+fn run_watchdog(args: &[String]) {
     tracing::info!("Voltrus watchdog process started");
+    let config_path = args
+        .iter()
+        .skip(1)
+        .find(|a| !a.starts_with('-'))
+        .cloned()
+        .unwrap_or_else(|| "config.yaml".to_string());
+    let port = config::load_config(&config_path)
+        .map(|c| c.server_port)
+        .unwrap_or(3000);
+    let url = format!("http://127.0.0.1:{port}/api/v1/health/live");
+    let exe = std::env::current_exe().expect("Cannot find executable");
+    let start =
+        |exe: &std::path::Path| match std::process::Command::new(exe).arg(&config_path).spawn() {
+            Ok(child) => {
+                tracing::info!("Started Voltrus (PID {})", child.id());
+                Some(child)
+            }
+            Err(e) => {
+                tracing::error!("Failed to start Voltrus: {e}");
+                None
+            }
+        };
 
     let rt = tokio::runtime::Runtime::new().expect("Failed to create runtime");
     rt.block_on(async {
-        let mut failures = 0u32;
         let max_failures = 3u32;
         let max_restarts = 5u32;
-        let mut restarts = 0u32;
+        let (mut failures, mut restarts) = (0u32, 0u32);
         let cooldown = std::time::Duration::from_secs(30);
-
+        let mut child = start(&exe);
+        tokio::time::sleep(cooldown).await;
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(10));
-
         loop {
             interval.tick().await;
-
             let healthy = matches!(
-                reqwest::get("http://localhost:8080/api/v1/health").await,
+                reqwest::get(&url).await,
                 Ok(resp) if resp.status().is_success()
             );
-
             if healthy {
                 failures = 0;
                 continue;
             }
-
             failures += 1;
-            tracing::warn!("Health check failed ({}/{})", failures, max_failures);
-
-            if failures >= max_failures && restarts < max_restarts {
-                tracing::warn!(
-                    "Restarting Voltrus main process (attempt {}/{})",
-                    restarts + 1,
-                    max_restarts
-                );
-
-                #[cfg(unix)]
-                {
-                    let _ = std::process::Command::new("pkill")
-                        .args(["-f", "voltrus"])
-                        .output();
-                }
-
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-
-                let exe = std::env::current_exe().expect("Cannot find executable");
-                match std::process::Command::new(exe).spawn() {
-                    Ok(child) => {
-                        tracing::info!("Started Voltrus process (PID: {:?})", child.id());
-                        restarts += 1;
-                        failures = 0;
-                        tokio::time::sleep(cooldown).await;
-                    }
-                    Err(e) => {
-                        tracing::error!("Failed to start Voltrus: {}", e);
-                    }
-                }
+            tracing::warn!("Health check failed ({failures}/{max_failures}): {url}");
+            if failures < max_failures || restarts >= max_restarts {
+                continue;
             }
+            tracing::warn!(
+                "Restarting Voltrus (attempt {}/{max_restarts})",
+                restarts + 1
+            );
+            if let Some(mut old) = child.take() {
+                let _ = old.kill();
+                let _ = old.wait();
+            }
+            child = start(&exe);
+            restarts += 1;
+            failures = 0;
+            tokio::time::sleep(cooldown).await;
         }
     });
 }
@@ -92,7 +99,7 @@ pub async fn run(ext: Arc<dyn Extension>) -> anyhow::Result<()> {
     init_tracing(None)?;
 
     if args.contains(&"--watchdog".to_string()) {
-        run_watchdog();
+        run_watchdog(&args);
         return Ok(());
     }
 
@@ -332,7 +339,11 @@ pub(crate) async fn serve(
         let email_notifier = email_notifier.clone();
         let alarm_ws_manager = ws_manager.clone();
         let interval = app_config.persist_interval_secs;
+        let history_buffer_max_rows = app_config.history_buffer_max_rows;
         tokio::spawn(async move {
+            let mut history_buffer =
+                crate::history_buffer::HistoryBuffer::new(history_buffer_max_rows);
+            let mut last_drop_log: Option<std::time::Instant> = None;
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(interval));
             let mut alarms = crate::alarm_cycle::AlarmCycle::default();
             let mut tag_configs = crate::alarm_eval::TagConfigs::default();
@@ -377,13 +388,48 @@ pub(crate) async fn serve(
                 }
                 // Only the readings that are new since the last pass (and
                 // tags with a heartbeat) are offered to the historian.
+                // A failed write keeps its rows in the store-and-forward queue
+                // (crate::history_buffer); the next pass writes them first.
                 let records = history_filter.select(&snapshots);
-                if let Err(e) = storage.insert_batch(&records).await {
-                    history_filter.reset();
-                    tracing::error!("Persistence error: {e}");
+                let had_backlog = !history_buffer.is_empty();
+                let outcome = history_buffer
+                    .write(records, |rows| {
+                        let storage = storage.clone();
+                        async move { storage.insert_batch(&rows).await }
+                    })
+                    .await;
+                if let Some(e) = &outcome.error {
+                    tracing::error!(
+                        "Persistence error: {e}; {} sample(s) queued for the next pass",
+                        outcome.queued
+                    );
+                } else if had_backlog {
+                    tracing::info!(
+                        "Historian writes again: wrote {} sample(s), including the queued ones",
+                        outcome.written
+                    );
+                }
+                if outcome.dropped > 0
+                    && last_drop_log
+                        .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60))
+                {
+                    last_drop_log = Some(std::time::Instant::now());
+                    tracing::error!(
+                        "Historian queue full ({history_buffer_max_rows} rows): dropped the {} oldest sample(s); {} dropped since start",
+                        outcome.dropped,
+                        crate::history_buffer::stats().dropped_rows
+                    );
                 }
                 if let Some(ack) = flush_ack {
-                    tracing::info!("Final persistence pass wrote {} sample(s)", records.len());
+                    tracing::info!(
+                        "Final persistence pass wrote {} sample(s){}",
+                        outcome.written,
+                        if outcome.queued > 0 {
+                            format!(", {} could not be written", outcome.queued)
+                        } else {
+                            String::new()
+                        }
+                    );
                     let _ = ack.send(());
                     return;
                 }
@@ -755,8 +801,10 @@ pub(crate) async fn serve(
     // DRAIN_TIMEOUT to finish.
     let (draining_tx, draining_rx) = tokio::sync::oneshot::channel::<()>();
     let collab_state = state_for_shutdown;
+    let shutdown_delay = crate::lifecycle::shutdown_delay(app_config.shutdown_delay_ms);
     let shutdown = async move {
         shutdown.await;
+        begin_drain(shutdown_delay).await;
         tracing::info!("Shutting down, saving data...");
         // Designer edits not yet written to the draft rows
         // (docs/collaboration.md): no more are taken from here (clients keep
@@ -801,6 +849,22 @@ pub(crate) async fn serve(
 
     tracing::info!("Server shutdown complete");
     Ok(())
+}
+
+/// First step of a stop: readiness answers 503 at once, so a Service or load
+/// balancer stops routing here, while the server keeps serving for `delay`.
+/// Then every live WebSocket is asked to reconnect (close 1012), and clients
+/// come back through the load balancer to a node that still runs.
+async fn begin_drain(delay: std::time::Duration) {
+    crate::lifecycle::begin_draining();
+    if !delay.is_zero() {
+        tracing::info!(
+            "Still serving for {} ms while load balancers stop routing here",
+            delay.as_millis()
+        );
+        tokio::time::sleep(delay).await;
+    }
+    crate::lifecycle::request_reconnect("server stopping");
 }
 
 /// Before exiting: one last persistence pass for the samples read since the
@@ -885,6 +949,27 @@ mod tests {
         let took = started.elapsed();
         assert!(took >= std::time::Duration::from_millis(200));
         assert!(took < std::time::Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn drain_turns_readiness_off_first_and_asks_clients_to_reconnect_after_the_delay() {
+        let _guard = crate::lifecycle::TEST_LOCK.lock().await;
+        crate::lifecycle::reset_for_tests();
+        let reconnect = crate::lifecycle::subscribe_reconnect();
+        let delay = std::time::Duration::from_millis(300);
+        let drain = tokio::spawn(begin_drain(delay));
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(crate::lifecycle::is_draining(), "readiness off at once");
+        assert!(
+            !reconnect.has_changed().unwrap(),
+            "clients keep their connection during the delay"
+        );
+        drain.await.unwrap();
+        assert!(
+            reconnect.has_changed().unwrap(),
+            "then they are asked to reconnect"
+        );
+        crate::lifecycle::reset_for_tests();
     }
 
     #[tokio::test]

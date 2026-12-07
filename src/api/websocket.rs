@@ -355,8 +355,21 @@ async fn handle_socket(
     // Access changes anywhere (a role, a sign-out, a revoked key) are
     // checked at once, not only every RECHECK_INTERVAL.
     let mut access = crate::storage::ACCESS.subscribe();
+    // A stop or a hand-over of the active role asks clients to reconnect
+    // (crate::lifecycle): they come back at once, to whichever node serves them.
+    let mut reconnect = crate::lifecycle::subscribe_reconnect();
     loop {
         tokio::select! {
+            Ok(()) = reconnect.changed() => {
+                let _ = sink
+                    .send(Message::Close(Some(axum::extract::ws::CloseFrame {
+                        code: crate::lifecycle::RECONNECT_CLOSE_CODE,
+                        reason: "service restart: reconnect".into(),
+                    })))
+                    .await;
+                tracing::info!("WS: asked conn={} to reconnect", conn_id);
+                break;
+            }
             _ = recheck.tick() => {
                 if !principal.still_granted(&state_loop, &grant).await {
                     tracing::info!("WS: {} lost access, closing conn={}", username, conn_id);

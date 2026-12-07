@@ -54,11 +54,13 @@ pub mod faceplate;
 pub mod flow_engine;
 pub mod hardware_cert;
 pub mod health;
+pub mod history_buffer;
 #[cfg(feature = "iec104")]
 pub mod iec104;
 pub mod import_nodered;
 pub mod integration;
 pub mod license;
+pub mod lifecycle;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod mobile;

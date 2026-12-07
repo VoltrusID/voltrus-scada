@@ -43,6 +43,12 @@ mod retention;
 #[cfg(feature = "s7")]
 mod s7_storage;
 mod schema;
+pub use schema::ledger::{self as schema_ledger, SchemaState};
+
+/// The schema ledger of the database this process opened last (readiness probe).
+pub fn schema_state() -> SchemaState {
+    schema::state()
+}
 mod scripts_storage;
 mod security_events;
 mod security_extras;
