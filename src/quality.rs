@@ -124,6 +124,104 @@ pub fn effective(
     }
 }
 
+/// Quality detail: why a value has the quality it has, as protocol flags say it. The enum above
+/// stays the summary everything else uses; these bits keep what it cannot say, such as "substituted
+/// by the RTU" versus "invalid". Stored per metric in the cache and per event.
+pub mod detail {
+    /// IEC 104 IV, DNP3 flags without ONLINE.
+    pub const INVALID: u16 = 0x0001;
+    /// IEC 104 NT: not topical (not updated within the station's own time limit).
+    pub const NOT_TOPICAL: u16 = 0x0002;
+    /// IEC 104 SB: substituted by an operator or an automatic source.
+    pub const SUBSTITUTED: u16 = 0x0004;
+    /// IEC 104 BL: blocked for transmission.
+    pub const BLOCKED: u16 = 0x0008;
+    /// IEC 104 OV: overflow.
+    pub const OVERFLOW: u16 = 0x0010;
+    /// IEC 104 EI: elapsed time invalid (protection events).
+    pub const ELAPSED_INVALID: u16 = 0x0020;
+    /// The device marked its time stamp invalid (CP56Time2a IV).
+    pub const TIME_INVALID: u16 = 0x0040;
+    /// DNP3 LOCAL_FORCED.
+    pub const LOCAL_FORCED: u16 = 0x0080;
+    /// DNP3 REMOTE_FORCED.
+    pub const REMOTE_FORCED: u16 = 0x0100;
+    /// DNP3 RESTART.
+    pub const RESTART: u16 = 0x0200;
+    /// DNP3 COMM_LOST.
+    pub const COMM_LOST: u16 = 0x0400;
+    /// DNP3 analog OVER_RANGE / counter ROLLOVER / binary CHATTER_FILTER (bit 5 of the flags).
+    pub const FLAG_BIT5: u16 = 0x0800;
+    /// DNP3 analog REFERENCE_ERR / counter DISCONTINUITY (bit 6 of the flags).
+    pub const FLAG_BIT6: u16 = 0x1000;
+
+    const NAMES: [(u16, &str); 13] = [
+        (INVALID, "IV"),
+        (NOT_TOPICAL, "NT"),
+        (SUBSTITUTED, "SB"),
+        (BLOCKED, "BL"),
+        (OVERFLOW, "OV"),
+        (ELAPSED_INVALID, "EI"),
+        (TIME_INVALID, "TIME_IV"),
+        (LOCAL_FORCED, "LOCAL_FORCED"),
+        (REMOTE_FORCED, "REMOTE_FORCED"),
+        (RESTART, "RESTART"),
+        (COMM_LOST, "COMM_LOST"),
+        (FLAG_BIT5, "FLAG_BIT5"),
+        (FLAG_BIT6, "FLAG_BIT6"),
+    ];
+
+    /// Names of the bits set in `bits`.
+    pub fn names(bits: u16) -> Vec<&'static str> {
+        NAMES
+            .iter()
+            .filter(|(b, _)| bits & b != 0)
+            .map(|(_, n)| *n)
+            .collect()
+    }
+
+    /// The detail bits a DNP3 point flags octet implies (bit 0 ONLINE, 1 RESTART, 2 COMM_LOST,
+    /// 3 REMOTE_FORCED, 4 LOCAL_FORCED, 5 and 6 type-specific).
+    pub fn from_dnp3_flags(flags: u8) -> u16 {
+        let mut d = 0;
+        if flags & 0x01 == 0 {
+            d |= INVALID;
+        }
+        for (bit, detail) in [
+            (0x02, RESTART),
+            (0x04, COMM_LOST),
+            (0x08, REMOTE_FORCED),
+            (0x10, LOCAL_FORCED),
+            (0x20, FLAG_BIT5),
+            (0x40, FLAG_BIT6),
+        ] {
+            if flags & bit != 0 {
+                d |= detail;
+            }
+        }
+        d
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn dnp3_flags_map_to_detail_bits() {
+            assert_eq!(from_dnp3_flags(0x01), 0);
+            assert_eq!(from_dnp3_flags(0x00), INVALID);
+            assert_eq!(
+                from_dnp3_flags(0x01 | 0x10 | 0x20),
+                LOCAL_FORCED | FLAG_BIT5
+            );
+            assert_eq!(
+                names(INVALID | SUBSTITUTED | COMM_LOST),
+                ["IV", "SB", "COMM_LOST"]
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

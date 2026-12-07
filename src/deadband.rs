@@ -349,6 +349,7 @@ mod tests {
                 .iter()
                 .map(|(m, _, at)| (m.to_string(), *at))
                 .collect(),
+            quality_detail: Default::default(),
         }
     }
 

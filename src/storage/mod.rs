@@ -20,6 +20,7 @@ mod egress;
 #[cfg(feature = "ethernet-ip")]
 mod enip_storage;
 pub mod equipment_types;
+mod events;
 mod faceplates;
 mod flows;
 mod historian;

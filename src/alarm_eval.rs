@@ -837,6 +837,7 @@ mod tests {
             ts_ms: 1000,
             quality: quality.iter().map(|(k, q)| (k.to_string(), *q)).collect(),
             metric_ts_ms: HashMap::new(),
+            quality_detail: Default::default(),
         }
     }
 

@@ -25,6 +25,7 @@ mod edr_compat;
 #[cfg(feature = "ethernet-ip")]
 mod enip_devices;
 pub(crate) mod equipment_types;
+mod events;
 mod excel_import;
 mod faceplates;
 mod firmware_catalog;
@@ -1048,6 +1049,8 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/user-notifications/{id}",
             delete(user_notifications::dismiss_notification),
         )
+        // Sequence of events (authenticated users)
+        .route("/api/v1/events", get(events::list_events))
         // Command read endpoints (authenticated users)
         .route("/api/v1/commands", get(commands::list_commands))
         .route(

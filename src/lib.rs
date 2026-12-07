@@ -48,6 +48,7 @@ pub mod edr_compat;
 pub mod equipment_types;
 #[cfg(feature = "ethernet-ip")]
 pub mod ethernet_ip;
+pub mod events;
 pub mod expression;
 pub mod faceplate;
 pub mod flow_engine;

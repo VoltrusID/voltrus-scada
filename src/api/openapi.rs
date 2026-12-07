@@ -47,6 +47,8 @@ use utoipa::{Modify, OpenApi};
         crate::api::commands::get_command_audit,
         crate::api::commands::get_write_policy,
         crate::api::commands::update_write_policy,
+        // Events
+        crate::api::events::list_events,
         // Data
         crate::api::data::get_data,
         crate::api::data::get_history,
@@ -313,6 +315,8 @@ use utoipa::{Modify, OpenApi};
         crate::api::alarms::AlarmListQuery,
         // Command schemas
         crate::models::Command,
+        crate::events::EventRecord,
+        crate::events::StoredEvent,
         crate::models::CommandAuditEntry,
         crate::models::WriteRequest,
         crate::models::CommandQuery,

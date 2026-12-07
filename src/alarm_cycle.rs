@@ -331,6 +331,7 @@ mod tests {
             ts_ms: 1000,
             quality: HashMap::new(),
             metric_ts_ms: HashMap::new(),
+            quality_detail: Default::default(),
         }]
     }
 
