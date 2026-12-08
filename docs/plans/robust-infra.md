@@ -43,7 +43,7 @@ Goal: a plant can install Voltrus SCADA declaratively (OCI image, compose bundle
 air-gapped, from a local registry. It can upgrade it through GitOps, and the operator view never
 goes blind during an upgrade or a failover. Each claim gets a script and a measurement.
 
-Patterns reused from the grid control-centre infra lab (`control-centre-infra-lab`, read only):
+Patterns reused from a grid control-centre infrastructure lab:
 
 - main/backup with an arbiter, a lease and fencing (`app/ccl/fe.py`);
 - hand-over on SIGTERM plus a shutdown grace;
@@ -53,8 +53,8 @@ Patterns reused from the grid control-centre infra lab (`control-centre-infra-la
 - a probe every 0.25 s during the upgrade (`tools/upgrade_probe.py`), with results kept as CSV next
   to the method.
 
-The sibling OpexMX plan (`opexmx-app` branch `feat/onprem-robust-infra`, `docs/plans/onprem-robust-infra.md`)
-contributes the liveness/readiness split, the drain sequence and the licence options table.
+A companion on-prem plan for another product contributed the liveness/readiness split, the drain
+sequence and the licence options table.
 
 ## 0. How Voltrus SCADA is deployed today
 
