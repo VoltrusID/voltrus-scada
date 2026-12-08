@@ -1,0 +1,20 @@
+# kind cluster for the Voltrus infrastructure lab (scripts/lab/README.md).
+# One control plane plus two workers that play two machines (site a, site b).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: voltrus-lab
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.cri.v1.images".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane
+    labels: {voltrus/site: core}
+    extraPortMappings:
+      - {containerPort: 30080, hostPort: 29080, listenAddress: "127.0.0.1"}   # voltrus (operators, active node)
+      - {containerPort: 30081, hostPort: 29081, listenAddress: "127.0.0.1"}   # voltrus-view (every ready node)
+      - {containerPort: 30443, hostPort: 29443, listenAddress: "127.0.0.1"}   # Argo CD UI
+  - role: worker
+    labels: {voltrus/site: a}
+  - role: worker
+    labels: {voltrus/site: b}

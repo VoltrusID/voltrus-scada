@@ -13,7 +13,9 @@ RestartSec=5
 Environment=RUST_LOG=info
 
 KillSignal=SIGTERM
-TimeoutStopSec=10
+# The stop sequence takes up to ~13 s (designer sessions 5 s, final historian
+# pass 5 s, connection drain 3 s) plus shutdown_delay_ms when set.
+TimeoutStopSec=20
 
 # Security hardening
 NoNewPrivileges=true

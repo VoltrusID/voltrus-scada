@@ -1,0 +1,12 @@
+# Lab override for deploy/compose/compose.yaml: render the config from
+# VOLTRUS_CONFIG_TEMPLATE_FILE (scripts/lab/compose/config.single.yaml, an
+# absolute path: compose resolves relative paths against deploy/compose).
+services:
+  voltrus:
+    environment:
+      VOLTRUS_CONFIG_TEMPLATE: /etc/voltrus-template/config.yaml
+      VOLTRUS_AUTH_SECRET: ${VOLTRUS_AUTH_SECRET:?}
+    volumes:
+      - ${VOLTRUS_CONFIG_TEMPLATE_FILE:?}:/etc/voltrus-template/config.yaml:ro
+    labels:
+      voltrus-lab: "1"

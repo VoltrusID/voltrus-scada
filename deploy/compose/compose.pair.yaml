@@ -1,0 +1,103 @@
+# Voltrus SCADA hot standby pair on ONE Docker host: two nodes, the arbiter
+# witness and a router (Caddy) that sends operators to the active node.
+# Needs the Enterprise image (hot standby is an Enterprise feature).
+#
+#   cp .env.example .env      # set VOLTRUS_IMAGE (Enterprise), both secrets
+#   docker compose -f compose.pair.yaml up -d --wait
+#   VOLTRUS_ADMIN_PASSWORD=... ./upgrade-pair.sh     # after changing the image
+#
+# One host is one failure domain: this file is for trying the pair, a lab, or
+# a host whose failures you cover otherwise. A real pair runs its nodes on two
+# machines and the witness on a third: compose.node.yaml and
+# compose.witness.yaml (README.md, "Two hosts").
+name: voltrus-pair
+
+x-node: &node
+  image: ${VOLTRUS_IMAGE:?set VOLTRUS_IMAGE to the Enterprise image}
+  restart: unless-stopped
+  environment: &node-env
+    VOLTRUS_CONFIG_TEMPLATE: /etc/voltrus-template/config.yaml
+    VOLTRUS_AUTH_SECRET: ${VOLTRUS_AUTH_SECRET:?set VOLTRUS_AUTH_SECRET (same on both nodes)}
+    VOLTRUS_HA_SECRET: ${VOLTRUS_HA_SECRET:?set VOLTRUS_HA_SECRET (32+ characters)}
+    VOLTRUS_HA_PEER_FORMAT: "voltrus-{peer}:7901"
+    VOLTRUS_WITNESS_ADDRESS: witness:7902
+    # The router stops sending requests to a stopping node within a second; this
+    # keeps it answering meanwhile.
+    VOLTRUS_SHUTDOWN_DELAY_MS: ${VOLTRUS_SHUTDOWN_DELAY_MS:-2000}
+    VOLTRUS_BUILD_ID: ${VOLTRUS_BUILD_ID:-}
+    TZ: ${TZ:-UTC}
+  # At least VOLTRUS_SHUTDOWN_DELAY_MS + 20 s.
+  stop_grace_period: ${VOLTRUS_STOP_GRACE_PERIOD:-22s}
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:3000/api/v1/health/live"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  voltrus-0:
+    <<: *node
+    environment:
+      <<: *node-env
+      VOLTRUS_HA_POD_INDEX: "0"     # node-0, starts as primary
+    # Each node is also reachable on its own (admin, upgrade-pair.sh), on
+    # localhost only by default.
+    ports: ["${VOLTRUS_NODE_BIND:-127.0.0.1}:${VOLTRUS_NODE0_PORT:-3001}:3000"]
+    volumes:
+      - voltrus-0-data:/data
+      - ${VOLTRUS_CONFIG_TEMPLATE_FILE:-./config.pair.yaml}:/etc/voltrus-template/config.yaml:ro
+
+  voltrus-1:
+    <<: *node
+    environment:
+      <<: *node-env
+      VOLTRUS_HA_POD_INDEX: "1"     # node-1, starts as standby
+    ports: ["${VOLTRUS_NODE_BIND:-127.0.0.1}:${VOLTRUS_NODE1_PORT:-3002}:3000"]
+    volumes:
+      - voltrus-1-data:/data
+      - ${VOLTRUS_CONFIG_TEMPLATE_FILE:-./config.pair.yaml}:/etc/voltrus-template/config.yaml:ro
+
+  # The arbiter: the active node holds a lease here, so a partition never
+  # leaves two active nodes. Same image as the nodes.
+  witness:
+    image: ${VOLTRUS_IMAGE:?set VOLTRUS_IMAGE to the Enterprise image}
+    restart: unless-stopped
+    command: [voltrus, --ha-witness, --bind, "0.0.0.0:7902", --state, /data/ha-witness.json]
+    environment:
+      VOLTRUS_HA_SECRET: ${VOLTRUS_HA_SECRET:?set VOLTRUS_HA_SECRET}
+    # The lease holder and epoch survive a restart of the witness.
+    volumes: [witness-data:/data]
+    # The image's health check asks the web server, which the witness does not
+    # run (it only speaks TLS on 7902): without this it is "unhealthy" and
+    # `up --wait` fails.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Operators: VOLTRUS_HTTP_PORT goes to the node whose
+  # /api/v1/health/ready?role=active answers 200 (the active one, not draining).
+  # Wallboards and read-only screens: VOLTRUS_VIEW_PORT goes to any ready node.
+  router:
+    image: ${CADDY_IMAGE:-caddy:2.10-alpine}
+    restart: unless-stopped
+    ports:
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_HTTP_PORT:-3000}:3000"
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_VIEW_PORT:-3010}:3010"
+    environment:
+      VOLTRUS_UPSTREAMS: voltrus-0:3000 voltrus-1:3000
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [voltrus-0, voltrus-1]
+
+volumes:
+  voltrus-0-data:
+  voltrus-1-data:
+  witness-data:

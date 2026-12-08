@@ -1,0 +1,55 @@
+# Voltrus SCADA, one node (Core or Enterprise image). See README.md here.
+#
+#   cp .env.example .env      # pick the image, ports
+#   docker compose up -d --wait
+#
+# The database, history archive and config.yaml live in the volume
+# voltrus-data. On first start the image writes /data/config.yaml with a random
+# auth_secret and /data/initial-admin-password; edit /data/config.yaml after
+# that (docs/docker.md).
+#
+# An upgrade (new VOLTRUS_IMAGE, then `docker compose up -d --wait`) replaces
+# the container: one SQLite writer, so the old process stops before the new one
+# starts, and the screens show their last values and a reconnecting badge for
+# those seconds. No downtime needs the hot standby pair (compose.pair.yaml).
+name: voltrus
+
+services:
+  voltrus:
+    # A tag or, better, a digest: ghcr.io/voltrusid/scada@sha256:... deploys
+    # exactly the image you tested ("build once, promote by digest"). Images
+    # are published from the first release after 0.55.2 on.
+    image: ${VOLTRUS_IMAGE:?set VOLTRUS_IMAGE, e.g. ghcr.io/voltrusid/scada:<version> or ...@sha256:<digest>}
+    restart: unless-stopped
+    ports:
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_HTTP_PORT:-3000}:3000"
+    environment:
+      # SIGTERM: readiness turns 503, the server keeps answering this long, then
+      # asks browsers to reconnect (WebSocket 1012) and writes the last samples.
+      # 0 is right for a lone node; raise it when a load balancer sits in front.
+      VOLTRUS_SHUTDOWN_DELAY_MS: ${VOLTRUS_SHUTDOWN_DELAY_MS:-0}
+      # Shown in the x-voltrus-version header and /api/v1/health/ready.
+      VOLTRUS_BUILD_ID: ${VOLTRUS_BUILD_ID:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - voltrus-data:/data
+    # docker stop waits this long before SIGKILL: keep it at least
+    # VOLTRUS_SHUTDOWN_DELAY_MS + 20 s (flush, final persistence pass, drain).
+    stop_grace_period: ${VOLTRUS_STOP_GRACE_PERIOD:-20s}
+    # Liveness: the process answers (no database). Readiness, for a load
+    # balancer or a script, is GET /api/v1/health/ready (503 while starting,
+    # draining or when the database does not answer).
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:3000/api/v1/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  voltrus-data:

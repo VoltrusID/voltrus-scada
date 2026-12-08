@@ -1,0 +1,34 @@
+# config.yaml of both nodes of a pair (compose.pair.yaml, compose.node.yaml).
+# The image's entrypoint renders it into /data/config.yaml on EVERY start
+# (VOLTRUS_CONFIG_TEMPLATE): ${NAME} is replaced by the environment variable
+# NAME. HA_NODE_ID, HA_ROLE and HA_PEER_ADDRESS come from VOLTRUS_HA_POD_INDEX
+# and VOLTRUS_HA_PEER_FORMAT (deploy/docker/entrypoint.sh); the others are set in
+# the compose file from .env.
+#
+# This file is the configuration: edit it here, keep it identical on both
+# hosts, and restart the nodes one at a time (upgrade-pair.sh). Devices, tags
+# and screens can also be configured in the web UI; those live in the database
+# and replicate. Settings of the pair: docs/enterprise/hot-standby.md
+# (Enterprise repository).
+server_port: 3000
+db_path: /data/voltrus.db
+persist_interval_secs: 5
+shutdown_delay_ms: ${VOLTRUS_SHUTDOWN_DELAY_MS}
+history_buffer_max_rows: 100000
+auth_secret: "${VOLTRUS_AUTH_SECRET}"
+ha:
+  enabled: true
+  node_id: "${HA_NODE_ID}"
+  # Only where a fresh pair starts: afterwards each node keeps its role in its database.
+  role: ${HA_ROLE}
+  bind_address: "0.0.0.0:7901"
+  peer_address: "${HA_PEER_ADDRESS}"
+  heartbeat_interval_ms: 1000
+  failover_after_missed: 3
+  sync_interval_ms: 200
+  # The standby polls too (never writes, never stores), so the view address
+  # shows live values on either node. Turn off if your PLCs refuse a second poller.
+  standby_polling: true
+  witness:
+    kind: arbiter
+    address: "${VOLTRUS_WITNESS_ADDRESS}"

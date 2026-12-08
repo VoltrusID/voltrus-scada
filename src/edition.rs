@@ -447,6 +447,13 @@ pub trait Extension: Send + Sync + 'static {
         "community"
     }
 
+    /// The product version reported to probes and clients (`x-voltrus-version`,
+    /// `/api/v1/health/ready`). An add-on built as its own crate returns its own
+    /// package version.
+    fn version(&self) -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
     /// Resolve the licence once at startup. An add-on fills the per-site
     /// fields of `LicenseStatus::Valid` (`site`, `support_until`) from the
     /// signed activation blob; Core derives `support` (active, lapsed, none)

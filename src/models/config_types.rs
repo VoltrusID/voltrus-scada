@@ -16,6 +16,16 @@ pub struct AppConfig {
     pub db_path: String,
     #[serde(default = "default_persist_interval")]
     pub persist_interval_secs: u64,
+    /// Samples kept in memory while the database refuses writes, written as
+    /// soon as it accepts them again (store-and-forward). Oldest go first when full.
+    #[serde(default = "default_history_buffer_max_rows")]
+    pub history_buffer_max_rows: usize,
+    /// On a stop, how long the server keeps serving after the readiness probe
+    /// turned 503, so a load balancer or Kubernetes Service stops routing here
+    /// first. 0 (default) for a single machine; the Helm chart sets 5000.
+    /// `VOLTRUS_SHUTDOWN_DELAY_MS` overrides it.
+    #[serde(default)]
+    pub shutdown_delay_ms: u64,
     #[serde(default)]
     pub api_key: Option<String>,
     #[serde(default)]
@@ -558,6 +568,10 @@ fn default_db_path() -> String {
 }
 fn default_persist_interval() -> u64 {
     5
+}
+
+fn default_history_buffer_max_rows() -> usize {
+    100_000
 }
 
 #[derive(Debug, Clone, Deserialize)]

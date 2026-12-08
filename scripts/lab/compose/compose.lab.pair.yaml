@@ -1,0 +1,12 @@
+# Lab override for deploy/compose/compose.pair.yaml: label everything
+# voltrus-lab=1 (the config template, with simulated devices, is
+# VOLTRUS_CONFIG_TEMPLATE_FILE=scripts/lab/compose/config.pair.yaml in the env file).
+services:
+  voltrus-0:
+    labels: {voltrus-lab: "1"}
+  voltrus-1:
+    labels: {voltrus-lab: "1"}
+  witness:
+    labels: {voltrus-lab: "1"}
+  router:
+    labels: {voltrus-lab: "1"}

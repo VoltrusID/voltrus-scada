@@ -1,5 +1,6 @@
 //! Subsystem health monitoring (watchdog) and write read-back tracking.
 
+pub mod probes;
 pub mod readback;
 pub mod watchdog;
 

@@ -1,0 +1,210 @@
+date,run,metric,value,unit,note
+2026-12-07T15:28:19+07:00,single-before-r1,failed_requests,7,count,129 probes @0.25 s through the operator Service
+2026-12-07T15:28:19+07:00,single-before-r1,longest_unavailable_s,3.25,s,
+2026-12-07T15:28:19+07:00,single-before-r1,max_live_data_age_s,0.98,s,newest device ts_ms vs probe time
+2026-12-07T15:28:19+07:00,single-before-r1,command_s,4.5,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:28:19+07:00,single-before-r1,versions_seen,None/active,,
+2026-12-07T15:29:19+07:00,single-before-r2,failed_requests,9,count,131 probes @0.25 s through the operator Service
+2026-12-07T15:29:19+07:00,single-before-r2,longest_unavailable_s,5.26,s,
+2026-12-07T15:29:19+07:00,single-before-r2,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T15:29:19+07:00,single-before-r2,command_s,6.5,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:29:19+07:00,single-before-r2,versions_seen,None/active,,
+2026-12-07T15:30:09+07:00,single-before-r3,failed_requests,8,count,127 probes @0.25 s through the operator Service
+2026-12-07T15:30:09+07:00,single-before-r3,longest_unavailable_s,4.25,s,
+2026-12-07T15:30:09+07:00,single-before-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T15:30:09+07:00,single-before-r3,command_s,4.9,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:30:09+07:00,single-before-r3,versions_seen,None/active,,
+2026-12-07T15:31:06+07:00,single-transition,failed_requests,7,count,127 probes @0.25 s through the operator Service
+2026-12-07T15:31:06+07:00,single-transition,longest_unavailable_s,4.01,s,
+2026-12-07T15:31:06+07:00,single-transition,max_live_data_age_s,0.87,s,newest device ts_ms vs probe time
+2026-12-07T15:31:06+07:00,single-transition,command_s,4.7,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:31:06+07:00,single-transition,versions_seen,None/active -> 0.55.2+after-0/active,,
+2026-12-07T15:32:01+07:00,single-after-r1,failed_requests,7,count,128 probes @0.25 s through the operator Service
+2026-12-07T15:32:01+07:00,single-after-r1,longest_unavailable_s,3.25,s,
+2026-12-07T15:32:01+07:00,single-after-r1,max_live_data_age_s,0.86,s,newest device ts_ms vs probe time
+2026-12-07T15:32:01+07:00,single-after-r1,command_s,4.3,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:32:01+07:00,single-after-r1,versions_seen,0.55.2+after-0/active -> 0.55.2+after-1/active,,
+2026-12-07T15:32:51+07:00,single-after-r2,failed_requests,9,count,128 probes @0.25 s through the operator Service
+2026-12-07T15:32:51+07:00,single-after-r2,longest_unavailable_s,4.51,s,
+2026-12-07T15:32:51+07:00,single-after-r2,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T15:32:51+07:00,single-after-r2,command_s,5.0,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:32:51+07:00,single-after-r2,versions_seen,0.55.2+after-1/active -> 0.55.2+after-2/active,,
+2026-12-07T15:33:41+07:00,single-after-r3,failed_requests,8,count,128 probes @0.25 s through the operator Service
+2026-12-07T15:33:41+07:00,single-after-r3,longest_unavailable_s,4.25,s,
+2026-12-07T15:33:41+07:00,single-after-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T15:33:41+07:00,single-after-r3,command_s,5.0,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:33:41+07:00,single-after-r3,versions_seen,0.55.2+after-2/active -> 0.55.2+after-3/active,,
+2026-12-07T15:34:31+07:00,single-after-delay5s,failed_requests,6,count,128 probes @0.25 s through the operator Service
+2026-12-07T15:34:31+07:00,single-after-delay5s,longest_unavailable_s,3.75,s,
+2026-12-07T15:34:31+07:00,single-after-delay5s,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T15:34:31+07:00,single-after-delay5s,command_s,5.0,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T15:34:31+07:00,single-after-delay5s,versions_seen,0.55.2+after-3/active -> 0.55.2+after-d5/active,,
+2026-12-07T16:49:24+07:00,pair-before-r1,failed_requests,3,count,150 probes @0.25 s through the operator Service
+2026-12-07T16:49:24+07:00,pair-before-r1,longest_unavailable_s,0.75,s,
+2026-12-07T16:49:24+07:00,pair-before-r1,max_live_data_age_s,0.92,s,newest device ts_ms vs probe time
+2026-12-07T16:49:24+07:00,pair-before-r1,command_s,8.1,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:49:24+07:00,pair-before-r1,versions_seen,None/standby -> None/active,,distinct, in order of first appearance
+2026-12-07T16:49:24+07:00,pair-before-r1,active_node_share,0.547,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:49:24+07:00,pair-before-r1,longest_without_active_s,4.0,s,
+2026-12-07T16:50:18+07:00,pair-before-r2,failed_requests,2,count,156 probes @0.25 s through the operator Service
+2026-12-07T16:50:18+07:00,pair-before-r2,longest_unavailable_s,0.5,s,
+2026-12-07T16:50:18+07:00,pair-before-r2,max_live_data_age_s,0.95,s,newest device ts_ms vs probe time
+2026-12-07T16:50:18+07:00,pair-before-r2,command_s,8.8,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:50:18+07:00,pair-before-r2,versions_seen,None/active -> None/standby,,distinct, in order of first appearance
+2026-12-07T16:50:18+07:00,pair-before-r2,active_node_share,0.462,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:50:18+07:00,pair-before-r2,longest_without_active_s,5.75,s,
+2026-12-07T16:51:12+07:00,pair-before-r3,failed_requests,1,count,153 probes @0.25 s through the operator Service
+2026-12-07T16:51:12+07:00,pair-before-r3,longest_unavailable_s,0.25,s,
+2026-12-07T16:51:12+07:00,pair-before-r3,max_live_data_age_s,0.93,s,newest device ts_ms vs probe time
+2026-12-07T16:51:12+07:00,pair-before-r3,command_s,8.9,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:51:12+07:00,pair-before-r3,versions_seen,None/standby -> None/active,,distinct, in order of first appearance
+2026-12-07T16:51:12+07:00,pair-before-r3,active_node_share,0.516,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:51:12+07:00,pair-before-r3,longest_without_active_s,3.76,s,
+2026-12-07T16:53:23+07:00,pair-after-r1,failed_requests,1,count,217 probes @0.25 s through the operator Service
+2026-12-07T16:53:23+07:00,pair-after-r1,longest_unavailable_s,0.25,s,
+2026-12-07T16:53:23+07:00,pair-after-r1,max_live_data_age_s,0.94,s,newest device ts_ms vs probe time
+2026-12-07T16:53:23+07:00,pair-after-r1,command_s,25.0,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:53:23+07:00,pair-after-r1,versions_seen,0.55.2/active -> 0.55.2/standby -> 0.55.2+ordered-1/active,,distinct, in order of first appearance
+2026-12-07T16:53:23+07:00,pair-after-r1,active_node_share,0.995,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:53:23+07:00,pair-after-r1,longest_without_active_s,0.25,s,
+2026-12-07T16:54:44+07:00,pair-after-r2,failed_requests,1,count,219 probes @0.25 s through the operator Service
+2026-12-07T16:54:44+07:00,pair-after-r2,longest_unavailable_s,0.25,s,
+2026-12-07T16:54:44+07:00,pair-after-r2,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T16:54:44+07:00,pair-after-r2,command_s,25.4,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:54:44+07:00,pair-after-r2,versions_seen,0.55.2+ordered-1/active -> 0.55.2+ordered-2/active,,distinct, in order of first appearance
+2026-12-07T16:54:44+07:00,pair-after-r2,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:54:44+07:00,pair-after-r2,longest_without_active_s,0.0,s,
+2026-12-07T16:55:54+07:00,pair-after-r3,failed_requests,1,count,216 probes @0.25 s through the operator Service
+2026-12-07T16:55:54+07:00,pair-after-r3,longest_unavailable_s,0.25,s,
+2026-12-07T16:55:54+07:00,pair-after-r3,max_live_data_age_s,0.92,s,newest device ts_ms vs probe time
+2026-12-07T16:55:54+07:00,pair-after-r3,command_s,24.8,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:55:54+07:00,pair-after-r3,versions_seen,0.55.2+ordered-2/active -> 0.55.2+ordered-3/active,,distinct, in order of first appearance
+2026-12-07T16:55:54+07:00,pair-after-r3,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:55:54+07:00,pair-after-r3,longest_without_active_s,0.0,s,
+2026-12-07T16:57:19+07:00,pair-after-view-r1,failed_requests,0,count,221 probes @0.25 s through the operator Service
+2026-12-07T16:57:19+07:00,pair-after-view-r1,longest_unavailable_s,0.0,s,
+2026-12-07T16:57:19+07:00,pair-after-view-r1,max_live_data_age_s,0.94,s,newest device ts_ms vs probe time
+2026-12-07T16:57:19+07:00,pair-after-view-r1,command_s,25.2,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T16:57:19+07:00,pair-after-view-r1,versions_seen,0.55.2+ordered-3/active -> 0.55.2+ordered-3/standby -> 0.55.2+ordered-v1/standby -> 0.55.2+ordered-v1/active,,distinct, in order of first appearance
+2026-12-07T16:57:19+07:00,pair-after-view-r1,active_node_share,0.611,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T16:57:19+07:00,pair-after-view-r1,longest_without_active_s,1.5,s,
+2026-12-07T17:00:11+07:00,failover-after-r1,failed_requests,18,count,154 probes @0.25 s through the operator Service
+2026-12-07T17:00:11+07:00,failover-after-r1,longest_unavailable_s,6.27,s,
+2026-12-07T17:00:11+07:00,failover-after-r1,max_live_data_age_s,0.93,s,newest device ts_ms vs probe time
+2026-12-07T17:00:11+07:00,failover-after-r1,command_s,40.4,s,scripts/lab/freeze.sh 40
+2026-12-07T17:00:11+07:00,failover-after-r1,versions_seen,0.55.2+ordered-v1/active -> 0.55.2+ordered-v1/standby,,distinct, in order of first appearance
+2026-12-07T17:00:11+07:00,failover-after-r1,active_node_share,0.87,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:00:11+07:00,failover-after-r1,longest_without_active_s,4.26,s,
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,failed_requests,2,count,218 probes @0.25 s through the operator Service
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,longest_unavailable_s,0.25,s,
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,max_live_data_age_s,0.97,s,newest device ts_ms vs probe time
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,command_s,26.4,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,versions_seen,0.55.2+ordered-v1/active -> 0.56.1+a6d8f2f/active -> 0.56.1+a6d8f2f/standby,,distinct, in order of first appearance
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,active_node_share,0.986,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:15:23+07:00,pair-upgrade-d96e391-a6d8f2f,longest_without_active_s,0.75,s,
+2026-12-07T17:16:46+07:00,pair-final-r1,failed_requests,1,count,216 probes @0.25 s through the operator Service
+2026-12-07T17:16:46+07:00,pair-final-r1,longest_unavailable_s,0.25,s,
+2026-12-07T17:16:46+07:00,pair-final-r1,max_live_data_age_s,0.98,s,newest device ts_ms vs probe time
+2026-12-07T17:16:46+07:00,pair-final-r1,command_s,24.6,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T17:16:46+07:00,pair-final-r1,versions_seen,0.56.1+a6d8f2f/active -> 0.56.1+a6d8f2f/standby -> 0.56.1+final-1/active,,distinct, in order of first appearance
+2026-12-07T17:16:46+07:00,pair-final-r1,active_node_share,0.995,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:16:46+07:00,pair-final-r1,longest_without_active_s,0.25,s,
+2026-12-07T17:18:07+07:00,pair-final-r2,failed_requests,1,count,255 probes @0.25 s through the operator Service
+2026-12-07T17:18:07+07:00,pair-final-r2,longest_unavailable_s,0.25,s,
+2026-12-07T17:18:07+07:00,pair-final-r2,max_live_data_age_s,0.95,s,newest device ts_ms vs probe time
+2026-12-07T17:18:07+07:00,pair-final-r2,command_s,35.0,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T17:18:07+07:00,pair-final-r2,versions_seen,0.56.1+final-1/active -> 0.56.1+final-2/active,,distinct, in order of first appearance
+2026-12-07T17:18:07+07:00,pair-final-r2,active_node_share,0.996,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:18:07+07:00,pair-final-r2,longest_without_active_s,0.25,s,
+2026-12-07T17:19:17+07:00,pair-final-r3,failed_requests,1,count,218 probes @0.25 s through the operator Service
+2026-12-07T17:19:17+07:00,pair-final-r3,longest_unavailable_s,0.25,s,
+2026-12-07T17:19:17+07:00,pair-final-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T17:19:17+07:00,pair-final-r3,command_s,25.3,s,sh -c helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T17:19:17+07:00,pair-final-r3,versions_seen,0.56.1+final-2/active -> 0.56.1+final-3/active,,distinct, in order of first appearance
+2026-12-07T17:19:17+07:00,pair-final-r3,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:19:17+07:00,pair-final-r3,longest_without_active_s,0.0,s,
+2026-12-07T17:20:48+07:00,failover-final-r1,failed_requests,4,count,258 probes @0.25 s through the operator Service
+2026-12-07T17:20:48+07:00,failover-final-r1,longest_unavailable_s,6.27,s,
+2026-12-07T17:20:48+07:00,failover-final-r1,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T17:20:48+07:00,failover-final-r1,command_s,40.5,s,scripts/lab/freeze.sh 40
+2026-12-07T17:20:48+07:00,failover-final-r1,versions_seen,0.56.1+final-3/active,,distinct, in order of first appearance
+2026-12-07T17:20:48+07:00,failover-final-r1,active_node_share,0.988,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:20:48+07:00,failover-final-r1,longest_without_active_s,4.26,s,
+2026-12-07T17:22:20+07:00,failover-final-r2,failed_requests,4,count,258 probes @0.25 s through the operator Service
+2026-12-07T17:22:20+07:00,failover-final-r2,longest_unavailable_s,6.28,s,
+2026-12-07T17:22:20+07:00,failover-final-r2,max_live_data_age_s,0.83,s,newest device ts_ms vs probe time
+2026-12-07T17:22:20+07:00,failover-final-r2,command_s,40.6,s,scripts/lab/freeze.sh 40
+2026-12-07T17:22:20+07:00,failover-final-r2,versions_seen,0.56.1+final-3/active,,distinct, in order of first appearance
+2026-12-07T17:22:20+07:00,failover-final-r2,active_node_share,0.988,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:22:20+07:00,failover-final-r2,longest_without_active_s,4.28,s,
+2026-12-07T17:24:50+07:00,failover-before-r1,failed_requests,17,count,160 probes @0.25 s through the operator Service
+2026-12-07T17:24:50+07:00,failover-before-r1,longest_unavailable_s,3.26,s,
+2026-12-07T17:24:50+07:00,failover-before-r1,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T17:24:50+07:00,failover-before-r1,command_s,40.7,s,scripts/lab/freeze.sh 40
+2026-12-07T17:24:50+07:00,failover-before-r1,versions_seen,None/standby -> None/active,,distinct, in order of first appearance
+2026-12-07T17:24:50+07:00,failover-before-r1,active_node_share,0.456,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:24:50+07:00,failover-before-r1,longest_without_active_s,6.28,s,
+2026-12-07T17:26:22+07:00,failover-before-r2,failed_requests,18,count,170 probes @0.25 s through the operator Service
+2026-12-07T17:26:22+07:00,failover-before-r2,longest_unavailable_s,8.62,s,
+2026-12-07T17:26:22+07:00,failover-before-r2,max_live_data_age_s,40.83,s,newest device ts_ms vs probe time
+2026-12-07T17:26:22+07:00,failover-before-r2,command_s,41.7,s,scripts/lab/freeze.sh 40
+2026-12-07T17:26:22+07:00,failover-before-r2,versions_seen,None/active -> None/standby,,distinct, in order of first appearance
+2026-12-07T17:26:22+07:00,failover-before-r2,active_node_share,0.512,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:26:22+07:00,failover-before-r2,longest_without_active_s,11.64,s,
+2026-12-07T17:29:49+07:00,pair-hook-r1,failed_requests,1,count,255 probes @0.25 s through the operator Service
+2026-12-07T17:29:49+07:00,pair-hook-r1,longest_unavailable_s,0.25,s,
+2026-12-07T17:29:49+07:00,pair-hook-r1,max_live_data_age_s,0.89,s,newest device ts_ms vs probe time
+2026-12-07T17:29:49+07:00,pair-hook-r1,command_s,35.7,s,helm --kube-context kind-voltrus-lab upgrade voltrus <checkout>/... (local path removed)
+2026-12-07T17:29:49+07:00,pair-hook-r1,versions_seen,0.56.1/active -> 0.56.1+hook-1/active,,distinct, in order of first appearance
+2026-12-07T17:29:49+07:00,pair-hook-r1,active_node_share,0.996,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:29:49+07:00,pair-hook-r1,longest_without_active_s,0.25,s,
+2026-12-07T17:55:23+07:00,gitops-r1,failed_requests,1,count,390 probes @0.25 s through the operator Service
+2026-12-07T17:55:23+07:00,gitops-r1,longest_unavailable_s,0.25,s,
+2026-12-07T17:55:23+07:00,gitops-r1,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T17:55:23+07:00,gitops-r1,command_s,68.8,s,scripts/lab/gitops-upgrade.sh gitops-1
+2026-12-07T17:55:23+07:00,gitops-r1,versions_seen,0.56.1/active -> 0.56.1+gitops-1/active,,distinct, in order of first appearance
+2026-12-07T17:55:23+07:00,gitops-r1,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:55:23+07:00,gitops-r1,longest_without_active_s,0.0,s,
+2026-12-07T17:57:03+07:00,gitops-r2,failed_requests,1,count,335 probes @0.25 s through the operator Service
+2026-12-07T17:57:03+07:00,gitops-r2,longest_unavailable_s,0.25,s,
+2026-12-07T17:57:03+07:00,gitops-r2,max_live_data_age_s,0.9,s,newest device ts_ms vs probe time
+2026-12-07T17:57:03+07:00,gitops-r2,command_s,54.5,s,scripts/lab/gitops-upgrade.sh gitops-2
+2026-12-07T17:57:03+07:00,gitops-r2,versions_seen,0.56.1+gitops-1/active -> 0.56.1+gitops-2/active,,distinct, in order of first appearance
+2026-12-07T17:57:03+07:00,gitops-r2,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the operator Service reached the active node
+2026-12-07T17:57:03+07:00,gitops-r2,longest_without_active_s,0.0,s,
+2026-12-07T21:49:40+07:00,compose-single-r1,failed_requests,8,count,139 probes @0.25 s through the compose node's published port
+2026-12-07T21:49:40+07:00,compose-single-r1,longest_unavailable_s,2.07,s,
+2026-12-07T21:49:40+07:00,compose-single-r1,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T21:49:40+07:00,compose-single-r1,command_s,6.1,s,scripts/lab/compose/upgrade.sh single 
+2026-12-07T21:49:40+07:00,compose-single-r1,versions_seen,0.55.2+c0/active -> 0.55.2+c1/active,,distinct, in order of first appearance
+2026-12-07T21:50:18+07:00,compose-single-r2,failed_requests,5,count,141 probes @0.25 s through the compose node's published port
+2026-12-07T21:50:18+07:00,compose-single-r2,longest_unavailable_s,1.25,s,
+2026-12-07T21:50:18+07:00,compose-single-r2,max_live_data_age_s,0.99,s,newest device ts_ms vs probe time
+2026-12-07T21:50:18+07:00,compose-single-r2,command_s,6.3,s,scripts/lab/compose/upgrade.sh single 
+2026-12-07T21:50:18+07:00,compose-single-r2,versions_seen,0.55.2+c1/active -> 0.55.2+c2/active,,distinct, in order of first appearance
+2026-12-07T21:50:56+07:00,compose-single-r3,failed_requests,11,count,143 probes @0.25 s through the compose node's published port
+2026-12-07T21:50:56+07:00,compose-single-r3,longest_unavailable_s,2.85,s,
+2026-12-07T21:50:56+07:00,compose-single-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-07T21:50:56+07:00,compose-single-r3,command_s,6.5,s,scripts/lab/compose/upgrade.sh single 
+2026-12-07T21:50:56+07:00,compose-single-r3,versions_seen,0.55.2+c2/active -> 0.55.2+c3/active,,distinct, in order of first appearance
+2026-12-08T01:24:15+07:00,compose-pair-r1,failed_requests,0,count,161 probes @0.25 s through the compose router's operator port
+2026-12-08T01:24:15+07:00,compose-pair-r1,longest_unavailable_s,0.0,s,
+2026-12-08T01:24:15+07:00,compose-pair-r1,max_live_data_age_s,0.91,s,newest device ts_ms vs probe time
+2026-12-08T01:24:15+07:00,compose-pair-r1,command_s,10.2,s,scripts/lab/compose/upgrade.sh pair /tmp/voltrus-lab-scada-env/pair.env p1
+2026-12-08T01:24:15+07:00,compose-pair-r1,versions_seen,0.56.1+p0/active -> 0.56.1+p0/standby -> 0.56.1+p1/active,,distinct, in order of first appearance
+2026-12-08T01:24:15+07:00,compose-pair-r1,active_node_share,0.988,ratio,probes whose GET /api/v1/ha/active through the same address reached the active node
+2026-12-08T01:24:15+07:00,compose-pair-r1,longest_without_active_s,0.5,s,
+2026-12-08T01:25:02+07:00,compose-pair-r2,failed_requests,0,count,160 probes @0.25 s through the compose router's operator port
+2026-12-08T01:25:02+07:00,compose-pair-r2,longest_unavailable_s,0.0,s,
+2026-12-08T01:25:02+07:00,compose-pair-r2,max_live_data_age_s,0.83,s,newest device ts_ms vs probe time
+2026-12-08T01:25:02+07:00,compose-pair-r2,command_s,10.5,s,scripts/lab/compose/upgrade.sh pair /tmp/voltrus-lab-scada-env/pair.env p2
+2026-12-08T01:25:02+07:00,compose-pair-r2,versions_seen,0.56.1+p1/active -> 0.56.1+p2/active,,distinct, in order of first appearance
+2026-12-08T01:25:02+07:00,compose-pair-r2,active_node_share,1.0,ratio,probes whose GET /api/v1/ha/active through the same address reached the active node
+2026-12-08T01:25:02+07:00,compose-pair-r2,longest_without_active_s,0.0,s,
+2026-12-08T01:25:42+07:00,compose-pair-r3,failed_requests,0,count,162 probes @0.25 s through the compose router's operator port
+2026-12-08T01:25:42+07:00,compose-pair-r3,longest_unavailable_s,0.0,s,
+2026-12-08T01:25:42+07:00,compose-pair-r3,max_live_data_age_s,1.0,s,newest device ts_ms vs probe time
+2026-12-08T01:25:42+07:00,compose-pair-r3,command_s,10.3,s,scripts/lab/compose/upgrade.sh pair /tmp/voltrus-lab-scada-env/pair.env p3
+2026-12-08T01:25:42+07:00,compose-pair-r3,versions_seen,0.56.1+p2/active -> 0.56.1+p2/standby -> 0.56.1+p3/active,,distinct, in order of first appearance
+2026-12-08T01:25:42+07:00,compose-pair-r3,active_node_share,0.988,ratio,probes whose GET /api/v1/ha/active through the same address reached the active node
+2026-12-08T01:25:42+07:00,compose-pair-r3,longest_without_active_s,0.5,s,

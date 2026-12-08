@@ -1,0 +1,46 @@
+# The third machine of a two-host pair (compose.node.yaml on hosts A and B):
+# the arbiter witness, and the router that sends operators to the active node.
+# It must not share a failure domain with either node: frozen together with the
+# active node, the standby could not take the lease and would not take over.
+#
+#   .env: VOLTRUS_IMAGE (Enterprise), VOLTRUS_HA_SECRET (same as the nodes),
+#         VOLTRUS_UPSTREAMS="host-a:3000 host-b:3000"
+#   docker compose -f compose.witness.yaml up -d
+#
+# Without the router (keepalived, a hardware load balancer, DNS with health
+# checks): `docker compose -f compose.witness.yaml up -d witness`, and check
+# GET /api/v1/health/ready?role=active (or /api/v1/ha/active) on both nodes.
+name: voltrus-witness
+
+services:
+  witness:
+    image: ${VOLTRUS_IMAGE:?set VOLTRUS_IMAGE to the Enterprise image}
+    restart: unless-stopped
+    command: [voltrus, --ha-witness, --bind, "0.0.0.0:7902", --state, /data/ha-witness.json]
+    ports: ["${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_WITNESS_PORT:-7902}:7902"]
+    environment:
+      VOLTRUS_HA_SECRET: ${VOLTRUS_HA_SECRET:?set VOLTRUS_HA_SECRET (same as the nodes)}
+    # The lease holder and epoch survive a restart of the witness.
+    volumes: [witness-data:/data]
+    # The image's health check asks the web server, which the witness does not
+    # run (it only speaks TLS on 7902): without this it is "unhealthy" and
+    # `up --wait` fails.
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  router:
+    image: ${CADDY_IMAGE:-caddy:2.10-alpine}
+    restart: unless-stopped
+    ports:
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_HTTP_PORT:-3000}:3000"
+      - "${VOLTRUS_BIND:-0.0.0.0}:${VOLTRUS_VIEW_PORT:-3010}:3010"
+    environment:
+      VOLTRUS_UPSTREAMS: ${VOLTRUS_UPSTREAMS:?set VOLTRUS_UPSTREAMS to "host-a:3000 host-b:3000"}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+  witness-data:

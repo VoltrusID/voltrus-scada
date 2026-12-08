@@ -38,6 +38,35 @@ Behaviour changes for DNP3 controls (breakers, switches, analog outputs):
   (scale 1). It used to read 0. Points created with `scale: 0` on purpose are
   unchanged; points created over REST without a scale should be checked.
 
+Robust infrastructure ([plans/robust-infra.md](plans/robust-infra.md)): health probes, a drain on
+stop, tracked migrations, a historian queue, and packaging for containers and clusters.
+
+* New probes, without sign-in: `GET /api/v1/health/live` (the process answers; the database is not
+  checked) and `GET /api/v1/health/ready` (503 while stopping or when the database does not answer
+  within 2 s; with `?role=active` also 503 on the standby of a pair). `GET /api/v1/health` is
+  unchanged. Every response carries an `x-voltrus-version` header.
+* A stop drains: readiness turns 503 first, the server keeps serving for `shutdown_delay_ms`
+  (default 0, or `VOLTRUS_SHUTDOWN_DELAY_MS`), then asks browsers to reconnect (WebSocket close
+  1012) and writes its last samples. The web client reconnects after 250 ms on 1012 instead of
+  backing off.
+* The database records its migrations in `schema_migrations` and every binary version that opened
+  it in `schema_versions`. `voltrus db migrations [CONFIG]` shows both, read-only. When a newer
+  version has opened the file (a rollback after an upgrade), start-up warns and readiness reports it
+  under `schema`. New migrations must be expand-only within a release.
+* When the database refuses a historian write, the samples wait in memory and are written first at
+  the next pass, instead of being dropped. `history_buffer_max_rows` (default 100,000) caps the
+  queue; beyond it the oldest samples are dropped and logged.
+* `deploy/voltrus.service` now has `TimeoutStopSec=20` (was 10), so systemd does not kill the
+  process during its final write. Installs that copied the unit file should update their copy.
+* `voltrus --watchdog [CONFIG]` checks `/api/v1/health/live` on the configured port (it used to check
+  port 8080) and restarts only the server it started (it used to `pkill -f voltrus`).
+* The image's entrypoint renders `/data/config.yaml` from `VOLTRUS_CONFIG_TEMPLATE` on every start
+  when that is set ([docker.md](docker.md)). From the next release on, the release workflow
+  publishes `ghcr.io/voltrusid/scada:<version>` (amd64 and arm64). New: Docker Compose files
+  ([deploy/compose](../deploy/compose/README.md)), a Helm chart
+  ([deploy/helm/voltrus-scada](../deploy/helm/voltrus-scada/README.md)) and an offline bundle
+  (`deploy/bundle`).
+
 ## v0.55.2
 
 Nothing needs action. Fixes in the native app (Voltrus SCADA console 0.3.2),

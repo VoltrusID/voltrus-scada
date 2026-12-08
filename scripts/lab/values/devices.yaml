@@ -1,0 +1,24 @@
+# Two simulated Modbus meters (config.simulateDevices: true), polled every second.
+config:
+  simulateDevices: true
+  extra:
+    devices:
+      - id: meter_a
+        ip: 192.0.2.10
+        port: 502
+        unit_id: 1
+        interval_ms: 1000
+        endianness: big
+        registers:
+          - {name: voltage, address: 40001, type: float32}
+          - {name: current, address: 40003, type: float32}
+          - {name: power, address: 40005, type: float32}
+      - id: meter_b
+        ip: 192.0.2.11
+        port: 502
+        unit_id: 1
+        interval_ms: 1000
+        endianness: big
+        registers:
+          - {name: voltage, address: 40001, type: float32}
+          - {name: frequency, address: 40007, type: float32}

@@ -1,0 +1,10 @@
+# Lab air-gapped install: every image from the site registry path the offline
+# bundle was pushed to (site/...), egress from the cluster blocked.
+mode: pair
+image: {repository: voltrus-lab-registry:5000/site/voltrus/scada-ent, tag: "rinfra-a6d8f2f"}
+config: {persistIntervalSecs: 5, shutdownDelayMs: 5000, simulateDevices: false}
+pair:
+  witness: {nodeSelector: {voltrus/site: core}, tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]}
+service: {type: ClusterIP, view: {type: ClusterIP}}
+persistence: {size: 1Gi}
+resources: {requests: {cpu: 50m, memory: 96Mi}, limits: {memory: 512Mi}}

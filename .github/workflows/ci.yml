@@ -167,6 +167,48 @@ jobs:
           docker image ls voltrus-scada:ci
           docker logs voltrus
 
+      - name: Readiness and liveness answer, and a stop drains
+        run: |
+          curl -fsS http://127.0.0.1:3000/api/v1/health/live; echo
+          curl -fsS http://127.0.0.1:3000/api/v1/health/ready; echo
+          docker stop -t 30 voltrus
+          docker logs voltrus 2>&1 | grep -E "Draining|Asking .* to reconnect|Server shutdown complete"
+
+      - name: Entrypoint (pair settings, config template) in the image's own shell
+        run: docker run --rm -v "$PWD/deploy/docker:/d:ro" --entrypoint sh voltrus-scada:ci /d/tests/entrypoint_test.sh
+
+  # The Helm chart renders in both modes and passes lint; the compose files parse.
+  helm:
+    name: Helm chart (lint and render)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: |
+          helm lint deploy/helm/voltrus-scada
+          helm lint deploy/helm/voltrus-scada --set mode=pair --set pair.upgradeHook.enabled=true --set pair.upgradeHook.adminSecret=voltrus-admin
+          helm template t deploy/helm/voltrus-scada > /dev/null
+          helm template t deploy/helm/voltrus-scada --set mode=pair > /dev/null
+          sh -n deploy/helm/voltrus-scada/upgrade-pair.sh
+          bash -n deploy/bundle/bundle.sh && bash -n deploy/bundle/install.sh
+      # The compose files parse with their required settings, and the pair
+      # upgrade script is valid shell.
+      - name: Compose files
+        working-directory: deploy/compose
+        env:
+          VOLTRUS_IMAGE: ghcr.io/voltrusid/scada:ci
+          VOLTRUS_AUTH_SECRET: ci
+          VOLTRUS_HA_SECRET: ci
+          VOLTRUS_NODE_INDEX: "0"
+          VOLTRUS_PEER_ADDRESS: host-b:7901
+          VOLTRUS_WITNESS_ADDRESS: host-c:7902
+          VOLTRUS_UPSTREAMS: host-a:3000 host-b:3000
+        run: |
+          for f in compose.yaml compose.pair.yaml compose.node.yaml compose.witness.yaml; do
+            docker compose -f "$f" config -q && echo "$f ok"
+          done
+          sh -n upgrade-pair.sh
+
   licenses:
     name: Dependency licences
     runs-on: ubuntu-latest

@@ -1,0 +1,107 @@
+{{- $pair := eq .Values.mode "pair" }}
+{{- $name := include "voltrus.name" . }}
+{{- if not (has .Values.mode (list "single" "pair")) }}{{ fail "mode must be single or pair" }}{{ end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "voltrus.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-ha
+  replicas: {{ ternary 2 1 $pair }}
+  # One SQLite writer per node: pods are replaced, never run side by side.
+  # A pair uses OnDelete so the ordered upgrade (scripts/upgrade-pair.sh or the
+  # upgrade hook) decides which node restarts when, standby first.
+  updateStrategy:
+    type: {{ ternary .Values.pair.updateStrategy "RollingUpdate" $pair }}
+  podManagementPolicy: {{ ternary "Parallel" "OrderedReady" $pair }}
+  selector:
+    matchLabels: {{- include "voltrus.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "voltrus.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ ternary (printf "%s-node" $name) "default" (and $pair .Values.pair.labelPods) }}
+      automountServiceAccountToken: {{ and $pair .Values.pair.labelPods }}
+      terminationGracePeriodSeconds: {{ add (div .Values.config.shutdownDelayMs 1000) 20 }}
+      {{- include "voltrus.podSecurity" . | nindent 6 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $pair }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: {{ .Values.topologyKey }}
+              labelSelector:
+                matchLabels: {{- include "voltrus.selector" . | nindent 18 }}
+      {{- end }}
+      containers:
+        - name: voltrus
+          image: {{ include "voltrus.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - {name: VOLTRUS_CONFIG_TEMPLATE, value: /etc/voltrus-template/config.yaml}
+            - {name: VOLTRUS_BUILD_ID, value: {{ .Values.buildId | quote }}}
+            - name: VOLTRUS_AUTH_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "voltrus.secretName" . }}, key: auth-secret}}
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+            {{- if $pair }}
+            # Kubernetes >= 1.28 labels StatefulSet pods with their index.
+            - name: VOLTRUS_HA_POD_INDEX
+              valueFrom: {fieldRef: {fieldPath: "metadata.labels['apps.kubernetes.io/pod-index']"}}
+            - name: VOLTRUS_HA_PEER_FORMAT
+              value: "{{ $name }}-{peer}.{{ $name }}-ha.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.pair.port }}"
+            - name: VOLTRUS_HA_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "voltrus.secretName" . }}, key: ha-secret}}
+            - {name: VOLTRUS_HA_LABEL_POD, value: {{ .Values.pair.labelPods | quote }}}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 3000}
+            {{- if $pair }}
+            - {name: ha, containerPort: {{ .Values.pair.port }}}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: {{ .Values.probes.livenessPath }}, port: http}
+            periodSeconds: 2
+            failureThreshold: 90
+          livenessProbe:
+            httpGet: {path: {{ .Values.probes.livenessPath }}, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: {{ .Values.probes.readinessPath }}, port: http}
+            periodSeconds: 2
+            failureThreshold: 1
+            timeoutSeconds: 3
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- include "voltrus.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config-template, mountPath: /etc/voltrus-template, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config-template
+          configMap: {name: {{ $name }}-config}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}

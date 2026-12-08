@@ -1,0 +1,30 @@
+# Argo CD Application for one site: the chart and the site's values come from
+# the site's own Git server (air-gapped sites have no GitHub). Changing the image
+# tag (or digest) in the site values file and pushing is the whole upgrade: Argo
+# CD syncs the StatefulSet (updateStrategy OnDelete: no pod restarts yet), then
+# runs the chart's PostSync hook Job, which upgrades the standby, switches over
+# and upgrades the other node (pair.upgradeHook).
+#
+# Prerequisites in the namespace, created once (Argo CD renders the chart without
+# cluster access, so the chart cannot generate and keep secrets itself):
+#   kubectl -n voltrus create secret generic voltrus-secrets \
+#     --from-literal=auth-secret=$(openssl rand -hex 32) --from-literal=ha-secret=$(openssl rand -hex 32)
+#   kubectl -n voltrus create secret generic voltrus-admin --from-literal=password='<admin password>'
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: voltrus-scada
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://git.site.local/voltrus-site.git   # the site's Git server
+    targetRevision: main
+    path: chart/voltrus-scada
+    helm:
+      releaseName: voltrus        # pods voltrus-0/1, Services voltrus, voltrus-view, ...
+      valueFiles: [../../site/values.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: voltrus}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry: {limit: 5, backoff: {duration: 10s, maxDuration: 2m}}

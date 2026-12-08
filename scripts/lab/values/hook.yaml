@@ -1,0 +1,6 @@
+# The ordered upgrade as a post-upgrade / PostSync hook Job (lab kubectl image).
+pair:
+  upgradeHook:
+    enabled: true
+    image: voltrus-lab-registry:5000/voltrus/kubectl:1.37.3
+    adminSecret: voltrus-admin

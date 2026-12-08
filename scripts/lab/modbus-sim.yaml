@@ -1,0 +1,27 @@
+# Lab field device: Voltrus' own Modbus TCP simulator (src/bin/modbus-sim.rs,
+# default PM5560 power meter profile), polled by both nodes of a pair. Not part
+# of a Voltrus release: it stays up while Voltrus is upgraded, like a real meter.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: modbus-sim, labels: {app: modbus-sim, voltrus-lab: "1"}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: modbus-sim}}
+  template:
+    metadata: {labels: {app: modbus-sim}}
+    spec:
+      nodeSelector: {voltrus/site: core}
+      tolerations: [{key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}]
+      containers:
+        - name: sim
+          image: voltrus-lab-registry:5000/voltrus/modbus-sim:lab
+          args: [--port, "5020"]
+          ports: [{containerPort: 5020}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: modbus-sim, labels: {voltrus-lab: "1"}}
+spec:
+  clusterIP: 10.96.200.20
+  selector: {app: modbus-sim}
+  ports: [{port: 5020, targetPort: 5020}]

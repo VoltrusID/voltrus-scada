@@ -2274,6 +2274,11 @@ pub async fn run_maintenance_task(storage: Storage) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(86_400));
     loop {
         tick.tick().await;
+        // The passive node of a redundant pair writes nothing of its own: its
+        // copy follows the active node, which runs this maintenance.
+        if !crate::node_role::is_active() {
+            continue;
+        }
         match storage.design_maintain().await {
             Ok(r) if r.squashed > 0 || r.deleted > 0 => {
                 tracing::info!(
