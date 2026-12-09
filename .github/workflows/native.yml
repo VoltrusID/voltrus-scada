@@ -221,6 +221,12 @@ jobs:
       - name: Bundle
         run: SERVER=target/release/voltrus native/scripts/bundle-macos.sh target/release/voltrus-native dist
 
+      # A Studio project's Project page, scrolled with trackpad events past
+      # its end and back: the page area must show content at every stop (in
+      # console 0.3.2 it scrolled on into empty space and looked blank).
+      - name: Project page scrolls within its content
+        run: native/scripts/project-scroll-macos.sh "dist/Voltrus SCADA.app" dist/project-scroll
+
       # 20 s of the synthetic 10k-tag plant (no server) through the same
       # store path as the WebSocket, switching pages every 2 s; the report
       # (frames, frame times, drops, per-page build times) lands in the log
@@ -263,7 +269,9 @@ jobs:
         if: always()
         with:
           name: voltrus-native-screenshots
-          path: dist/screenshots
+          path: |
+            dist/screenshots
+            dist/project-scroll
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
