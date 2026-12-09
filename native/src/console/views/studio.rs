@@ -8,7 +8,9 @@
 use std::path::PathBuf;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, Subscription, Window, div, px};
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, Pixels, SharedString, Subscription, Window, div, px,
+};
 use voltrus_scada_native::api::VoltrusApi;
 use voltrus_scada_native::api::studio::{Action, Mode, Plan};
 use voltrus_scada_native::runtime::{Call, CallKey, Reply};
@@ -1367,8 +1369,24 @@ pub(crate) fn plan_view(plan: &Plan, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> AnyElement {
+/// The Project page's side column (simulation, alarm report, Pro).
+const SIDE_COLUMN: Pixels = px(340.0);
+
+/// The width of the Project page's main column (project, inspections,
+/// deploy) in a page `page_width` wide: what the side column, the gap and
+/// the padding leave. A definite width, not `flex_1`: the page scrolls in
+/// a column, and there GPUI measured a flexible column's wrapped text at
+/// its minimum width, every word on its own line, so the row came out
+/// thousands of pixels taller than its cards (6426 px for 1000 px of cards
+/// in a 1000x630 window on macOS) and scrolling went on into empty space:
+/// the page looked blank.
+fn main_column_width(page_width: Pixels) -> Pixels {
+    (page_width - SPACE_9 * 2.0 - SPACE_8 - SIDE_COLUMN).max(px(280.0))
+}
+
+pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -> AnyElement {
     let theme = theme(cx).clone();
+    let main_width = main_column_width(window.viewport_size().width);
     deploy_form(console, cx);
     actions::check_runtime(console, cx);
     let Some(open) = &console.studio.open else {
@@ -1841,8 +1859,8 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                     div()
                         .flex()
                         .flex_col()
-                        .flex_1()
-                        .min_w_0()
+                        .w(main_width)
+                        .flex_none()
                         .gap(SPACE_8)
                         .child(project_card)
                         .child(inspections)
@@ -1852,7 +1870,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                     div()
                         .flex()
                         .flex_col()
-                        .w(px(340.0))
+                        .w(SIDE_COLUMN)
                         .flex_none()
                         .gap(SPACE_8)
                         .child(simulation_card)
@@ -1866,6 +1884,15 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_main_column_takes_what_the_side_column_leaves() {
+        // 1000 px: 24 + main + 20 + 340 + 24.
+        assert_eq!(main_column_width(px(1000.0)), px(592.0));
+        assert_eq!(main_column_width(px(1440.0)), px(1032.0));
+        // Never narrower than a readable column.
+        assert_eq!(main_column_width(px(500.0)), px(280.0));
+    }
 
     #[test]
     fn the_wizard_targets_the_playbook_rule_and_reads_the_copilots_proposal() {
