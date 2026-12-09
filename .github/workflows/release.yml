@@ -578,4 +578,4 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --title "Voltrus SCADA Core ${GITHUB_REF_NAME}" \
             --generate-notes \
-            --notes "Open-source Core under AGPL-3.0-or-later. These binaries are Core only (no Enterprise add-on, no licence key needed). Every file has signed build provenance: check a download with \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY}\`. SBOMs (CycloneDX) are the *-sbom.cdx.json files. The Windows installer and the macOS app are not code-signed: SmartScreen and Gatekeeper ask before the first run."
+            --notes "Open-source Core under AGPL-3.0-or-later. These binaries are Core only (no Enterprise add-on, no licence key needed). Every file has signed build provenance: check a download with \`gh attestation verify <file> --repo ${GITHUB_REPOSITORY}\`. SBOMs (CycloneDX) are the *-sbom.cdx.json files. The macOS app and Core binaries are signed with Developer ID and notarised. The Windows installer is not code-signed: SmartScreen asks before the first run."

@@ -41,7 +41,7 @@ Linux x86_64 (use `aarch64` on a Raspberry Pi; Windows and macOS builds are
 on the [releases page](https://github.com/VoltrusID/voltrus-scada/releases/latest)):
 
 ```bash
-V=v0.55.2
+V=v0.56.0
 curl -L https://github.com/VoltrusID/voltrus-scada/releases/download/$V/voltrus-core-$V-linux-x86_64.tar.gz | tar xz
 cd voltrus-core-$V-linux-x86_64 && cp config.yaml.example config.yaml
 ./modbus-sim &          # a simulated Schneider PM5560 power meter on port 5020
@@ -180,7 +180,7 @@ level, and this table says where each one stands so you can plan around it.
 | Device templates | Copied or (Modbus) linked: saving a template rewrites the registers of linked devices after a preview. BACnet devices are always copies |
 | Faceplates | Definitions with state, fault, analog, command and setpoint roles, mapped per symbol. No graphics of their own and no MCP tools yet |
 | Project format | Unknown fields and enumerated values outside their list are refused while parsing; JSON Schema generated from the parser's field lists |
-| Docker image | Dockerfile and a CI build. The release workflow publishes `ghcr.io/voltrusid/scada` from the first release after 0.55.2; none is published yet. Compose files in [`deploy/compose`](deploy/compose/README.md) |
+| Docker image | Dockerfile and a CI build. The release workflow publishes `ghcr.io/voltrusid/scada` from v0.56.0 on. Compose files in [`deploy/compose`](deploy/compose/README.md) |
 | Native console ([`native/`](native/README-native.md)) | Experimental, macOS first |
 
 Help with any of these is welcome; see [Contributing](#contributing).
@@ -227,7 +227,7 @@ client is inside the executable. On Linux x86_64 (use the file name of the
 latest release, and `aarch64` on a Pi):
 
 ```bash
-V=v0.55.2
+V=v0.56.0
 curl -LO https://github.com/VoltrusID/voltrus-scada/releases/download/$V/voltrus-core-$V-linux-x86_64.tar.gz
 tar xzf voltrus-core-$V-linux-x86_64.tar.gz && cd voltrus-core-$V-linux-x86_64
 cp config.yaml.example config.yaml   # set auth_secret and your devices
@@ -254,8 +254,7 @@ The image is Alpine with the static binary (web UI and every driver inside),
 runs as an unprivileged user and keeps its database and `config.yaml` in the
 `/data` volume. Size and idle memory are measured in
 [docs/docker.md](docs/docker.md), which also covers devices on the plant network.
-No image is published to a registry yet; from the first release after 0.55.2 on,
-each release publishes `ghcr.io/voltrusid/scada:<version>` (amd64 and arm64).
+From v0.56.0 on, each release publishes `ghcr.io/voltrusid/scada:<version>` (amd64 and arm64).
 Docker Compose files (one node, or an Enterprise hot standby pair) are in
 [deploy/compose](deploy/compose/README.md).
 
