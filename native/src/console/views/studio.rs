@@ -1831,18 +1831,9 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
             ],
             cx,
         ))
-        // The cards' row as tall as its cards. As an item of the page's
-        // scrolling column its minimum height was content-based, and GPUI
-        // measures that with the text wrapped at its narrowest, every word
-        // on its own line: 6426 px for 700 px of cards in a 1000x630 window
-        // on macOS, so the page scrolled on into empty space and looked
-        // blank. No minimum and no shrinking: the row takes the height of
-        // its laid-out content.
         .child(
             div()
                 .flex()
-                .flex_none()
-                .min_h_0()
                 .gap(SPACE_8)
                 .p(SPACE_9)
                 .pb(LIST_TAIL)
@@ -1857,16 +1848,19 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                         .child(inspections)
                         .child(deploy_card),
                 )
+                // Block layout, not a flex column with a gap: on macOS this
+                // GPUI measured the flex column (simulation and Pro cards,
+                // 619 px laid out) at 6202 px, the row took that height, and
+                // the page scrolled on into empty space and looked blank.
+                // The cards keep their gap as a top margin.
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
+                        .block()
                         .w(px(340.0))
                         .flex_none()
-                        .gap(SPACE_8)
                         .child(simulation_card)
-                        .children(report)
-                        .child(pro_card),
+                        .children(report.map(|report| div().mt(SPACE_8).child(report)))
+                        .child(div().mt(SPACE_8).child(pro_card)),
                 ),
         )
         .into_any_element()
