@@ -3,10 +3,10 @@
 The repository's `Dockerfile` builds a container with the Core server: the static
 Linux binary (web client and every protocol driver inside) on Alpine 3.21, with CA
 certificates and time zones, running as an unprivileged user (uid 10001). From
-the first release after 0.55.2 on, every release publishes it as
+v0.56.0 on, every release publishes it as
 `ghcr.io/voltrusid/scada:<version>` (linux/amd64 and linux/arm64, see
-[Published images](#published-images-build-once-promote-by-digest)); until then,
-build it yourself.
+[Published images](#published-images-build-once-promote-by-digest)); for older
+versions, build it yourself.
 
 ```bash
 docker build -t voltrus-scada .

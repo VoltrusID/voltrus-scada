@@ -4,7 +4,12 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Unreleased
+## v0.56.0
+
+Fixed in the native app (Voltrus SCADA console 0.3.3): on macOS, scrolling a
+Studio project's Project page no longer turns the page area blank. Its side
+column was measured about ten times taller than its cards, so the page
+scrolled on into empty space; it now stops at the last card.
 
 New: IEC 60870-5-104 stations ([iec104.md](iec104.md)), and an events table that keeps every telecontrol event with
 the device's time stamp ([events.md](events.md)). DNP3 now records every event object of a response there (the cache
@@ -37,6 +42,9 @@ Behaviour changes for DNP3 controls (breakers, switches, analog outputs):
 * A DNP3 point created over the REST API without `scale` reads the raw value
   (scale 1). It used to read 0. Points created with `scale: 0` on purpose are
   unchanged; points created over REST without a scale should be checked.
+* The native console (Voltrus SCADA console 0.3.3) no longer offers "Freeze
+  counters" on a DNP3 device, since the server refuses it until counter freeze
+  is implemented.
 
 Robust infrastructure ([plans/robust-infra.md](plans/robust-infra.md)): health probes, a drain on
 stop, tracked migrations, a historian queue, and packaging for containers and clusters.
@@ -61,7 +69,7 @@ stop, tracked migrations, a historian queue, and packaging for containers and cl
 * `voltrus --watchdog [CONFIG]` checks `/api/v1/health/live` on the configured port (it used to check
   port 8080) and restarts only the server it started (it used to `pkill -f voltrus`).
 * The image's entrypoint renders `/data/config.yaml` from `VOLTRUS_CONFIG_TEMPLATE` on every start
-  when that is set ([docker.md](docker.md)). From the next release on, the release workflow
+  when that is set ([docker.md](docker.md)). From this release on, the release workflow
   publishes `ghcr.io/voltrusid/scada:<version>` (amd64 and arm64). New: Docker Compose files
   ([deploy/compose](../deploy/compose/README.md)), a Helm chart
   ([deploy/helm/voltrus-scada](../deploy/helm/voltrus-scada/README.md)) and an offline bundle
