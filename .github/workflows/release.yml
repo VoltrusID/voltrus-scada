@@ -444,6 +444,12 @@ jobs:
       - name: Build
         id: build
         uses: docker/build-push-action@v6
+        # No build record artifact (<repo>~<id>.dockerbuild): the publish
+        # job downloads every artifact matching "*-*", and that pattern also
+        # matched the build records, which download-artifact cannot extract
+        # ("Artifact download failed after 5 retries", the v0.56.0 tag run).
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
           context: .
           target: prebuilt
