@@ -7,15 +7,16 @@
 
 use std::time::Duration;
 
+use reqwest::StatusCode;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use voltrus_scada_native::api::protocols::{
-    ActionAnswer, BacnetDeviceRow, BacnetDiscovery, BacnetObjectRow, CreatedId,
-    DNP3_GROUP_VARIATIONS, DiscoveredDnp3, Dnp3DeviceRow, Dnp3PointRow, EnipDeviceRow, EnipTagRow,
-    GroupVariation, ModbusDeviceRow, ModbusNetworkScan, ModbusRegisterRow, OpcUaDeviceRow,
-    OpcUaNodeRow, PollerStatus, S7Browse, S7DeviceRow, S7TagRow, SimProfile, rows, rows_at,
+    BacnetDeviceRow, BacnetDiscovery, BacnetObjectRow, CreatedId, DNP3_GROUP_VARIATIONS,
+    DiscoveredDnp3, Dnp3DeviceRow, Dnp3PointRow, EnipDeviceRow, EnipTagRow, GroupVariation,
+    ModbusDeviceRow, ModbusNetworkScan, ModbusRegisterRow, OpcUaDeviceRow, OpcUaNodeRow,
+    PollerStatus, S7Browse, S7DeviceRow, S7TagRow, SimProfile, rows, rows_at,
 };
-use voltrus_scada_native::api::{DataSource, Method, VoltrusApi};
+use voltrus_scada_native::api::{DataSource, Method, ServerError, VoltrusApi};
 use voltrus_scada_native::device_file::{
     DeviceFileKind, device_file_kind, parse_bacnet_device_file, parse_modbus_device_file,
 };
@@ -486,10 +487,26 @@ async fn dnp3(api: &VoltrusApi, tag: u32) {
     );
     let points = rows_at::<Dnp3PointRow>(get(api, &path).await, "points").unwrap();
     assert_eq!(points[0]["group_num"], 30);
-    for (action, message) in [("integrity", "Integrity"), ("freeze", "Freeze")] {
-        let answer: ActionAnswer =
-            serde_json::from_value(post_empty(api, &format!("{path}/{action}")).await).unwrap();
-        assert!(answer.message.unwrap_or_default().starts_with(message));
+    // The integrity poll runs on the poller's own session (core #79): this
+    // device points at a refused port, so it has no connected poller and the
+    // server says so (409). Counter freeze is not implemented and says so
+    // (501) instead of the old false "Freeze triggered".
+    for (action, status) in [
+        ("integrity", StatusCode::CONFLICT),
+        ("freeze", StatusCode::NOT_IMPLEMENTED),
+    ] {
+        let error = api
+            .send_empty::<IgnoredAny>(Method::POST, &format!("{path}/{action}"))
+            .await
+            .expect_err("no outstation answers on 127.0.0.1:1");
+        let refused = error
+            .downcast_ref::<ServerError>()
+            .unwrap_or_else(|| panic!("POST {path}/{action}: {error}"));
+        assert_eq!(
+            refused.status, status,
+            "POST {path}/{action}: {}",
+            refused.message
+        );
     }
     post_empty(api, &format!("{path}/start")).await;
     post_empty(api, &format!("{path}/stop")).await;

@@ -1,8 +1,9 @@
 //! Data Manager › DNP3, after the web client's `Dnp3DeviceManager.tsx`:
 //! outstations with their points (group and variation, index, type,
 //! scale, deadband), a network scan that adds what answers, and the
-//! actions the web client never offered: start, stop, integrity poll and
-//! freeze. Points come with the device (`GET /dnp3/devices/{id}`; there is
+//! actions the web client never offered: start, stop and integrity poll
+//! (no counter freeze: the server answers 501 until the master implements
+//! it). Points come with the device (`GET /dnp3/devices/{id}`; there is
 //! no points list route). Every DNP3 handler checks for the admin role.
 
 use std::time::Duration;
@@ -254,16 +255,6 @@ pub(crate) static PROTOCOL: Protocol = Protocol {
             kind: ToolKind::Post {
                 segment: "integrity",
                 done: "integrity poll asked",
-            },
-            when: None,
-        },
-        Tool {
-            label: "Freeze counters",
-            icon: Icon::Clock,
-            scope: Scope::Device,
-            kind: ToolKind::Post {
-                segment: "freeze",
-                done: "freeze asked",
             },
             when: None,
         },
