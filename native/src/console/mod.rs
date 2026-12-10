@@ -82,6 +82,38 @@ const HISTORY_DEPTH: usize = 32;
 /// How long quitting waits for the runtime to sign the session out.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
 
+/// When quitting began (the first [`quit_started`]).
+static QUIT_STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+/// Quitting began: the first call notes the time (and traces
+/// `quit_start`); every call returns it.
+pub fn quit_started() -> Instant {
+    *QUIT_STARTED.get_or_init(|| {
+        trace_quit("quit_start");
+        Instant::now()
+    })
+}
+
+/// `VOLTRUS_QUIT_TRACE=<file>`: quitting appends `quit_start <unix ms>`
+/// and `exit <unix ms>` lines to the file (native/scripts/quit-macos.sh
+/// times the quit with them).
+pub fn trace_quit(mark: &str) {
+    use std::io::Write as _;
+    let Some(path) = std::env::var_os("VOLTRUS_QUIT_TRACE") else {
+        return;
+    };
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{mark} {ms}");
+    }
+}
+
 /// The work [`Console::shutdown`] started, which [`finish_quit`] waits for.
 static QUIT_WORK: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(None);
@@ -95,6 +127,7 @@ pub fn finish_quit() {
     if let Some(work) = work {
         let _ = work.join();
     }
+    trace_quit("exit");
 }
 
 /// Console state that is the operator's own, not the session's: kept when
@@ -1735,6 +1768,7 @@ impl Console {
     /// Quit: the window goes at once, the rest of [`Console::shutdown`]
     /// finishes before the process exits ([`finish_quit`]).
     pub fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        quit_started();
         self.shutdown();
         window.remove_window();
         cx.quit();

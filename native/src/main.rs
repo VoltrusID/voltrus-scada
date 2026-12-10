@@ -435,6 +435,7 @@ fn main() -> ExitCode {
                 if locked {
                     return false;
                 }
+                console::quit_started();
                 let _ = weak.update(cx, |console, _| console.shutdown());
                 cx.quit();
                 true
@@ -464,6 +465,7 @@ fn main() -> ExitCode {
                 // sign-out, the Studio save and the runtime stop are waited
                 // for, out of sight.
                 cx.on_app_quit(move |cx| {
+                    console::quit_started();
                     let _ = handle.update(cx, |console, _, cx| {
                         if !console.is_quitting() {
                             cx.hide();

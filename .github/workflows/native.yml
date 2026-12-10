@@ -221,6 +221,12 @@ jobs:
       - name: Bundle
         run: SERVER=target/release/voltrus native/scripts/bundle-macos.sh target/release/voltrus-native dist
 
+      # ⌘Q typed into the window, signed in to the plant and on a Studio
+      # project: how long the window stays on screen and when the process
+      # ends (the table lands in the step summary).
+      - name: Quit timing
+        run: native/scripts/quit-macos.sh "dist/Voltrus SCADA.app" dist/quit-timing.txt
+
       # A Studio project's Project page, scrolled with trackpad events past
       # its end and back: the page area must show content at every stop (in
       # console 0.3.2 it scrolled on into empty space and looked blank).
