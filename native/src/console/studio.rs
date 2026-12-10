@@ -573,21 +573,33 @@ fn stop_runtime(mut open: Open, cancel: Option<&Cancel>) {
     }
 }
 
-/// Save the files and stop the runtime, blocking.
-fn stop(server: Option<&Path>, open: Open) -> Result<(), String> {
-    let saved = save_files(server, &open, None);
-    stop_runtime(open, None);
-    saved
+/// The open project of a console that quits, taken off it: saved, then
+/// stopped, off the window ([`Console::shutdown`]).
+pub struct Quitting {
+    server: Option<PathBuf>,
+    open: Open,
 }
 
-/// The console quits: save the open project and stop its runtime, blocking.
-pub fn shutdown(console: &mut Console) {
-    if let Some(open) = console.studio.open.take() {
-        set_open(false);
-        if let Err(error) = stop(console.studio.server.as_deref(), open) {
-            eprintln!("voltrus-native: studio: {error}");
-        }
+impl Quitting {
+    /// Save the project to its files, blocking (at most [`studio::SAVE_LIMIT`]).
+    pub fn save(&self) -> Result<(), String> {
+        save_files(self.server.as_deref(), &self.open, None)
     }
+
+    /// Stop the runtime, blocking up to its grace period.
+    pub fn stop(self) {
+        stop_runtime(self.open, None);
+    }
+}
+
+/// The console quits: its open project, to save and stop.
+pub fn take_for_quit(console: &mut Console) -> Option<Quitting> {
+    let open = console.studio.open.take()?;
+    set_open(false);
+    Some(Quitting {
+        server: console.studio.server.clone(),
+        open,
+    })
 }
 
 /// The Project page's *Save to files*: the runtime written to the folder.

@@ -257,7 +257,14 @@ JetBrains Mono for values.
   desktop client the session, so the card says so and offers the web
   sign-in.
 - **Status bar clock** on the computer's time, beside the server's version
-  and the console's.
+  and the console's. The console carries the product release version (the
+  workspace's `[workspace.package]` version in `Cargo.toml`, the same as the
+  server's), not a number of its own; a build that ships it under another
+  release number sets `VOLTRUS_RELEASE_VERSION` (the Enterprise installer:
+  its tag), and Settings > About then shows the core release beside it.
+- **Quit** (⌘Q, closing the window): the window goes at once; the sign-out
+  (at most 3 s) and Studio's save to files run side by side, then the
+  project's runtime stops (5 s grace), before the process exits.
 - **Time zone**: every time (alarms, audit, commands, exports, analytics,
   snapshots, MQTT messages, the status bar, the chart axis) shows on the
   computer's zone with the offset that zone had at that instant, so a time

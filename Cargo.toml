@@ -3,13 +3,20 @@ members = [".", "native", "collab", "dissect", "vendor/mt-iec104"]
 exclude = ["enterprise"]
 resolver = "2"
 
+# The product release version: the server (`voltrus`) and the native console
+# (`voltrus-native`, Studio) carry it, so every label, the Windows file version
+# and the macOS bundle show the release a user downloaded. A release bumps it
+# here once; the release workflow checks the tag against it.
+[workspace.package]
+version = "0.56.1"
+
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]
 opt-level = 3
 
 [package]
 name = "voltrus"
-version = "0.56.0"
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false

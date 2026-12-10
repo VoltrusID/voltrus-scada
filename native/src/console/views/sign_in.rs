@@ -257,7 +257,7 @@ pub(super) fn version(theme: &Theme) -> AnyElement {
     div()
         .text_size(FONT_CAPTION)
         .text_color(theme.fg_dim)
-        .child(concat!("Voltrus SCADA console ", env!("CARGO_PKG_VERSION")))
+        .child(voltrus_scada_native::PRODUCT_LABEL)
         .into_any_element()
 }
 

@@ -208,8 +208,7 @@ impl Render for Console {
                 if mimic::editor::holds(console, mimic::editor::Leave::Quit, window, cx) {
                     return;
                 }
-                console.shutdown();
-                cx.quit();
+                console.quit(window, cx);
             }))
             .on_action(cx.listener(|console, _: &SignOut, window, cx| {
                 if console.phase != Phase::SignIn {
