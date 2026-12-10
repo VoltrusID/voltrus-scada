@@ -4,6 +4,23 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.56.2
+
+Nothing needs action. Fixed in the native app (Voltrus SCADA console and
+Studio):
+
+* ⌘Q on macOS quits at once. On v0.56.1 the window still stayed on screen,
+  frozen, after ⌘Q until the console had signed out of the server (up to
+  3 s), Studio had saved the open project and its runtime had stopped (up to
+  5 s more): on macOS the quit ran before AppKit closed the window. The app
+  now hides its windows first, and the process ends at most 0.5 s after ⌘Q
+  without tearing down its connections. A Studio project is still saved to
+  its files before the process ends; its runtime is told to stop and, when it
+  needs longer than that, finishes saving and exits by itself (the next open
+  of the project stops it if it is still running).
+* Security: the server's mail library (lettre) is updated to 0.11.26
+  (RUSTSEC-2026-0665, -0666, -0667).
+
 ## v0.56.1
 
 Nothing needs action. Fixes in the native app (Voltrus SCADA console and

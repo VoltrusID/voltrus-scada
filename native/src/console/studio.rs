@@ -586,9 +586,13 @@ impl Quitting {
         save_files(self.server.as_deref(), &self.open, None)
     }
 
-    /// Stop the runtime, blocking up to its grace period.
-    pub fn stop(self) {
-        stop_runtime(self.open, None);
+    /// Tell the runtime to stop and wait for it until `deadline` at most
+    /// (`studio::Runtime::stop_until`): a runtime still saving finishes on
+    /// its own after the console is gone.
+    pub fn stop_until(mut self, deadline: Instant) {
+        if let Some(mut runtime) = self.open.runtime.take() {
+            runtime.stop_until(deadline);
+        }
     }
 }
 

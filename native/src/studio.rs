@@ -939,6 +939,52 @@ impl Runtime {
     }
 }
 
+impl Runtime {
+    /// The console quits: tell the runtime to stop (SIGTERM: it stops
+    /// accepting, saves and exits by itself) and wait for it only until
+    /// `deadline`. A runtime still saving then is left to finish on its
+    /// own; its `runtime.pid` stays, so the next open of the project stops
+    /// it if it has not ended ([`stop_stale`]). Not on Unix it is killed.
+    /// Whether it ended in time.
+    pub fn stop_until(&mut self, deadline: Instant) -> bool {
+        let Some(mut child) = self.child.take() else {
+            return true;
+        };
+        #[cfg(unix)]
+        {
+            if let Ok(pid) = i32::try_from(child.id()) {
+                unsafe {
+                    libc::kill(pid, libc::SIGTERM);
+                }
+            }
+            loop {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    if let Some(pid_file) = self.pid_file.take() {
+                        let _ = std::fs::remove_file(pid_file);
+                    }
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    // Dropping a `Child` neither waits for nor kills it.
+                    self.pid_file = None;
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = deadline;
+            if let Some(pid_file) = self.pid_file.take() {
+                let _ = std::fs::remove_file(pid_file);
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            true
+        }
+    }
+}
+
 impl Drop for Runtime {
     fn drop(&mut self) {
         self.stop();
@@ -952,6 +998,67 @@ mod tests {
     #[cfg(unix)]
     fn sh() -> PathBuf {
         PathBuf::from("/bin/sh")
+    }
+
+    /// A runtime stand-in: `script` under /bin/sh, with its pid file.
+    #[cfg(unix)]
+    fn fake_runtime(script: &str) -> (Runtime, PathBuf, u32) {
+        let dir = std::env::temp_dir().join(format!(
+            "vt-stop-until-{}-{}",
+            std::process::id(),
+            script.len()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let child = Command::new(sh()).args(["-c", script]).spawn().unwrap();
+        let pid = child.id();
+        let pid_file = dir.join(PID_FILE);
+        std::fs::write(&pid_file, pid.to_string()).unwrap();
+        // Let the shell set its trap before it is signalled.
+        std::thread::sleep(Duration::from_millis(200));
+        (
+            Runtime {
+                child: Some(child),
+                pid_file: Some(pid_file.clone()),
+            },
+            pid_file,
+            pid,
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quitting_stops_a_runtime_that_ends_on_sigterm_and_drops_its_pid_file() {
+        let (mut runtime, pid_file, _) = fake_runtime("sleep 30");
+        let since = Instant::now();
+        assert!(runtime.stop_until(Instant::now() + Duration::from_secs(5)));
+        assert!(
+            since.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            since.elapsed()
+        );
+        assert!(!pid_file.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quitting_leaves_a_slow_runtime_at_the_deadline_with_its_pid_file() {
+        let (mut runtime, pid_file, pid) = fake_runtime("trap '' TERM; sleep 30");
+        let since = Instant::now();
+        assert!(!runtime.stop_until(Instant::now() + Duration::from_millis(300)));
+        let waited = since.elapsed();
+        assert!(
+            waited >= Duration::from_millis(250) && waited < Duration::from_millis(800),
+            "{waited:?}"
+        );
+        // Left running for the next open's `stop_stale`; dropping the
+        // handle does not wait for it.
+        assert!(pid_file.exists());
+        drop(runtime);
+        assert!(since.elapsed() < Duration::from_secs(1));
+        unsafe {
+            libc::kill(pid as i32, libc::SIGKILL);
+        }
+        let _ = std::fs::remove_file(pid_file);
     }
 
     #[cfg(unix)]
