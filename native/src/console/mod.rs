@@ -79,8 +79,10 @@ const LAUNCH_KEYS_AFTER: Duration = Duration::from_secs(3);
 /// Pages remembered for ⌘[ and ⌘].
 const HISTORY_DEPTH: usize = 32;
 
-/// How long quitting waits for the runtime to sign the session out.
-const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
+/// How long after ⌘Q the process may still wait for the sign-out and the
+/// Studio runtime to stop, out of sight, before it exits (a Studio save in
+/// progress is waited for past it: see [`finish_quit`]).
+pub const QUIT_DEADLINE: Duration = Duration::from_millis(500);
 
 /// When quitting began (the first [`quit_started`]).
 static QUIT_STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -115,19 +117,41 @@ pub fn trace_quit(mark: &str) {
 }
 
 /// The work [`Console::shutdown`] started, which [`finish_quit`] waits for.
-static QUIT_WORK: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
-    std::sync::Mutex::new(None);
+struct QuitWork {
+    /// Signalled once the open Studio project is saved to its files and
+    /// its runtime told to stop (none without a project).
+    project: Option<std::sync::mpsc::Receiver<()>>,
+    /// Signalled once the sign-out and the project's work are both done.
+    done: std::sync::mpsc::Receiver<()>,
+}
 
-/// The app quits: wait for the sign-out, the Studio save and the runtime
-/// stop that [`Console::shutdown`] started, each bounded by its own limit,
-/// so nothing that has to reach the disk is cut off. The window is gone by
-/// then (hidden first when the quit came from elsewhere, such as the Dock).
+static QUIT_WORK: std::sync::Mutex<Option<QuitWork>> = std::sync::Mutex::new(None);
+
+/// The app quits, its windows hidden already: wait for what
+/// [`Console::shutdown`] started, then end the process at once
+/// (`std::process::exit`), without tearing down the windows, the network
+/// runtime or its connections. The Studio save is the operator's work and
+/// is waited for (at most `studio::SAVE_LIMIT`); the sign-out and the
+/// runtime's stop get what is left of [`QUIT_DEADLINE`] after ⌘Q. A
+/// runtime still stopping then saves and exits by itself.
 pub fn finish_quit() {
+    let deadline = quit_started() + QUIT_DEADLINE;
     let work = QUIT_WORK.lock().ok().and_then(|mut slot| slot.take());
     if let Some(work) = work {
-        let _ = work.join();
+        if let Some(project) = &work.project {
+            let _ = project.recv();
+        }
+        let _ = work
+            .done
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()));
     }
     trace_quit("exit");
+    {
+        use std::io::Write as _;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    std::process::exit(0);
 }
 
 /// Console state that is the operator's own, not the session's: kept when
@@ -1718,57 +1742,65 @@ impl Console {
     }
 
     /// Start what quitting does, off the window, and return at once: report
-    /// a stress run, sign the session out of the server (at most
-    /// [`SHUTDOWN_WAIT`]) while Studio saves the open project to its files,
-    /// then stop the project's runtime. [`finish_quit`] waits for it when the
-    /// app quits, after the window is gone. Only the first call does it.
+    /// a stress run, sign the session out of the server while Studio saves
+    /// the open project to its files and then tells its runtime to stop.
+    /// [`finish_quit`] waits for it (bounded) when the app quits, after the
+    /// windows are hidden. Only the first call does it.
     pub fn shutdown(&mut self) {
         if self.quitting {
             return;
         }
         self.quitting = true;
+        let deadline = quit_started() + QUIT_DEADLINE;
         if let Some(report) = self.stress_report() {
             println!("{report}");
             self.write_report(&report);
         }
         let runtime = self.runtime.clone();
         let project = studio::take_for_quit(self);
+        let (project_done, project_rx) = std::sync::mpsc::channel();
+        let (done, done_rx) = std::sync::mpsc::channel();
+        let waits_for_project = project.is_some();
         let work = std::thread::Builder::new()
             .name("quit".into())
             .spawn(move || {
                 std::thread::scope(|scope| {
-                    let saving = project
-                        .as_ref()
-                        .map(|project| scope.spawn(|| project.save()));
-                    runtime.shutdown(SHUTDOWN_WAIT);
-                    if let Some(Ok(Err(error))) = saving.map(|saving| saving.join()) {
-                        eprintln!("voltrus-native: studio: {error}");
+                    if let Some(project) = project {
+                        scope.spawn(move || {
+                            if let Err(error) = project.save() {
+                                eprintln!("voltrus-native: studio: {error}");
+                            }
+                            // After the save: the runtime stops.
+                            project.stop_until(deadline);
+                            let _ = project_done.send(());
+                        });
                     }
+                    runtime.shutdown(deadline.saturating_duration_since(Instant::now()));
                 });
-                // After the sign-out and the save: the runtime stops.
-                if let Some(project) = project {
-                    project.stop();
-                }
+                let _ = done.send(());
             });
         match work {
-            Ok(work) => {
+            Ok(_) => {
                 if let Ok(mut slot) = QUIT_WORK.lock() {
-                    *slot = Some(work);
+                    *slot = Some(QuitWork {
+                        project: waits_for_project.then_some(project_rx),
+                        done: done_rx,
+                    });
                 }
             }
             Err(error) => eprintln!("voltrus-native: could not start quitting: {error}"),
         }
     }
 
-    /// Whether [`Console::shutdown`] ran.
-    pub fn is_quitting(&self) -> bool {
-        self.quitting
-    }
-
     /// Quit: the window goes at once, the rest of [`Console::shutdown`]
     /// finishes before the process exits ([`finish_quit`]).
     pub fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         quit_started();
+        // Off the screen first. On macOS `cx.quit()` runs `terminate:`,
+        // and so [`finish_quit`], before AppKit gets to close a removed
+        // window: without this the window stayed up, frozen, until the
+        // sign-out and the Studio save were done.
+        cx.hide();
         self.shutdown();
         window.remove_window();
         cx.quit();

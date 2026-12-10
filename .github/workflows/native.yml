@@ -224,7 +224,11 @@ jobs:
       # ⌘Q typed into the window, signed in to the plant and on a Studio
       # project: how long the window stays on screen and when the process
       # ends (the table lands in the step summary).
+      # The window must be off the screen within 0.5 s of ⌘Q (it stayed up
+      # until the sign-out and the Studio save were done in 0.56.1).
       - name: Quit timing
+        env:
+          QUIT_MAX_MS: "500"
         run: native/scripts/quit-macos.sh "dist/Voltrus SCADA.app" dist/quit-timing.txt
 
       # A Studio project's Project page, scrolled with trackpad events past
