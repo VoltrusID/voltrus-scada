@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Wrap the release binary in an app bundle and zip it.
 # Usage: [VERSION=x.y.z] [SERVER=<voltrus binary>] [SIGN_IDENTITY=… [NOTARIZE=1]] native/scripts/bundle-macos.sh <binary> <output dir> [zip name]
-# VERSION overrides the bundle version (default: native/Cargo.toml's version).
+# VERSION overrides the bundle version (default: the release version in the
+# workspace Cargo.toml, which the console shows too).
 # SERVER bundles the server as Contents/MacOS/voltrus: the console then offers
 # to set this Mac up as a local station (`voltrus station init`, `voltrus
 # service install` as a LaunchAgent).
@@ -11,7 +12,7 @@ binary="$1"
 out="$2"
 zip="${3:-Voltrus-SCADA-Console-macos-arm64.zip}"
 native="$(cd "$(dirname "$0")/.." && pwd)"
-version="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$native/Cargo.toml" | head -1)}"
+version="${VERSION:-$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' "$native/../Cargo.toml" | head -1)}"
 app="$out/Voltrus SCADA.app"
 root="$(cd "$native/.." && pwd)"
 notices="$native/packaging/licenses"

@@ -9,7 +9,12 @@
 //! the icon (`packaging/windows/voltrus.ico`, made by
 //! `scripts/windows-icon.swift`) as resource 1, which Explorer shows for the
 //! file and GPUI loads for the window and the taskbar, and a VERSIONINFO with
-//! this crate's version.
+//! the release version.
+//!
+//! The release version (`VOLTRUS_VERSION`, what the console shows) is the
+//! workspace's version, or `VOLTRUS_RELEASE_VERSION` when a build that ships
+//! the console under its own release number sets it (the Enterprise Windows
+//! installer: its tag).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -18,9 +23,38 @@ use std::{env, fs};
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=packaging/windows/voltrus.ico");
+    println!("cargo:rerun-if-env-changed=VOLTRUS_RELEASE_VERSION");
+    let version = release_version();
+    println!("cargo:rustc-env=VOLTRUS_VERSION={version}");
     symbol_files();
     #[cfg(windows)]
-    windows::embed_resources();
+    windows::embed_resources(&version);
+}
+
+/// `VOLTRUS_RELEASE_VERSION` (x.y.z, a pre-release suffix allowed), or this
+/// crate's version, which is the workspace's.
+fn release_version() -> String {
+    let package = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
+    let Some(release) = env::var("VOLTRUS_RELEASE_VERSION")
+        .ok()
+        .map(|v| v.trim().trim_start_matches('v').to_owned())
+        .filter(|v| !v.is_empty())
+    else {
+        return package;
+    };
+    assert!(
+        numbers(&release).is_some(),
+        "VOLTRUS_RELEASE_VERSION '{release}' is not x.y.z"
+    );
+    release
+}
+
+/// The x.y.z numbers of a version, without a pre-release or build suffix.
+fn numbers(version: &str) -> Option<(u16, u16, u16)> {
+    let core = version.split(['-', '+']).next()?;
+    let mut parts = core.split('.').map(|part| part.parse::<u16>().ok());
+    let numbers = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(numbers)
 }
 
 fn symbol_files() {
@@ -74,7 +108,7 @@ mod windows {
     use std::path::PathBuf;
     use std::{env, fs};
 
-    pub fn embed_resources() {
+    pub fn embed_resources(version: &str) {
         let manifest =
             PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
         let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
@@ -82,18 +116,8 @@ mod windows {
             .join("packaging")
             .join("windows")
             .join("voltrus.ico");
-        let version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
-        let number = |key: &str| -> u16 {
-            env::var(key)
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or_else(|| panic!("{key} is not a number"))
-        };
-        let (major, minor, patch) = (
-            number("CARGO_PKG_VERSION_MAJOR"),
-            number("CARGO_PKG_VERSION_MINOR"),
-            number("CARGO_PKG_VERSION_PATCH"),
-        );
+        let (major, minor, patch) =
+            super::numbers(version).unwrap_or_else(|| panic!("version '{version}' is not x.y.z"));
         // rc.exe reads C-style string literals: backslashes are escapes.
         let icon = icon.display().to_string().replace('\\', "\\\\");
         let rc = format!(

@@ -441,7 +441,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
         .border_t_1()
         .border_color(theme.border)
         .text_size(FONT_SMALL)
-        .child(about_line("Console", env!("CARGO_PKG_VERSION").to_owned()))
+        .child(about_line("Console", voltrus_scada_native::version_line()))
         .child(about_line(
             "Server",
             console.server_version.as_ref().map_or_else(

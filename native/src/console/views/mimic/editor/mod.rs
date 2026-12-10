@@ -859,8 +859,7 @@ fn proceed(console: &mut Console, leave: Leave, window: &mut Window, cx: &mut Co
         }
         Leave::Quit => {
             exit(console, window, cx);
-            console.shutdown();
-            cx.quit();
+            console.quit(window, cx);
         }
     }
 }

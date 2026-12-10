@@ -122,6 +122,6 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                 .text_color(theme.fg)
                 .child(crate::console::shell::clock(console)),
         )
-        .child(concat!("Voltrus SCADA console ", env!("CARGO_PKG_VERSION")))
+        .child(voltrus_scada_native::PRODUCT_LABEL)
         .into_any_element()
 }

@@ -4,6 +4,25 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.56.1
+
+Nothing needs action. Fixes in the native app (Voltrus SCADA console and
+Studio):
+
+* The console shows the release you installed. The status bar, the sign-in
+  screen and Settings > About said "Voltrus SCADA console 0.3.3" on v0.56.0:
+  the console had a version number of its own that no release page or
+  download mentions. It now carries the product version (0.56.1 here); the
+  Windows file version and the macOS app version use it too. The console's
+  own 0.3.x numbering ends.
+* Quitting (⌘Q / Ctrl+Q, or closing the window) closes the window at once.
+  It used to stay on screen while the console signed out, Studio saved the
+  open project and its runtime stopped: about 0.35 to 0.55 s with a small
+  Studio project on Linux, up to 2 s when the server did not answer the
+  sign-out, and longer with a large project. That work now runs after the
+  window is gone, the sign-out and the save side by side, and the process
+  still waits for it, so the project's files are written as before.
+
 ## v0.56.0
 
 Fixed in the native app (Voltrus SCADA console 0.3.3): on macOS, scrolling a

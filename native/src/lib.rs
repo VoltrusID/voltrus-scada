@@ -34,6 +34,29 @@
 //! - [`kb`]: Spec → SCADA, a project generated from a meter's manual by the
 //!   Voltrus knowledge service, with a manual page cited for every register.
 pub mod api;
+
+/// The release this console is (what the status bar, the sign-in screen and
+/// Settings > About show): the workspace's version, or the release number of
+/// a build that ships the console under its own (the Enterprise installer's
+/// tag, `VOLTRUS_RELEASE_VERSION`). See `build.rs`.
+pub const VERSION: &str = env!("VOLTRUS_VERSION");
+
+/// The open-core release the console is built from. Differs from
+/// [`VERSION`] only in a build that sets `VOLTRUS_RELEASE_VERSION`.
+pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The console's name and release, as its screens show it.
+pub const PRODUCT_LABEL: &str = concat!("Voltrus SCADA console ", env!("VOLTRUS_VERSION"));
+
+/// The version line of Settings > About: the release, and the core release
+/// beside it when the two differ.
+pub fn version_line() -> String {
+    if VERSION == CORE_VERSION {
+        VERSION.to_owned()
+    } else {
+        format!("{VERSION} · core {CORE_VERSION}")
+    }
+}
 pub mod connect;
 pub mod designer;
 pub mod device_file;

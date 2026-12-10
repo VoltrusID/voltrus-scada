@@ -1,6 +1,7 @@
 [package]
 name = "voltrus-scada-native"
-version = "0.3.3"
+# The release version, from the workspace (see ../Cargo.toml).
+version.workspace = true
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false

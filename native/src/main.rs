@@ -457,6 +457,23 @@ fn main() -> ExitCode {
                         }
                     });
                 }
+                // Every quit ends here. ⌘Q and closing the window removed
+                // the window and started the shutdown already; a quit from
+                // elsewhere (the Dock, logging out, the menu with no window
+                // focused) hides the app and starts it now. Then the
+                // sign-out, the Studio save and the runtime stop are waited
+                // for, out of sight.
+                cx.on_app_quit(move |cx| {
+                    let _ = handle.update(cx, |console, _, cx| {
+                        if !console.is_quitting() {
+                            cx.hide();
+                            console.shutdown();
+                        }
+                    });
+                    console::finish_quit();
+                    async {}
+                })
+                .detach();
             }
         }
         cx.activate(true);

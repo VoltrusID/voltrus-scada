@@ -82,6 +82,21 @@ const HISTORY_DEPTH: usize = 32;
 /// How long quitting waits for the runtime to sign the session out.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
 
+/// The work [`Console::shutdown`] started, which [`finish_quit`] waits for.
+static QUIT_WORK: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
+    std::sync::Mutex::new(None);
+
+/// The app quits: wait for the sign-out, the Studio save and the runtime
+/// stop that [`Console::shutdown`] started, each bounded by its own limit,
+/// so nothing that has to reach the disk is cut off. The window is gone by
+/// then (hidden first when the quit came from elsewhere, such as the Dock).
+pub fn finish_quit() {
+    let work = QUIT_WORK.lock().ok().and_then(|mut slot| slot.take());
+    if let Some(work) = work {
+        let _ = work.join();
+    }
+}
+
 /// Console state that is the operator's own, not the session's: kept when
 /// a session ends (see [`Console::reset_session`]). Everything else in
 /// `Console::state` goes.
@@ -277,6 +292,8 @@ struct Views {
 
 pub struct Console {
     runtime: Handle,
+    /// [`Console::shutdown`] ran: quitting has started.
+    quitting: bool,
     pub catalog: Rc<ThemeCatalog>,
     pub phase: Phase,
     pub link: Link,
@@ -568,6 +585,7 @@ impl Console {
         let focus = cx.focus_handle();
         let mut console = Self {
             runtime,
+            quitting: false,
             catalog,
             phase: Phase::SignIn,
             link: Link::SignedOut,
@@ -1666,15 +1684,60 @@ impl Console {
         views::mimic::editor::holds(self, views::mimic::editor::Leave::Quit, window, cx)
     }
 
+    /// Start what quitting does, off the window, and return at once: report
+    /// a stress run, sign the session out of the server (at most
+    /// [`SHUTDOWN_WAIT`]) while Studio saves the open project to its files,
+    /// then stop the project's runtime. [`finish_quit`] waits for it when the
+    /// app quits, after the window is gone. Only the first call does it.
     pub fn shutdown(&mut self) {
+        if self.quitting {
+            return;
+        }
+        self.quitting = true;
         if let Some(report) = self.stress_report() {
             println!("{report}");
             self.write_report(&report);
         }
-        self.runtime.shutdown(SHUTDOWN_WAIT);
-        // After the sign-out: the project's files are saved and its runtime
-        // stops.
-        studio::shutdown(self);
+        let runtime = self.runtime.clone();
+        let project = studio::take_for_quit(self);
+        let work = std::thread::Builder::new()
+            .name("quit".into())
+            .spawn(move || {
+                std::thread::scope(|scope| {
+                    let saving = project
+                        .as_ref()
+                        .map(|project| scope.spawn(|| project.save()));
+                    runtime.shutdown(SHUTDOWN_WAIT);
+                    if let Some(Ok(Err(error))) = saving.map(|saving| saving.join()) {
+                        eprintln!("voltrus-native: studio: {error}");
+                    }
+                });
+                // After the sign-out and the save: the runtime stops.
+                if let Some(project) = project {
+                    project.stop();
+                }
+            });
+        match work {
+            Ok(work) => {
+                if let Ok(mut slot) = QUIT_WORK.lock() {
+                    *slot = Some(work);
+                }
+            }
+            Err(error) => eprintln!("voltrus-native: could not start quitting: {error}"),
+        }
+    }
+
+    /// Whether [`Console::shutdown`] ran.
+    pub fn is_quitting(&self) -> bool {
+        self.quitting
+    }
+
+    /// Quit: the window goes at once, the rest of [`Console::shutdown`]
+    /// finishes before the process exits ([`finish_quit`]).
+    pub fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shutdown();
+        window.remove_window();
+        cx.quit();
     }
 
     // ── Stress test ───────────────────────────────────────────────────────
