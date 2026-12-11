@@ -1,0 +1,13 @@
+{
+  "label": "Node-RED 4.1.18 + Dashboard 2.0 1.39.0, 100 tags at 1 s",
+  "date": "2026-12-11T16:20:25.085Z",
+  "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/vbench-nodered.scope",
+  "windowS": 60.054,
+  "cpuPctOfOneCore": 0.49,
+  "memMiB": {
+    "min": 67.1,
+    "max": 71.6
+  },
+  "readsPerS": 1,
+  "loadavg1": 3.53
+}

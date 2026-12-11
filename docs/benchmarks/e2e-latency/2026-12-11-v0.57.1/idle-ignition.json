@@ -1,0 +1,13 @@
+{
+  "label": "Ignition 8.3.11 Standard (trial mode), 100 tags at 1 s, no Perspective session",
+  "date": "2026-12-11T16:26:37.322Z",
+  "cgroup": "/sys/fs/cgroup/system.slice/docker-f09b19432b460f6cba39dbd706a7c705bcb188ea29a0b0c1146388d3813f1b40.scope",
+  "windowS": 60.055,
+  "cpuPctOfOneCore": 2.11,
+  "memMiB": {
+    "min": 1022.4,
+    "max": 1023.8
+  },
+  "readsPerS": 1,
+  "loadavg1": 5.79
+}

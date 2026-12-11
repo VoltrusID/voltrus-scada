@@ -42,7 +42,7 @@ read like `docker stats`), `--verbose`.
 
 ## Product setups
 
-Each product polls its own port (Voltrus `127.0.0.1:5502`, Node-RED `5503`, FUXA `5504`, so products
+Each product polls its own port (Voltrus `127.0.0.1:5502`, Node-RED `5503`, FUXA `5504`, Ignition `5505`, so products
 left running never read the server of another product's run), unit 1, holding registers 0–99 every 50 ms, and shows one
 tile, widget or text per tag on one page. The probe is tag 0, named `probe`.
 
@@ -50,6 +50,7 @@ tile, widget or text per tag on one page. The probe is tag 0, named `probe`.
 |---|---|---|
 | Voltrus SCADA | Release binary; `python3 setups/voltrus-config.py <dir>` writes `voltrus.yaml`; start `voltrus voltrus.yaml` in that directory, sign in once and change the admin password | Overview, Grid view (the operator dashboard after sign-in) |
 | Node-RED + Dashboard 2.0 | `npm i node-red@4 @flowfuse/node-red-dashboard node-red-contrib-modbus@5.26.0`; `python3 setups/nodered-flows.py <dir>`; `node node_modules/node-red/red.js -s settings.js -u <dir>` | `/dashboard/page1` |
+| Ignition (Perspective) | `docker run -d --network host -e ACCEPT_IGNITION_EULA=Y -e IGNITION_EDITION=standard -e GATEWAY_ADMIN_USERNAME=admin -e GATEWAY_ADMIN_PASSWORD=… inductiveautomation/ignition:8.3` (trial mode); `python3 setups/ignition/ignition-setup.py <dir>`; copy `<dir>/Fast50` into `data/config/resources/core/ignition/tag-group/default/` and restart the gateway; `IGNITION_PASSWORD=… node setups/ignition/ignition-api.mjs <dir>/calls.json` (device, tags, project) | `/data/perspective/client/bench` |
 | FUXA | `docker run -d --network host frangoteam/fuxa:latest`; install the `modbus-serial` plugin (Settings › Plugins, or `POST /api/plugins`); `python3 setups/fuxa-project.py` and `POST /api/project` | The start view (`/home`) |
 
 `node-red-contrib-modbus` 5.26.0 is the newest release whose dependencies all come from the npm
