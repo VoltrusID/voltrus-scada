@@ -6,14 +6,14 @@ same small water-treatment project against the same simulator
 ([`scenarios/wtp-hmi/plant-sim.py`](../scenarios/wtp-hmi/plant-sim.py), 47 float32
 Modbus registers polled every second), idle, with no browser or designer open.
 
-| | Voltrus SCADA 0.52.0 | FUXA 1.3.6 | Rapid SCADA 6.5.1 | Ignition 8.3.10 | WinCC OA 3.21 |
-|---|---|---|---|---|---|
-| Download | 22.5 MB tarball | 936 MB image | 139 MB zip + .NET 10 runtime image | 2.11 GB compressed image | Siemens Debian packages, image built locally |
-| On disk | 63 MB binary (web UI and drivers inside) | 936 MB image | 616 MB image | 4.45 GB image, plus 93 MB Designer Launcher and 1.1 GB Designer cache on the engineer's PC | 8.02 GB image |
-| Processes | 1 | 1 (Node.js) | 4 (.NET services) | 1 JVM (+ wrapper) | 13 WinCC OA + 11 PostgreSQL |
-| Idle RAM | 14–16 MiB | 81 MiB | 191–211 MiB | 880–890 MiB | 235–372 MiB |
-| Idle CPU, % of one core | 0.3–0.4 % | ~0.8 % | 1.7–2.5 % | 44–59 % | 15–21 % |
-| Start to usable | 0.1–0.6 s (1.0 s on a new database) | 10 s | ~10 s | 48–75 s | 20 s to the first value read |
+| | Voltrus SCADA 0.52.0 | FUXA 1.3.6 | Rapid SCADA 6.5.1 | Ignition 8.3.10 |
+|---|---|---|---|---|
+| Download | 22.5 MB tarball | 936 MB image | 139 MB zip + .NET 10 runtime image | 2.11 GB compressed image |
+| On disk | 63 MB binary (web UI and drivers inside) | 936 MB image | 616 MB image | 4.45 GB image, plus 93 MB Designer Launcher and 1.1 GB Designer cache on the engineer's PC |
+| Processes | 1 | 1 (Node.js) | 4 (.NET services) | 1 JVM (+ wrapper) |
+| Idle RAM | 14–16 MiB | 81 MiB | 191–211 MiB | 880–890 MiB |
+| Idle CPU, % of one core | 0.3–0.4 % | ~0.8 % | 1.7–2.5 % | 44–59 % |
+| Start to usable | 0.1–0.6 s (1.0 s on a new database) | 10 s | ~10 s | 48–75 s |
 
 **Three Voltrus plants side by side**, each with its own simulator, config,
 SQLite database and port, all from one copy of the binary: 3 processes, 44 MiB
@@ -26,11 +26,11 @@ RSS (29 MiB PSS) and 1.1 % of one core in total; on disk the 63 MB binary plus
   historians are gateway-wide, so three plants in one gateway cost roughly one
   gateway plus their tags. Separate gateways (different versions, modules or
   customers) are each a JVM of their own. We did not measure several copies of
-  FUXA, Rapid SCADA, Ignition or WinCC OA at once.
-- **Swapping.** The Ignition and WinCC OA memory figures were taken before the
-  machine started swapping. On 2026-11-25 the host had 25 GB of swap in use and
-  both showed lower resident memory with a large swapped-out share (Ignition
-  326 MiB resident + 1.19 GiB swapped), so the earlier figures are the fair ones.
+  FUXA, Rapid SCADA or Ignition at once.
+- **Swapping.** The Ignition memory figures were taken before the machine
+  started swapping. On 2026-11-25 the host had 25 GB of swap in use and Ignition
+  showed lower resident memory with a large swapped-out share (326 MiB resident
+  + 1.19 GiB swapped), so the earlier figures are the fair ones.
 - **Ignition CPU** was 44–49 % about 15 minutes after start and 59 % about 21
   minutes after start (Designer closed a minute earlier). It may settle lower after
   longer; we did not wait longer.
@@ -45,7 +45,7 @@ RSS (29 MiB PSS) and 1.1 % of one core in total; on disk the 63 MB binary plus
 
 ## How it was measured
 
-- Containers (FUXA, Rapid SCADA, Ignition, WinCC OA):
+- Containers (FUXA, Rapid SCADA, Ignition):
   [`cstat.sh`](../scenarios/wtp-hmi/footprint/cstat.sh)` 60 <container>` reads the
   container's cgroup: CPU averaged over 60 s, memory = `memory.current −
   inactive_file` (what `docker stats` shows). FUXA and the 880–890 MiB / 44–49 %
