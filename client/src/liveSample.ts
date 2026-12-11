@@ -15,3 +15,18 @@ export function isRepeatSample(prev: SensorData | undefined, next: SensorData): 
     && prev.quality === next.quality
     && prev.status === next.status
 }
+
+/**
+ * Whether two readings look the same on a card: every field but the sample
+ * time. Each poll re-sends an unchanged tag with a new ts_ms; that is a new
+ * trend point, but the value, quality and status on the card stay as they are.
+ */
+export function isSameReading(a: SensorData, b: SensorData): boolean {
+  const keys = Object.keys(a) as (keyof SensorData)[]
+  if (keys.length !== Object.keys(b).length) return false
+  for (const k of keys) {
+    if (k === 'ts_ms') continue
+    if (!Object.is(a[k], b[k])) return false
+  }
+  return true
+}

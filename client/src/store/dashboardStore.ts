@@ -1,4 +1,5 @@
 import { createContext, useContext, useRef, useCallback, useSyncExternalStore, useMemo } from 'react'
+import { isSameReading } from '../liveSample'
 import type { DataPoint, SensorData } from '../types'
 import type { Transport } from '../api/websocket'
 
@@ -163,6 +164,23 @@ export function useSensorDataPoints(sensorId: number | string): DataPoint[] {
 export function useSensorCurrentValue(sensorId: number | string, paused = false): SensorData | undefined {
   const k = String(sensorId)
   return useDashboardSelector(s => s.currentValues[k], paused)
+}
+
+/**
+ * The tag's live value for display. A new sample with the same value, quality
+ * and status keeps the previous object, so a card that shows the value does not
+ * re-render on every poll of an unchanged tag.
+ */
+export function useSensorDisplayValue(sensorId: number | string, paused = false): SensorData | undefined {
+  const k = String(sensorId)
+  const shown = useRef<SensorData | undefined>(undefined)
+  return useDashboardSelector(s => {
+    const v = s.currentValues[k]
+    const p = shown.current
+    if (p !== undefined && v !== undefined && isSameReading(p, v)) return p
+    shown.current = v
+    return v
+  }, paused)
 }
 
 interface Tracking {

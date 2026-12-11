@@ -4,6 +4,20 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.57.1
+
+Nothing needs action. Faster live dashboard in the web client:
+
+* A changed value appears sooner on the Grid dashboard. Every poll re-sends
+  each tag, and each card used to redraw its trend before the browser could
+  show the new value: on a dashboard of 100 cards polled every 50 ms, about
+  16 ms (median) went from the update arriving to the value on screen. Cards
+  now re-render only when their value, quality or status changes, and the
+  sparkline trends are drawn right after the frame that shows the value, at
+  most 4 times a second per card. Measured with the benchmark in
+  [benchmarks/e2e-latency.md](benchmarks/e2e-latency.md): about 4 ms instead
+  of 16 ms from the update arriving to the painted value.
+
 ## v0.57.0
 
 Nothing needs action. New: a tag API for scripts ([scripting.md](scripting.md)).

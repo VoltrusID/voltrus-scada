@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isRepeatSample } from '../src/liveSample.ts'
+import { isRepeatSample, isSameReading } from '../src/liveSample.ts'
 import type { SensorData } from '../src/types.ts'
 
 const reading = (over: Partial<SensorData> = {}): SensorData => ({
@@ -26,4 +26,16 @@ test('nothing shown yet, or no sample time, is never a repeat', () => {
 
 test('a NaN reading repeated is a repeat', () => {
   assert.equal(isRepeatSample(reading({ value: NaN }), reading({ value: NaN })), true)
+})
+
+test('a new sample of an unchanged tag looks the same on a card', () => {
+  assert.equal(isSameReading(reading(), reading({ ts_ms: 2_000 })), true)
+  assert.equal(isSameReading(reading({ value: NaN }), reading({ value: NaN, ts_ms: 2_000 })), true)
+})
+
+test('a new value, quality, status or simulated flag does not', () => {
+  assert.equal(isSameReading(reading(), reading({ value: 12.6 })), false)
+  assert.equal(isSameReading(reading(), reading({ quality: 'uncertain_stale' })), false)
+  assert.equal(isSameReading(reading(), reading({ status: 'warning' })), false)
+  assert.equal(isSameReading(reading(), reading({ simulated: true })), false)
 })

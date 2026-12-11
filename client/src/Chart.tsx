@@ -13,6 +13,46 @@ function fitCanvas(cv: HTMLCanvasElement, w: number, h: number, dpr: number) {
 
 // ── Sparkline ──
 
+/** Minimum time between two redraws of one sparkline: 4 per second is smooth for a 300-point trend. */
+export const SPARKLINE_MIN_MS = 250;
+type DrawRef = { current: () => void };
+const pendingDraws = new Map<DrawRef, { last: { current: number } }>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let frameRequested = false;
+
+function flushSparklines() {
+  flushTimer = null;
+  const now = performance.now();
+  let wait = Infinity;
+  for (const [ref, { last }] of pendingDraws) {
+    const due = last.current + SPARKLINE_MIN_MS - now;
+    if (due > 0) { wait = Math.min(wait, due); continue; }
+    pendingDraws.delete(ref);
+    last.current = now;
+    ref.current();
+  }
+  if (pendingDraws.size > 0) flushTimer = setTimeout(() => { flushTimer = null; requestFlush(); }, wait);
+}
+
+/** Runs the pending draws in a task right after the next frame is painted, not before it. */
+function requestFlush() {
+  if (frameRequested) return;
+  frameRequested = true;
+  requestAnimationFrame(() => {
+    frameRequested = false;
+    if (flushTimer === null) flushTimer = setTimeout(flushSparklines, 0);
+  });
+}
+
+function scheduleSparkline(ref: DrawRef, last: { current: number }) {
+  pendingDraws.set(ref, { last });
+  if (flushTimer === null) requestFlush();
+}
+
+function cancelSparkline(ref: DrawRef) {
+  pendingDraws.delete(ref);
+}
+
 function SparklineChart({ data, color: rawColor, warn, crit, simulated }: { data: number[]; color: string; warn: number; crit: number; simulated?: boolean }) {
   const color = toHexColor(rawColor.replace(/"/g, ''));
   const containerRef = useRef<HTMLDivElement>(null)
@@ -20,7 +60,10 @@ function SparklineChart({ data, color: rawColor, warn, crit, simulated }: { data
   const size = useCanvasSize(containerRef)
   const inView = useInView(containerRef)
 
-  useEffect(() => {
+  // Drawing is off the path of the live value: the value text paints first, the trend follows right after
+  // that frame, at most every SPARKLINE_MIN_MS per card. Each poll re-sends every tag, so a grid of 100 cards
+  // would otherwise redraw 100 canvases before the frame that shows one changed value.
+  const draw = () => {
     const cv = canvasRef.current;
     // Off-screen cards skip the redraw; scrolling one into view draws the latest data.
     if (!cv || data.length < 2 || !inView) return;
@@ -55,7 +98,12 @@ function SparklineChart({ data, color: rawColor, warn, crit, simulated }: { data
     ctx.beginPath(); ctx.arc(lx, cy, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
     ctx.beginPath(); ctx.arc(lx, cy, 7, 0, Math.PI * 2); ctx.strokeStyle = color + '40'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = color; ctx.font = "bold 11px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right'; ctx.fillText(lv.toFixed(1), W - pR - 2, cy - 8);
-  }, [data, color, warn, crit, size, simulated, inView]);
+  };
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+  const lastDrawRef = useRef(0);
+  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [data, color, warn, crit, size, simulated, inView]);
+  useEffect(() => () => cancelSparkline(drawRef), []);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
 }
