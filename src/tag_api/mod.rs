@@ -12,10 +12,12 @@
 //! * **write**: through the command queue with the tag's write policy, audit
 //!   trail and read-back (`crate::api::commands`).
 
+mod evaluator;
 mod filter;
 pub mod host;
 mod query;
 
+pub use evaluator::Evaluator;
 pub use filter::TagSub;
 pub use host::{AppTagHost, TagHost};
 pub use query::{TagQuery, find, glob, instances, tag_info};
@@ -47,6 +49,8 @@ pub struct TagSnapshot {
     keys: Arc<Vec<String>>,
     index: Arc<HashMap<String, usize>>,
     values: Vec<TagValue>,
+    /// The evaluator's tag-list generation it was built from, if any.
+    generation: Option<u64>,
     /// When it was built.
     pub built_at: Option<std::time::Instant>,
 }
@@ -57,6 +61,16 @@ impl TagSnapshot {
     pub fn from_sensors(
         sensors: &[crate::models::DataSourceData],
         prev: Option<&TagSnapshot>,
+    ) -> Self {
+        Self::from_sensors_gen(sensors, prev, None)
+    }
+
+    /// [`Self::from_sensors`] for a tag list of `generation`: `prev` of the
+    /// same generation shares its key index without comparing the keys.
+    pub fn from_sensors_gen(
+        sensors: &[crate::models::DataSourceData],
+        prev: Option<&TagSnapshot>,
+        generation: Option<u64>,
     ) -> Self {
         let values = sensors
             .iter()
@@ -69,7 +83,11 @@ impl TagSnapshot {
             })
             .collect();
         let same = prev.is_some_and(|p| {
-            p.keys.len() == sensors.len() && p.keys.iter().zip(sensors).all(|(k, s)| *k == s.key)
+            p.keys.len() == sensors.len()
+                && match (generation, p.generation) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => p.keys.iter().zip(sensors).all(|(k, s)| *k == s.key),
+                }
         });
         let (keys, index) = match prev {
             Some(p) if same => (p.keys.clone(), p.index.clone()),
@@ -86,6 +104,7 @@ impl TagSnapshot {
             keys,
             index,
             values,
+            generation,
             built_at: Some(std::time::Instant::now()),
         }
     }
@@ -101,6 +120,7 @@ impl TagSnapshot {
             keys: Arc::new(keys),
             index: Arc::new(index),
             values,
+            generation: None,
             built_at: Some(std::time::Instant::now()),
         }
     }

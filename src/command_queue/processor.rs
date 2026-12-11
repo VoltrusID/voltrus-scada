@@ -211,7 +211,8 @@ impl CommandQueue {
                 });
 
             // -- Device online check --
-            if !self.cache.is_device_online(&cache_device_id).await {
+            let internal = cmd.protocol == crate::alarm_eval::INTERNAL;
+            if !internal && !self.cache.is_device_online(&cache_device_id).await {
                 tracing::warn!(
                     "Skipping command {}: device '{}' (cache key '{}') is offline or not in cache",
                     cmd.id,
@@ -323,7 +324,26 @@ impl CommandQueue {
             if let Some(ds) = ds
                 && let Ok(value) = cmd.value.parse::<f64>()
             {
-                self.start_readback(cmd, &ds, cache_device_id, value).await;
+                if ds.source_type == crate::alarm_eval::INTERNAL {
+                    // No device to read back from: the stored value is the
+                    // tag's value from now on.
+                    let now = crate::timeutil::now_millis();
+                    crate::internal_tags::apply(&self.cache, &ds.key, value, now).await;
+                    let outcome = readback::Outcome::Confirmed { value, ts_ms: now };
+                    let _ = self
+                        .storage
+                        .update_command_readback(
+                            &cmd.id,
+                            outcome.status(),
+                            Some(value),
+                            1,
+                            Some(iso_millis(now)),
+                        )
+                        .await;
+                    self.publish_readback_event(&cmd.id, &outcome);
+                } else {
+                    self.start_readback(cmd, &ds, cache_device_id, value).await;
+                }
             }
         } else {
             let error = result.error.as_deref().unwrap_or("Unknown error");
@@ -565,6 +585,90 @@ mod tests {
         let cmd = storage.get_command("c2").await.unwrap().unwrap();
         assert_eq!(cmd.readback_status.as_deref(), Some("timeout"));
         assert_eq!(cmd.readback_value, None);
+    }
+
+    /// An internal tag through the queue: stored, acked, in the cache at once,
+    /// read-back confirmed without a device, and loaded again after a restart.
+    #[tokio::test]
+    async fn an_internal_tag_write_is_stored_and_in_effect_at_once() {
+        let storage = Storage::new_in_memory().unwrap();
+        let id = storage
+            .create_data_source(
+                "line_oee",
+                "Line OEE",
+                "%",
+                "#000",
+                0.0,
+                100.0,
+                0.0,
+                0.0,
+                0.0,
+                0,
+                1,
+                crate::alarm_eval::INTERNAL,
+                "{}",
+                crate::internal_tags::DEVICE,
+                None,
+                "sparkline",
+            )
+            .await
+            .unwrap();
+        let policy: crate::models::WritePolicyUpdate = serde_json::from_value(
+            serde_json::json!({"writable": true, "write_min": 0, "write_max": 100}),
+        )
+        .unwrap();
+        storage.update_write_policy(id, &policy).await.unwrap();
+        let cache = DeviceCache::new();
+        let submission = crate::api::commands::TagWriteSubmission {
+            tag_id: id,
+            value: 87.5,
+            policy: "immediate".into(),
+            scheduled_at: None,
+            reason: Some("kpi".into()),
+            command_id: Some("kpi1".into()),
+        };
+        crate::api::commands::enqueue_checked_write(
+            &storage,
+            &cache,
+            "script:kpi",
+            crate::edition::ActionOrigin::Flow,
+            submission,
+        )
+        .await
+        .unwrap();
+        let q = queue(storage.clone(), cache.clone());
+        q.process_queue().await.unwrap();
+        let mut cmd = storage.get_command("kpi1").await.unwrap().unwrap();
+        for _ in 0..50 {
+            if cmd.readback_status.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            cmd = storage.get_command("kpi1").await.unwrap().unwrap();
+        }
+        assert_eq!(cmd.status, "acked");
+        assert_eq!(cmd.readback_status.as_deref(), Some("confirmed"));
+        let reading = cache
+            .get_reading(crate::internal_tags::DEVICE, "line_oee")
+            .await
+            .unwrap();
+        assert_eq!(reading.value, 87.5);
+        // A fresh cache (a restart, or the standby taking over) gets it back.
+        let fresh = DeviceCache::new();
+        assert_eq!(
+            crate::internal_tags::load(&storage, &fresh).await.unwrap(),
+            1
+        );
+        let reading = fresh
+            .get_reading(crate::internal_tags::DEVICE, "line_oee")
+            .await
+            .unwrap();
+        assert_eq!(reading.value, 87.5);
+        // The tag reads like a device tag.
+        let ds = storage.get_data_source_by_id(id).await.unwrap().unwrap();
+        let tag = crate::alarm_eval::resolve(&ds, &fresh.get_all().await).unwrap();
+        assert_eq!(tag.value, 87.5);
+        assert!(tag.quality.is_good());
     }
 
     #[tokio::test]

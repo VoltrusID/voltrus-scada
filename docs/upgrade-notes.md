@@ -4,6 +4,26 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.58.0
+
+Nothing needs action. New: internal tags; the live data path evaluates only
+what changed.
+
+* **Internal tags** (source type `internal`): tags with no device behind
+  them, whose value is what was last written to them, like WinCC OA internal
+  datapoints. Scripts write KPIs to them with `tags.write`; history, alarms,
+  deadbands, screens, the tag API, the write policy and the audit trail work
+  as for device tags. A write is acknowledged and in effect at once (read-back
+  confirmed without a device). The last value is stored
+  (`internal_tag_values`), comes back after a restart, replicates to the
+  standby of a redundant pair and stays after a takeover
+  ([scripting.md](scripting.md#internal-tags)).
+* `tags.instances(type)` also gives each instance's `prefix`.
+* The live data broadcaster (WebSocket clients, subscribed scripts) keeps
+  the evaluated tags between cache updates and re-evaluates only the tags of
+  devices that were updated, without copying the cache or parsing tag configs
+  on every update; every tag is evaluated again once a second (staleness,
+  generated values). `VOLTRUS_FULL_EVALUATION=1` restores the old behaviour.
 ## v0.57.1
 
 Nothing needs action. Faster live dashboard in the web client:

@@ -224,7 +224,7 @@ pub async fn instances(
             .map(|r| (r.role.clone(), json!(r.key)))
             .collect();
         out.push(
-            json!({"name": inst.name, "type": inst.type_id, "device": inst.device, "tags": tags}),
+            json!({"name": inst.name, "type": inst.type_id, "device": inst.device, "prefix": res.prefix, "tags": tags}),
         );
     }
     Ok(out)

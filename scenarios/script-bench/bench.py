@@ -93,6 +93,8 @@ def main():
     ap.add_argument('--change-pct', type=float, default=10)
     ap.add_argument('--warmup', type=int, default=20)
     ap.add_argument('--window', type=int, default=60)
+    ap.add_argument('--full-evaluation', action='store_true',
+                    help='evaluate every tag on every cache update, as before v0.58 (VOLTRUS_FULL_EVALUATION=1)')
     ap.add_argument('--out')
     a = ap.parse_args()
     a.bin = os.path.abspath(a.bin)
@@ -112,7 +114,8 @@ def main():
         srv = subprocess.Popen([os.path.join(a.bin, 'voltrus'), 'voltrus.yaml'], cwd=work, stdout=open(srv_log, 'w'),
                                stderr=subprocess.STDOUT, start_new_session=True,
                                env={**os.environ, 'NO_COLOR': '1', 'VOLTRUS_BENCH_STATS': '1',
-                                    'VOLTRUS_BENCH_LATENCY_TAG': 'send_time'})
+                                    'VOLTRUS_BENCH_LATENCY_TAG': 'send_time',
+                                    'VOLTRUS_FULL_EVALUATION': '1' if a.full_evaluation else '0'})
         procs.append(srv)
         api = Api(f'http://127.0.0.1:{http_port}')
         for _ in range(600):
@@ -170,7 +173,7 @@ def main():
         run = window()
         lat = [s['latency_ms'] for s in run['services'].values() if s.get('latency_ms')]
         result = {
-            'tags': a.tags, 'scripts': a.scripts, 'rate_ms': a.rate_ms, 'change_pct': a.change_pct, 'window_s': round(run['secs'], 1),
+            'evaluation': 'full' if a.full_evaluation else 'changed', 'tags': a.tags, 'scripts': a.scripts, 'rate_ms': a.rate_ms, 'change_pct': a.change_pct, 'window_s': round(run['secs'], 1),
             'changes_per_s': round(run['changes'] / run['secs'], 1),
             'cpu_pct_without_scripts': round(100 * base['cpu_s'] / base['secs'], 2),
             'cpu_pct_with_scripts': round(100 * run['cpu_s'] / run['secs'], 2),

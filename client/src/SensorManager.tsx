@@ -312,9 +312,10 @@ export function SensorManager({ sensors, onSave, onDelete, onAdd, onDuplicate, o
               <option value="modbus">modbus</option>
             </optgroup>
             <optgroup label="Simulate">
-              {SOURCE_TYPES.filter(t => !['modbus','api','none'].includes(t)).map(t => <option key={t} value={t}>{t}</option>)}
+              {SOURCE_TYPES.filter(t => !['modbus','api','internal','none'].includes(t)).map(t => <option key={t} value={t}>{t}</option>)}
             </optgroup>
             <optgroup label="Other">
+              <option value="internal">internal</option>
               <option value="api">api</option>
               <option value="none">none</option>
             </optgroup>
@@ -368,8 +369,8 @@ export function SensorManager({ sensors, onSave, onDelete, onAdd, onDuplicate, o
         <td style={tdStyle}>
           <select value={newRow.source_type ?? 'random_walk'} onChange={e => updateNewField('source_type', e.target.value)} style={{ ...CELL, cursor: 'pointer', fontSize: 11 }}>
             <optgroup label="Real"><option value="modbus">modbus</option></optgroup>
-            <optgroup label="Simulate">{SOURCE_TYPES.filter(t => !['modbus','api','none'].includes(t)).map(t => <option key={t} value={t}>{t}</option>)}</optgroup>
-            <optgroup label="Other"><option value="api">api</option><option value="none">none</option></optgroup>
+            <optgroup label="Simulate">{SOURCE_TYPES.filter(t => !['modbus','api','internal','none'].includes(t)).map(t => <option key={t} value={t}>{t}</option>)}</optgroup>
+            <optgroup label="Other"><option value="internal">internal</option><option value="api">api</option><option value="none">none</option></optgroup>
           </select>
         </td>
         <td style={tdStyle} />

@@ -61,7 +61,12 @@ pub async fn create_data_source(
         Some(value) => value.to_string(),
         None => "{}".to_string(),
     };
-    let device_id = body["device_id"].as_str().unwrap_or("default").to_string();
+    // An internal tag has no device: its value lives under the internal device.
+    let device_id = if source_type == crate::alarm_eval::INTERNAL {
+        crate::internal_tags::DEVICE.to_string()
+    } else {
+        body["device_id"].as_str().unwrap_or("default").to_string()
+    };
     let equipment_id = body["equipment_id"].as_str();
     let chart_type = body["chart_type"]
         .as_str()

@@ -11,8 +11,13 @@ pub fn spawn_data_broadcaster(
     tokio::spawn(async move {
         let mut rx = cache.trigger_receiver();
 
-        // Cache data sources between ticks; only re-fetch periodically.
+        // Cache data sources between ticks; only re-fetch periodically. The
+        // evaluator keeps the evaluated tags and re-evaluates only what can
+        // have changed (crate::tag_api::Evaluator). VOLTRUS_FULL_EVALUATION=1
+        // evaluates every tag on every update, as before v0.58 (for comparison).
+        let full_evaluation = std::env::var("VOLTRUS_FULL_EVALUATION").is_ok_and(|v| v == "1");
         let mut data_sources: Vec<crate::models::DataSource> = Vec::new();
+        let mut evaluator = crate::tag_api::Evaluator::default();
         let mut ds_fresh = false;
         let mut ds_timer = tokio::time::interval(std::time::Duration::from_secs(5));
         ds_timer.tick().await; // consume the immediate first tick
@@ -23,6 +28,7 @@ pub fn spawn_data_broadcaster(
         // What each data source last went out as, and when to send them all again.
         let mut sent = SentTags::default();
         let mut sent_generation: Option<u64> = None;
+        let mut pass_stats = PassStats::new();
 
         loop {
             tokio::select! {
@@ -31,6 +37,7 @@ pub fn spawn_data_broadcaster(
                 }
                 _ = ds_timer.tick() => {
                     if let Ok(ds) = storage.list_data_sources(None).await {
+                        evaluator.set_sources(ds.clone());
                         data_sources = ds;
                         ds_fresh = true;
                         // Also resends every tag every 5 s, a backstop for any client that missed one.
@@ -43,6 +50,7 @@ pub fn spawn_data_broadcaster(
             // Lazily load data sources on first trigger
             if !ds_fresh {
                 if let Ok(ds) = storage.list_data_sources(None).await {
+                    evaluator.set_sources(ds.clone());
                     data_sources = ds;
                     ds_fresh = true;
                 } else {
@@ -61,18 +69,31 @@ pub fn spawn_data_broadcaster(
                 continue;
             }
 
-            let snapshots = cache.get_all().await;
             let now = crate::timeutil::now_secs();
-            let sensors = super::data::evaluate_data_sources(&data_sources, &snapshots, now as f64);
+            let pass_started = std::time::Instant::now();
+            let full_sensors;
+            let sensors: &[crate::models::DataSourceData] = if full_evaluation {
+                let snapshots = cache.get_all().await;
+                full_sensors =
+                    super::data::evaluate_data_sources(&data_sources, &snapshots, now as f64);
+                &full_sensors
+            } else {
+                let (devices, intervals) = cache.get_all_shared().await;
+                evaluator.update(&devices, &intervals, crate::timeutil::now_millis());
+                evaluator.sensors()
+            };
 
             // Tag API consumers (subscribed scripts) diff the snapshot themselves.
             if has_live && let Some(ref ws) = ws_manager {
                 let prev = ws.tag_receiver().borrow().clone();
-                ws.publish_tags(crate::tag_api::TagSnapshot::from_sensors(
-                    &sensors,
+                let generation = (!full_evaluation).then(|| evaluator.generation());
+                ws.publish_tags(crate::tag_api::TagSnapshot::from_sensors_gen(
+                    sensors,
                     Some(&prev),
+                    generation,
                 ));
             }
+            pass_stats.record(pass_started.elapsed());
 
             // Broadcast WS batch — reuse encode buffer across ticks
             if has_ws && let Some(ref ws) = ws_manager {
@@ -81,7 +102,7 @@ pub fn spawn_data_broadcaster(
                     sent_generation = Some(generation);
                     sent.clear();
                 }
-                let changed = sent.changed(&sensors);
+                let changed = sent.changed(sensors);
                 if changed.is_empty() {
                     continue;
                 }
@@ -231,5 +252,44 @@ mod tests {
         let tags = vec![tag("a", f64::NAN, 0)];
         sent.changed(&tags);
         assert!(sent.changed(&tags).is_empty());
+    }
+}
+
+/// With `VOLTRUS_BENCH_STATS=1`: broadcaster passes and their CPU time, logged
+/// every 10 s (`live_bench passes=… busy_us=…`).
+struct PassStats {
+    on: bool,
+    passes: u64,
+    busy: std::time::Duration,
+    since: std::time::Instant,
+}
+
+impl PassStats {
+    fn new() -> Self {
+        Self {
+            on: std::env::var("VOLTRUS_BENCH_STATS").is_ok_and(|v| v == "1"),
+            passes: 0,
+            busy: std::time::Duration::ZERO,
+            since: std::time::Instant::now(),
+        }
+    }
+
+    fn record(&mut self, took: std::time::Duration) {
+        if !self.on {
+            return;
+        }
+        self.passes += 1;
+        self.busy += took;
+        if self.since.elapsed() >= std::time::Duration::from_secs(10) {
+            tracing::info!(
+                "live_bench passes={} busy_us={} per_pass_us={}",
+                self.passes,
+                self.busy.as_micros(),
+                self.busy.as_micros() / u128::from(self.passes.max(1))
+            );
+            self.passes = 0;
+            self.busy = std::time::Duration::ZERO;
+            self.since = std::time::Instant::now();
+        }
     }
 }

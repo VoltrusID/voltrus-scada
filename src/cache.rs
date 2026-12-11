@@ -62,7 +62,7 @@ fn set_detail(map: &mut HashMap<String, u16>, name: &str, bits: u16) {
 }
 
 /// Mark the good values of `snap` that are older than the stale window.
-fn mark_stale(snap: &mut DeviceSnapshot, interval_ms: Option<u64>, now_ms: i64) {
+pub(crate) fn mark_stale(snap: &mut DeviceSnapshot, interval_ms: Option<u64>, now_ms: i64) {
     if interval_ms.is_none() {
         return;
     }
@@ -423,6 +423,14 @@ impl DeviceCache {
     }
 
     /// [`Self::get_all`] as seen at `now_ms`.
+    /// Every device as stored, shared rather than copied, with the poll
+    /// intervals: the reader applies staleness itself (see [`mark_stale`]).
+    pub async fn get_all_shared(&self) -> (Vec<Arc<DeviceSnapshot>>, HashMap<String, u64>) {
+        let intervals = self.intervals.read().await.clone();
+        let devices = self.devices.read().await.values().cloned().collect();
+        (devices, intervals)
+    }
+
     pub async fn get_all_at(&self, now_ms: i64) -> Vec<DeviceSnapshot> {
         let intervals = self.intervals.read().await;
         let devices = self.devices.read().await;

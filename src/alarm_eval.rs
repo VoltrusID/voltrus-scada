@@ -23,7 +23,7 @@ pub struct TagConfig {
     /// `tag`: the name a protocol poller caches the value under.
     tag: Option<String>,
     /// `expression`: the tag is computed from its device's other metrics.
-    expression: Option<String>,
+    pub(crate) expression: Option<String>,
     /// `warn_enabled` / `crit_enabled`, when they are booleans.
     warn_enabled: Option<bool>,
     crit_enabled: Option<bool>,
@@ -123,6 +123,15 @@ impl TagConfigs {
         changed
     }
 
+    /// Where `ds`'s value lives in the cache, if [`Self::refresh`] has seen
+    /// it as it is (`None` inside for a tag not read from the cache).
+    pub fn location(&self, ds: &DataSource) -> Option<Option<&(String, String)>> {
+        self.tags
+            .get(&ds.id)
+            .filter(|t| t.describes(ds))
+            .map(|t| t.location.as_ref())
+    }
+
     /// The parsed config of `ds`, if [`Self::refresh`] has seen it as it is.
     pub fn get(&self, ds: &DataSource) -> Option<&TagConfig> {
         self.tags
@@ -185,9 +194,13 @@ impl TagConfigs {
 pub fn is_device_source_type(source_type: &str) -> bool {
     matches!(
         source_type,
-        "modbus" | "s7" | "opcua" | "enip" | "ethernet_ip" | "iec104"
+        "modbus" | "s7" | "opcua" | "enip" | "ethernet_ip" | "iec104" | INTERNAL
     )
 }
+
+/// The source type of an internal tag: a tag with no device behind it, whose
+/// value is what was last written to it (`crate::internal_tags`).
+pub const INTERNAL: &str = "internal";
 
 /// The cache prefix of a protocol whose poller fills the cache under
 /// `<prefix>_<device id>`.
@@ -217,6 +230,9 @@ pub fn cache_location(ds: &DataSource) -> Option<(String, String)> {
 
 /// [`cache_location`] with the tag's config already parsed.
 fn cache_location_with(ds: &DataSource, config: &TagConfig) -> Option<(String, String)> {
+    if ds.source_type == INTERNAL {
+        return Some((crate::internal_tags::DEVICE.to_string(), ds.key.clone()));
+    }
     if ds.source_type == "modbus" {
         return Some((
             ds.device_id.clone(),
@@ -267,7 +283,11 @@ pub fn resolve(ds: &DataSource, snapshots: &[DeviceSnapshot]) -> Option<TagValue
 }
 
 /// [`resolve`] once the tag's device snapshot is found.
-fn resolve_in(snap: &DeviceSnapshot, metric: &str, config: &TagConfig) -> Option<TagValue> {
+pub(crate) fn resolve_in(
+    snap: &DeviceSnapshot,
+    metric: &str,
+    config: &TagConfig,
+) -> Option<TagValue> {
     if snap.status != DeviceStatus::Online {
         return Some(TagValue {
             value: f64::NAN,

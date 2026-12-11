@@ -776,6 +776,8 @@ pub(crate) async fn serve(
 
     api::stream::spawn_data_broadcaster(cache.clone(), storage.clone(), Some(ws_manager.clone()));
     // Scripts that subscribe to tags run as services (docs/scripting.md).
+    // Internal tags: their last values into the cache (and again on a takeover).
+    crate::internal_tags::spawn(storage.clone(), cache.clone());
     crate::script_service::spawn(storage.clone(), cache.clone(), ws_manager.clone());
     let state_for_shutdown = state.clone();
     // Alarm pushes to paired phones, through the relay the edition registers.

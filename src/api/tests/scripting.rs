@@ -180,3 +180,40 @@ async fn wait_for_commands(state: &AppState, n: usize) -> Vec<crate::models::Com
     }
     panic!("no {n} queued commands");
 }
+
+#[tokio::test]
+async fn an_internal_tag_is_made_through_the_api_and_found_by_scripts() {
+    let (app, _state, admin, _) = setup().await;
+    let (status, body) = send_request(
+        &app,
+        "POST",
+        "/api/v1/data-sources",
+        None,
+        Some(&admin),
+        Some(json!({"key": "p1_specific_energy", "name": "P-1 specific energy", "unit": "kW/(m3/h)", "source_type": "internal", "device_id": "plc9"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = create_script(
+        &app,
+        &admin,
+        "find_internal",
+        "function main() { return tags.find({device: 'internal'}); }",
+    )
+    .await;
+    let (_, body) = send_request(
+        &app,
+        "POST",
+        &format!("/api/v1/scripts/{id}/test"),
+        None,
+        Some(&admin),
+        Some(json!({"input": {}})),
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(body["output"].as_str().unwrap()).unwrap();
+    assert_eq!(out[0]["key"], "p1_specific_energy", "{out}");
+    assert_eq!(
+        out[0]["device"], "internal",
+        "a device given for an internal tag is ignored"
+    );
+}

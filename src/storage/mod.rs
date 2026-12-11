@@ -27,6 +27,7 @@ mod historian;
 mod hub;
 #[cfg(feature = "iec104")]
 mod iec104;
+mod internal_tags;
 mod license_storage;
 mod login_failures;
 mod mobile;

@@ -94,7 +94,8 @@ from source.
   subscribe to tags (`tags.get`, `tags.find({type: 'pump'})`, `tags.write`
   through the write policy and command queue, `tags.subscribe` with a callback
   per change, like WinCC OA's dpConnect) and share code with `use("utils")`.
-  A script that subscribes runs as a service. See
+  A script that subscribes runs as a service; internal tags (no device
+  behind them) hold the KPIs scripts compute. See
   [docs/scripting.md](docs/scripting.md), with a mapping for CTRL users.
 * **API:** REST with an OpenAPI document and an interactive API reference at
   `/api/docs` (sign in first), live data over WebSocket (MessagePack) with a
