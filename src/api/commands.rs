@@ -127,6 +127,19 @@ impl WriteError {
     }
 }
 
+/// A stable code for a refused write (`write_result.code` of the live API,
+/// `tags.write` in scripts).
+pub fn write_error_code(e: &WriteError) -> &'static str {
+    match e {
+        WriteError::NotFound(_) => "unknown_tag",
+        WriteError::NotWritable(_) => "not_writable",
+        WriteError::Invalid(_) => "invalid",
+        WriteError::RateLimited(_) => "rate_limited",
+        WriteError::Signature(_) => "signature_required",
+        WriteError::Internal(_) => "internal",
+    }
+}
+
 /// Who is writing: the user or key, its role, and how the write came in.
 pub struct Actor<'a> {
     pub username: &'a str,

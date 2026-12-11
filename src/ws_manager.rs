@@ -1,10 +1,12 @@
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use dashmap::DashMap;
 use tokio::sync::mpsc::{self, Receiver, Sender};
 
+use crate::tag_api::TagSnapshot;
 use crate::ws_types::ServerMessage;
 
 const WS_CHANNEL_CAPACITY: usize = 64;
@@ -45,6 +47,15 @@ pub struct WsManager {
     /// live broadcaster sends only changed tags, so it sends every tag once
     /// after this moves (see `api::stream`).
     generation: AtomicU64,
+    /// The latest value of every tag, for scripts that subscribe to tags and
+    /// other consumers of the tag API (`crate::tag_api`). Published by the data
+    /// broadcaster while `tag_consumers` is above zero; a slow consumer skips to
+    /// the newest one.
+    live: tokio::sync::watch::Sender<Arc<TagSnapshot>>,
+    tag_consumers: AtomicUsize,
+    /// Every command acknowledgement, for listeners outside the MessagePack
+    /// sockets.
+    command_events: tokio::sync::broadcast::Sender<ServerMessage>,
 }
 
 /// Whether a command status is final: nothing follows it.
@@ -67,7 +78,38 @@ impl WsManager {
             origins: DashMap::new(),
             alarm_events: tokio::sync::broadcast::channel(256).0,
             generation: AtomicU64::new(0),
+            live: tokio::sync::watch::channel(Arc::new(TagSnapshot::default())).0,
+            tag_consumers: AtomicUsize::new(0),
+            command_events: tokio::sync::broadcast::channel(256).0,
         }
+    }
+
+    // ── Tag API consumers (crate::tag_api) ─────────────────────────────
+
+    /// Count a tag consumer in; the guard counts it out when dropped.
+    pub fn tag_consumer(self: &Arc<Self>) -> TagConsumerGuard {
+        self.tag_consumers.fetch_add(1, Ordering::Relaxed);
+        TagConsumerGuard(self.clone())
+    }
+
+    /// Consumers counted in.
+    pub fn tag_consumer_count(&self) -> usize {
+        self.tag_consumers.load(Ordering::Relaxed)
+    }
+
+    /// Publish the latest values to the consumers.
+    pub fn publish_tags(&self, snapshot: TagSnapshot) {
+        self.live.send_replace(Arc::new(snapshot));
+    }
+
+    /// The latest published values, and a receiver that wakes on the next.
+    pub fn tag_receiver(&self) -> tokio::sync::watch::Receiver<Arc<TagSnapshot>> {
+        self.live.subscribe()
+    }
+
+    /// Every command acknowledgement from now on.
+    pub fn subscribe_command_events(&self) -> tokio::sync::broadcast::Receiver<ServerMessage> {
+        self.command_events.subscribe()
     }
 
     /// Note that `conn_id` submitted command `command_id`, so its final acknowledgement is
@@ -237,6 +279,9 @@ impl WsManager {
     /// The connection that submitted the command over the WebSocket gets only its final
     /// acknowledgement (`acked`, `failed`, `expired`, `cancelled`); everyone else gets all.
     pub fn broadcast_command_ack(&self, msg: ServerMessage) {
+        if self.command_events.receiver_count() > 0 {
+            let _ = self.command_events.send(msg.clone());
+        }
         if let ServerMessage::CommandAck {
             command_id, status, ..
         } = &msg
@@ -302,6 +347,15 @@ impl WsManager {
         for id in stale {
             self.connections.remove(&id);
         }
+    }
+}
+
+/// Counts a tag consumer while it is held (see [`WsManager::tag_consumer`]).
+pub struct TagConsumerGuard(Arc<WsManager>);
+
+impl Drop for TagConsumerGuard {
+    fn drop(&mut self) {
+        self.0.tag_consumers.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
