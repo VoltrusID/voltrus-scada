@@ -1,0 +1,13 @@
+{
+  "label": "FUXA 1.3.6-3120, 100 tags at 1 s",
+  "date": "2026-12-11T16:23:25.456Z",
+  "cgroup": "/sys/fs/cgroup/system.slice/docker-6854bf5f5b75376a06e3b7c2f8f305a40c5bd833f1c59654bcd92f1c296ee790.scope",
+  "windowS": 60.051,
+  "cpuPctOfOneCore": 0.09,
+  "memMiB": {
+    "min": 79.4,
+    "max": 79.6
+  },
+  "readsPerS": 1,
+  "loadavg1": 2.22
+}

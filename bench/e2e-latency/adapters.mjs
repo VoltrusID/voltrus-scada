@@ -65,4 +65,15 @@ export const adapters = {
       await page.waitForSelector('[id="VAL_probe"]', { timeout: 60_000 });
     },
   },
+
+  // Ignition (Perspective): a Modbus TCP device (Modbus Driver v2), 100 OPC tags in a 50 ms tag group,
+  // one Perspective view with a label per tag bound to it (setups/ignition-setup.py writes the files).
+  ignition: {
+    port: 5505,
+    probeSelector: '[id="VAL_probe"]',
+    async open({ page, args }) {
+      await page.goto((args.url ?? "http://127.0.0.1:8088") + "/data/perspective/client/bench");
+      await page.waitForSelector('[id="VAL_probe"]', { timeout: 90_000 });
+    },
+  },
 };
