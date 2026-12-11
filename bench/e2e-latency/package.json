@@ -1,0 +1,9 @@
+{
+  "name": "voltrus-e2e-latency",
+  "private": true,
+  "type": "module",
+  "description": "Machine change to painted browser frame, for web HMIs that poll Modbus TCP",
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}
