@@ -65,11 +65,10 @@ by error score (M, Enterprise).
 ### Five places where Voltrus is already ahead (use them in positioning)
 
 1. **Footprint and install.** Voltrus is one Rust binary with SQLite inside, and
-   runs on a Raspberry Pi (README "Run a prebuilt binary"). The lab's WinCC OA
-   system runs 14 manager processes (`lab/docs/LEARNINGS.md`, "Manager
-   architecture"). The project needs a database tool run before first start
-   (`Datenbank__db_wccoatool_createdb.txt`), and its NGA archive is a bundled
-   PostgreSQL that is about 65 MB per system before any data.
+   runs on a Raspberry Pi (README "Run a prebuilt binary"). WinCC OA is built
+   from separate manager processes. The project needs a database tool run before
+   first start (`Datenbank__db_wccoatool_createdb.txt`), and its NGA archive is a
+   bundled PostgreSQL.
 2. **Licensing.** Voltrus Core is free and AGPL, with no tag, device or client
    limits (README "No limits and no licence key"). Enterprise is sold per site and a
    lapsed key never limits Core. WinCC OA needs a CodeMeter licence. In demo mode
@@ -810,7 +809,7 @@ Goal: Voltrus sits in the middle of a site's IT and OT and across sites.
 
 ### Positioning notes for voltrus.id/compare
 
-- Against WinCC OA: one binary versus 14 processes plus a database, no dongle or
+- Against WinCC OA: one binary versus several manager processes plus a database, no dongle or
   demo timeout, web-native engineering, and an open API with MCP. Be honest that
   WinCC OA leads on type and instance engineering, alarm depth and
   distributed systems. Milestones 1–2 close most of that for small and mid-size
@@ -837,5 +836,5 @@ How it fits the roadmap above:
   unit an agent engineers in; build the I/O list, TIA Portal and L5X importers
   alongside them.
 - Milestone 3 adds screens generated from the process graph, `voltrus project
-  test` with screen rendering, offline MCP over stdio, and the published
-  WinCC OA vs Voltrus benchmark on the water treatment plant.
+  test` with screen rendering, offline MCP over stdio, and a published
+  measurement of agent engineering on the water treatment plant.

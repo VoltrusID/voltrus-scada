@@ -31,7 +31,7 @@ So the base is a real advantage: WinCC OA has text project files and an ASCII im
 
 ## Benchmark to publish
 
-Same plant, two tools: the WinCC OA water plant being built in `~/winccoa-eval/lab` (see its `docs/WTP.md` for the engineering effort observed) versus Voltrus engineered by an agent from the 46-tag I/O list of `scenarios/wtp-hmi`. Measure wall-clock time, number of human interventions, and test results. Publish only measured numbers, with the method, on voltrus.id/compare. Do not publish WinCC OA screenshots of Siemens sample content; our own WTP project screenshots and timing are fine to describe in words.
+Voltrus engineered by an agent from the 46-tag I/O list of `scenarios/wtp-hmi`. Measure wall-clock time, number of human interventions, and test results. Publish only measured Voltrus numbers, with the method. Do not publish measured results of WinCC OA.
 
 ## Milestones
 

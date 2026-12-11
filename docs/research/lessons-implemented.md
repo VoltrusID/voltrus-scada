@@ -3,8 +3,9 @@
 Status: branch `feat/lessons-from-competitors`, 2026-11-25. Source for the
 voltrus.id/compare update.
 
-Ten improvements taken from hands-on tests of FUXA 1.3.6, Rapid SCADA 6.5.1 and
-Siemens WinCC OA 3.21 against the same water-treatment simulator. For each: the
+Ten improvements taken from hands-on tests of FUXA 1.3.6 and Rapid SCADA 6.5.1
+against the same water-treatment simulator, and from a study of Siemens WinCC OA
+3.21. For each: the
 competitor behaviour that motivated it and where the evidence is, what Voltrus
 does now, the commit, the tests and what is not done.
 
