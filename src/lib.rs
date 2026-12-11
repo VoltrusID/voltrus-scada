@@ -59,6 +59,7 @@ pub mod history_buffer;
 pub mod iec104;
 pub mod import_nodered;
 pub mod integration;
+pub mod internal_tags;
 pub mod license;
 pub mod lifecycle;
 #[cfg(feature = "mcp")]

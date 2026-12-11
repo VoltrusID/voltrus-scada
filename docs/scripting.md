@@ -21,7 +21,7 @@ Both can read, find and write tags, and share code with `use`.
 | `tags.get(key)` | the tag's latest value: `{v, q, s, ts}`, or `null` for an unknown tag |
 | `tags.value(key)` | just `v` (a number, or `null` when it could not be read) |
 | `tags.find(query)` | tags matching a query: `[{key, name, unit, decimals, min, max, path, device, instance?, type?, role?}]` |
-| `tags.instances(type)` | equipment instances of a type with their tags by role: `[{name, type, device, tags: {run: 'p101a_run', ...}}]` |
+| `tags.instances(type)` | equipment instances of a type with their tags by role: `[{name, type, device, prefix, tags: {run: 'p101a_run', ...}}]` |
 | `tags.write(key, value, {reason})` | write through the command queue; answers `{status, command?, code?, message?}` |
 | `tags.subscribe(keysOrQuery, callback, {deadband, min_interval_ms})` | call `callback(value, info, key)` with each tag's current value, then on every change |
 | `use(name)` | the exports of the script called `name` |
@@ -154,22 +154,46 @@ key`), not parallel arrays; writes answer whether they were queued, and the
 device's answer and read-back are in the command list; there is no
 `delay()`/`dpWait`: a script reacts to changes instead.
 
+## Internal tags
+
+An internal tag has no device behind it, like a WinCC OA internal datapoint:
+its value is whatever was last written to it. Scripts write KPIs, totals and
+states to them; operators and pages can too. Apart from where the value comes
+from, an internal tag is a tag like any other: history (with its deadband),
+alarm limits, screens, the tag API, the write policy and the audit trail all
+apply.
+
+* Create one with source type `internal`:
+  `POST /api/v1/data-sources {"key": "p101a_specific_energy", "name": "P-101A specific energy", "unit": "kW/(m³/h)", "source_type": "internal"}`,
+  or in a project: `tags: [{key: p101a_specific_energy, device: internal, source_type: internal, unit: ...}]`.
+* Make it writable (its write policy, with a range), like any tag a script
+  writes. A write goes through the command queue as usual; it needs no device,
+  so it is acknowledged and in effect at once, and its read-back is confirmed
+  at once.
+* The last value is stored and comes back after a restart. A tag never
+  written has no value (`v` is `null`).
+* In a redundant pair the values replicate to the standby with the rest of the
+  database; the standby shows them, and keeps them when it takes over.
+
 ## Example: a KPI for every instance of a type
 
 [`examples/scripts/pump-specific-energy.js`](../examples/scripts/pump-specific-energy.js)
 finds every Pump instance and writes each pump's specific energy (kW per m³/h)
-to its `kpi` tag whenever its power or flow changes. The type needs `power`,
-`flow` and a writable `kpi` role ([equipment-types.md](equipment-types.md)).
+to an internal tag `<prefix>_specific_energy` whenever its power or flow
+changes. The type needs `power` and `flow` roles
+([equipment-types.md](equipment-types.md)); each pump needs its internal tag,
+writable.
 
 ```js
 var u = use('utils');                       // exports.ratio(a, b) -> a / b or null
-var pumps = tags.instances('pump');
+var pumps = tags.instances('pump');         // [{name, prefix, tags: {power, flow, ...}}]
 
 pumps.forEach(function (p) {
-  if (!p.tags.power || !p.tags.flow || !p.tags.kpi) return;
+  var kpi = p.prefix + '_specific_energy';  // an internal tag, e.g. p101a_specific_energy
+  if (!p.tags.power || !p.tags.flow || tags.get(kpi) === null) return; // no such tag
   function update() {
-    var kpi = u.ratio(tags.value(p.tags.power), tags.value(p.tags.flow));
-    if (kpi !== null) tags.write(p.tags.kpi, Math.round(kpi * 1000) / 1000, { reason: 'specific energy' });
+    var value = u.ratio(tags.value(p.tags.power), tags.value(p.tags.flow));
+    if (value !== null) tags.write(kpi, Math.round(value * 1000) / 1000, { reason: 'specific energy' });
   }
   tags.subscribe([p.tags.power, p.tags.flow], update, { min_interval_ms: 5000 });
 });
@@ -197,26 +221,31 @@ web pages and its browser library use the same semantics and the same names.
 adds the value to a sum, and one more subscribed to the simulator's send time
 that logs `Date.now() - v`.
 
-| | 1 s ticks, 10 % change | 100 ms ticks, 1 % change |
+Measured on v0.58 with the same binary, once with every tag evaluated on
+every cache update (`VOLTRUS_FULL_EVALUATION=1`, as in v0.57) and once with
+only changed tags evaluated (the default from v0.58):
+
+| | 1 s ticks, 10 % change: all tags → changed only | 100 ms ticks, 1 % change: all tags → changed only |
 |---|---|---|
-| changes delivered to callbacks | 1,018/s | 1,005/s |
-| server CPU, no scripts → 101 scripts | 1.9 % → 4.8 % of one core | 2.4 % → 16.3 % |
-| **cost per change** (extra CPU ÷ changes) | **29 µs** | **138 µs** |
-| of which in the callbacks (QuickJS) | 8.3 µs | 8.2 µs |
-| snapshot to callbacks done, p50 / p95 / p99 (median over services) | 2.4 / 57 / 60 ms | 1.8 / 48 / 48 ms |
-| simulator send → callback, p50 / p95 / p99 | 513 / 1,010 / 1,020 ms | 22 / 29 / 31 ms |
-| simulator send → server cache, p50 / p95 / p99 (same runs) | 501 / 1,002 / 1,003 ms | 7.3 / 8.2 / 8.4 ms |
+| changes delivered to callbacks | 1,001/s | 1,006/s → 1,005/s |
+| broadcaster time per cache update | 13.8 → 5.4 ms | 14.0 → 4.0 ms |
+| server CPU, 101 scripts (no scripts: 2.3–2.9 %) | 5.9 → 4.8 % of one core | 17.2 → 9.5 % |
+| **cost per change** (extra CPU ÷ changes) | **35 → 25 µs** | **144 → 67 µs** |
+| of which in the callbacks (QuickJS) | 9.4 → 8.6 µs | 7.5 → 7.1 µs |
+| snapshot to callbacks done, p50 / p95 / p99 (median over services) | 2.5 / 82 / 83 → 2.5 / 85 / 87 ms | 1.8 / 39 / 39 → 1.6 / 31 / 31 ms |
+| simulator send → callback, p50 / p95 / p99 | 518 / 924 / 931 → 513 / 912 / 914 ms | 26.6 / 33.4 / 58.6 → 10.9 / 13.8 / 16.0 ms |
+| simulator send → server cache, p50 / p95 / p99 (same runs) | 507 / 908 / 909 → 506 / 905 / 907 ms | 10.2 / 11.2 / 23.0 → 6.1 / 7.0 / 7.2 ms |
+| cache → callback (difference of the medians) | 10.5 → 6.9 ms | 16.4 → 4.8 ms |
 
 What the numbers say:
 
-* The callbacks are cheap: about 8 µs per change, so 1,000 changes/s cost under
+* The callbacks are cheap: under 9 µs per change, so 1,000 changes/s cost under
   1 % of a core in JavaScript.
-* Most of the cost is per tick, not per change: every cache update evaluates
-  all 10,000 tags into the snapshot the services read (about 14 ms of CPU per
-  tick at this size). At 100 ms ticks that is ten times a second, hence 138 µs
-  per change. It is also where the 15 ms between the cache and the callbacks
-  goes (22 ms vs 7 ms). Evaluating only the tags that changed is the next step
-  for large plants.
+* The rest is per cache update. Before v0.58 every update copied the cache and
+  evaluated all 10,000 tags (about 14 ms); now only the updated device's tags
+  are looked at, with their configs parsed once, and only tags whose reading
+  moved get a new row. In this benchmark all 10,000 tags sit on one OPC UA
+  device, the least favourable case: plants with several devices skip more.
 * At 1 s ticks the end-to-end latency is the OPC UA subscription's sampling
   (500 ms on average), the same with or without scripts.
-* No callback errors, no CPU-limit stops in either run.
+* No callback errors and no CPU-limit stops in any run.

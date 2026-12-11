@@ -109,6 +109,13 @@ use crate::poller_manager::PollerManager;
 use crate::storage::Storage;
 use std::sync::Arc;
 
+pub(crate) use data::{NEVER_READ, synthetic_value, tag_data};
+
+/// The cache metric of a synthetic tag.
+pub(crate) fn metric_name<'a>(key: &'a str, device_id: &str) -> &'a str {
+    data::metric_name(key, device_id)
+}
+
 /// Every tag evaluated against the live cache (`crate::tag_api`).
 pub(crate) fn evaluate_tags(
     sources: &[crate::models::DataSource],

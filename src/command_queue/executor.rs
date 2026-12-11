@@ -37,12 +37,38 @@ impl CommandQueue {
             "iec104" => self.execute_iec104_write(cmd, value).await,
             #[cfg(feature = "bacnet")]
             "bacnet" => self.execute_bacnet_write(cmd, value).await,
+            crate::alarm_eval::INTERNAL => self.execute_internal_write(cmd, value).await,
             _ => WriteResult {
                 success: false,
                 device_response: None,
                 error: Some(format!("Unsupported protocol: '{}'", cmd.protocol)),
                 latency_ms: 0,
             },
+        }
+    }
+}
+
+impl CommandQueue {
+    /// An internal tag: the value is stored; the queue puts it into the cache
+    /// once the command is acknowledged (see `processor`).
+    async fn execute_internal_write(
+        &self,
+        cmd: &crate::models::Command,
+        value: f64,
+    ) -> WriteResult {
+        let ds = match self.command_data_source(cmd).await {
+            Ok(ds) => ds,
+            Err(r) => return r,
+        };
+        let started = std::time::Instant::now();
+        match crate::internal_tags::store(&self.storage, &ds.key, value).await {
+            Ok(_) => WriteResult {
+                success: true,
+                device_response: Some("stored".into()),
+                error: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+            },
+            Err(e) => failed(format!("Storing internal tag {}: {e}", ds.key)),
         }
     }
 }

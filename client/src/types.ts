@@ -61,7 +61,7 @@ export interface CanvasLayoutItem {
 export const LIVE_PTS = 180;
 export const MAX_PTS = 300;
 export const NORM_PTS = 60;
-export const SOURCE_TYPES = ['random_walk', 'sine', 'step', 'sawtooth', 'constant', 'noise', 'api', 'modbus', 'none'] as const;
+export const SOURCE_TYPES = ['random_walk', 'sine', 'step', 'sawtooth', 'constant', 'noise', 'api', 'modbus', 'internal', 'none'] as const;
 
 export const SIMULATE_TYPES = ['random_walk', 'sine', 'step', 'sawtooth', 'constant', 'noise'] as const;
 
@@ -74,6 +74,7 @@ export const SOURCE_CATEGORY: Record<string, { label: string; tag: string; color
   constant:    { label: 'Constant',      tag: 'SIM',  color: '#f59e0b' },
   noise:       { label: 'Noise',         tag: 'SIM',  color: '#f59e0b' },
   api:         { label: 'API',           tag: 'API',  color: '#a78bfa' },
+  internal:    { label: 'Internal',      tag: 'INT',  color: 'var(--muted)' },
   none:        { label: 'None (static)', tag: 'NONE', color: 'var(--muted)' },
 };
 

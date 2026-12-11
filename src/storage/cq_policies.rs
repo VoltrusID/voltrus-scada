@@ -150,6 +150,12 @@ impl Storage {
                     }),
                     // A text id is a Modbus id; every other protocol's command
                     // needs the numeric id to find its device.
+                    // Internal tags have a queue lane of their own (-1).
+                    Err(_) if protocol == crate::alarm_eval::INTERNAL => Some(CommandTarget {
+                        device_id: -1,
+                        device_ref,
+                        protocol,
+                    }),
                     Err(_) if protocol == "modbus" => Some(CommandTarget {
                         device_id: 0,
                         device_ref,

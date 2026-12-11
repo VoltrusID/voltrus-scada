@@ -450,6 +450,14 @@ pub(super) fn create_tables(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_sim_profiles_name ON sim_profiles(name);
 
+        -- The last value written to each internal tag (crate::internal_tags),
+        -- loaded into the cache at start and on a takeover.
+        CREATE TABLE IF NOT EXISTS internal_tag_values (
+            key TEXT PRIMARY KEY,
+            value REAL NOT NULL,
+            ts_ms INTEGER NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS scripts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT UNIQUE NOT NULL,
