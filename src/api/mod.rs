@@ -38,6 +38,7 @@ mod import_nodered;
 mod integration;
 mod layouts;
 mod license;
+pub mod live;
 mod maintenance;
 mod mobile;
 #[cfg(feature = "modbus")]
@@ -919,7 +920,7 @@ pub fn create_router(state: AppState) -> Router {
         // A flow's webhook trigger: its own token (X-Flow-Token) instead of a session.
         .route("/api/v1/flows/{id}/webhook", post(flows::flow_webhook))
         .route("/api/v1/ws", get(websocket::websocket_handler));
-    let public = public.merge(ext_routes.public);
+    let public = public.merge(ext_routes.public).merge(live::public_routes());
 
     // Protected routes (any authenticated user — read-only for non-admins)
     let protected = Router::new()
@@ -1215,7 +1216,9 @@ pub fn create_router(state: AppState) -> Router {
     #[cfg(feature = "mqtt-broker")]
     let protected = protected.merge(mqtt_broker_routes());
     let protected = protected.merge(voltrus_plc_routes());
-    let protected = protected.merge(ext_routes.protected);
+    let protected = protected
+        .merge(ext_routes.protected)
+        .merge(live::protected_routes());
     // The API reference lists every endpoint, so it needs a session or an API key like
     // the endpoints it describes (and gets the same rate limit and security headers).
     #[cfg(feature = "openapi")]
@@ -1908,8 +1911,22 @@ pub fn create_router(state: AppState) -> Router {
             crate::security::strip_forwarded_host_middleware,
         ));
 
+    // Custom web pages (live::pages): served from the custom folder, outside
+    // the embedded UI, with the same security headers as the UI.
+    let custom_router = live::page_routes()
+        .layer(middleware::from_fn(
+            crate::security::limit_range_requests_middleware,
+        ))
+        .layer(middleware::from_fn(
+            crate::security::security_headers_middleware,
+        ))
+        .layer(middleware::from_fn(
+            crate::security::strip_forwarded_host_middleware,
+        ));
+
     Router::new()
         .merge(api_router)
+        .merge(custom_router)
         .merge(static_router)
         .with_state(state)
 }

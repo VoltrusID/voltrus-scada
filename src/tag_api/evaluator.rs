@@ -5,7 +5,7 @@
 //! tag's config, finding its device by a linear search): at 10,000 tags about
 //! 14 ms of CPU per update. The [`Evaluator`] keeps the evaluated tags between
 //! updates and, per update, looks only at the tags of devices that were
-//! updated since (their snapshot time or status moved), reading the cache's
+//! updated since (the cache's update number of the device moved), reading the cache's
 //! snapshots in place with each tag's parsed config, and rebuilds the row of
 //! a tag only when its reading moved. Everything is evaluated
 //! again once a second, for time-driven changes (a value going stale, a
@@ -37,8 +37,8 @@ pub struct Evaluator {
     /// Devices whose tags include an expression (their staleness needs the
     /// whole snapshot marked, as `DeviceCache::get_all` does).
     expressions: std::collections::HashSet<String>,
-    /// What each device was when its tags were last evaluated.
-    seen: HashMap<String, Option<(i64, bool)>>,
+    /// Each device's update number when its tags were last evaluated.
+    seen: HashMap<String, Option<u64>>,
     sensors: Vec<DataSourceData>,
     last_full: Option<Instant>,
     /// Tags whose row the last [`Self::update`] rebuilt (for measurements).
@@ -109,6 +109,7 @@ impl Evaluator {
         &mut self,
         devices: &[Arc<DeviceSnapshot>],
         intervals: &HashMap<String, u64>,
+        versions: &HashMap<String, u64>,
         now_ms: i64,
     ) {
         let full = self.sensors.len() != self.sources.len()
@@ -132,7 +133,7 @@ impl Evaluator {
         let mut marked: Option<DeviceSnapshot>;
         for (device, tags) in &self.by_device {
             let snap = by_id.get(device.as_str()).copied();
-            let version = snap.map(|s| (s.ts_ms, s.status == DeviceStatus::Online));
+            let version = snap.and(versions.get(device).copied());
             let unchanged = self.seen.get(device) == Some(&version);
             if unchanged && !full {
                 continue;
@@ -290,7 +291,7 @@ mod tests {
         ev.set_sources(sources.clone());
         let now = crate::timeutil::now_millis();
         let (devices, intervals) = cache.get_all_shared().await;
-        ev.update(&devices, &intervals, now);
+        ev.update(&devices, &intervals, &cache.versions(), now);
         let full =
             crate::api::evaluate_tags(&sources, &cache.get_all_at(now).await, (now / 1000) as f64);
         // The generated tag depends on the time only; compare the others.
@@ -304,7 +305,12 @@ mod tests {
             .update("opcua_7", [("speed".to_string(), 13.0)].into(), false)
             .await;
         let (devices, intervals) = cache.get_all_shared().await;
-        ev.update(&devices, &intervals, crate::timeutil::now_millis());
+        ev.update(
+            &devices,
+            &intervals,
+            &cache.versions(),
+            crate::timeutil::now_millis(),
+        );
         // speed, and the generated tag if its value moved with the clock.
         assert!(
             (1..=2).contains(&ev.last_evaluated),
@@ -317,7 +323,7 @@ mod tests {
         let later = now + 60_000;
         ev.last_full = None;
         let (devices, intervals) = cache.get_all_shared().await;
-        ev.update(&devices, &intervals, later);
+        ev.update(&devices, &intervals, &cache.versions(), later);
         let full = crate::api::evaluate_tags(
             &sources,
             &cache.get_all_at(later).await,

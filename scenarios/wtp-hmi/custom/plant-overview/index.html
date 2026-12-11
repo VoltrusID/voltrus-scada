@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WTP plant overview</title>
+  <link rel="stylesheet" href="page.css">
+  <script type="module" src="/custom/voltrus-components.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Water treatment plant · overview</h1>
+    <vt-status></vt-status>
+  </header>
+
+  <vt-alarms mode="banner" class="wide"></vt-alarms>
+
+  <section>
+    <h2>Intake</h2>
+    <div class="row">
+      <vt-tank level="raw_tank_level" label="T-101 Raw water"></vt-tank>
+      <vt-pump tag="p101a_run" label="P-101A"></vt-pump>
+      <vt-pump tag="p101b_run" alarm="p101b_fault" label="P-101B"></vt-pump>
+      <vt-valve tag="xv101_open" label="XV-101"></vt-valve>
+      <vt-instrument tag="raw_turbidity" function="AT" loop="101" label="Raw turbidity"></vt-instrument>
+      <div class="stack">
+        <vt-value tag="intake_flow" label="Intake flow"></vt-value>
+        <div class="buttons">
+          <vt-button tag="p101a_run" value="1" label="Start P-101A"></vt-button>
+          <vt-button tag="p101a_run" value="0" label="Stop P-101A" confirm="Stop the duty intake pump P-101A?"></vt-button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Clearwell and distribution</h2>
+    <div class="row">
+      <vt-tank level="clearwell_level" label="T-401 Clearwell"></vt-tank>
+      <vt-pump tag="p301a_run" label="P-301A"></vt-pump>
+      <vt-pump tag="p301b_run" label="P-301B"></vt-pump>
+      <vt-pump tag="p301c_run" label="P-301C"></vt-pump>
+      <vt-instrument tag="chlorine_residual" function="AT" loop="402" label="Free chlorine"></vt-instrument>
+      <div class="stack">
+        <vt-value tag="output_flow" label="Output flow"></vt-value>
+        <vt-value tag="distribution_pressure" label="Distribution pressure"></vt-value>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Power</h2>
+    <div class="row">
+      <vt-incomer tag="gs_qm" value="gs_m_v" label="Q-PLN Mains"></vt-incomer>
+      <vt-pv tag="pv_inv1_run" value="pv_inv1_kw" label="INV-01"></vt-pv>
+      <vt-ups value="vic_soc" label="ESS battery"></vt-ups>
+      <vt-value tag="power_kw" label="Plant demand"></vt-value>
+      <vt-value tag="bus_voltage" label="MCC bus"></vt-value>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="row">
+      <vt-trend tag="clearwell_level" minutes="10"></vt-trend>
+      <vt-trend tag="chlorine_residual" minutes="10"></vt-trend>
+    </div>
+    <vt-alarms max="6"></vt-alarms>
+  </section>
+</body>
+</html>

@@ -1,0 +1,12 @@
+/* Layout only: the components bring their own look, which a page cannot change. */
+body { margin: 0; padding: 20px 24px; background: #15181d; color: #e8edf2; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 12px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+h2 { font-size: 13px; font-weight: 600; color: #8b949e; text-transform: uppercase; letter-spacing: 0.06em; margin: 18px 0 8px; }
+section { border-top: 1px solid #2c323b; }
+.row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; }
+.stack { display: grid; gap: 10px; }
+.buttons { display: flex; gap: 8px; }
+.wide { display: block; }
+.grid2 { display: grid; grid-template-columns: auto 1fr; gap: 24px; padding-top: 18px; align-items: start; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }

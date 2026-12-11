@@ -111,6 +111,15 @@ from source.
   invalid enumerated values with an error naming the field. Every queued
   command records who sent it (user, API key, flow, recipe or MCP), shown in
   the command and alarm views.
+* **Custom web pages:** drop your own HTML into the project's `custom/` folder
+  and it is served at `/custom/<page>/` on the server's port, with live tags,
+  alarms and permission-checked writes over a small JSON WebSocket. Pages are
+  built from fixed components (`<vt-pump tag="P101.Run">`, tanks, valves,
+  values, trends, alarm lists) in the HMI's ISA-101 look, or with the small
+  `voltrus-live.js` client (the scripts' get/find/subscribe/write); no
+  bundler. Short-lived page tokens carry
+  the user's rights; admin accounts get none. See
+  [docs/custom-web-ui.md](docs/custom-web-ui.md).
 * **AI agents (MCP):** a Model Context Protocol server built into the server at
   `/mcp`, so Claude and other MCP clients can read values, manage devices and
   tags, and acknowledge alarms with an API key. Writes and deletions need a
@@ -496,7 +505,7 @@ sdks/           TypeScript and Python SDKs (MIT)
 native/         experimental native operator console (GPUI), see native/README-native.md
 scenarios/      simulated plants for testing
 deploy/         example systemd unit
-docs/           open-core split, MCP server, live stream, upgrade notes
+docs/           open-core split, MCP server, live stream, custom web pages, upgrade notes
 ```
 
 ## Contributing

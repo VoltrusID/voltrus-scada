@@ -30,7 +30,13 @@ pub struct DeviceCache {
     intervals: Arc<RwLock<HashMap<String, u64>>>,
     /// Per-device protocol traffic recorded by the driver taps.
     traffic: crate::traffic::TrafficHub,
+    /// device_id → update number, bumped on every change of the device's
+    /// snapshot (values, status), so a reader can tell what changed since it
+    /// last looked (`crate::tag_api::Evaluator`).
+    versions: Arc<std::sync::Mutex<HashMap<String, u64>>>,
 }
+
+static NEXT_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// One cached value with its quality and source time.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,6 +99,7 @@ impl DeviceCache {
             protocols: Arc::new(RwLock::new(HashMap::new())),
             intervals: Arc::new(RwLock::new(HashMap::new())),
             traffic: crate::traffic::TrafficHub::default(),
+            versions: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 
@@ -314,6 +321,7 @@ impl DeviceCache {
                 entry.protocol = Some(p);
             }
             write(entry, ts_ms);
+            self.bump(device_id);
 
             (Arc::clone(shared), was_offline)
         };
@@ -368,6 +376,7 @@ impl DeviceCache {
                         entry.quality.insert(name.clone(), Quality::BadCommFailure);
                     }
                 }
+                self.bump(device_id);
             }
             old
         };
@@ -528,6 +537,21 @@ impl DeviceCache {
         self.protocols.write().await.remove(device_id);
         self.intervals.write().await.remove(device_id);
         self.devices.write().await.remove(device_id);
+        self.versions.lock().unwrap().remove(device_id);
+    }
+
+    /// Note that `device_id`'s snapshot changed.
+    fn bump(&self, device_id: &str) {
+        let v = NEXT_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.versions
+            .lock()
+            .unwrap()
+            .insert(device_id.to_string(), v);
+    }
+
+    /// The update number of every device (see `versions`).
+    pub fn versions(&self) -> HashMap<String, u64> {
+        self.versions.lock().unwrap().clone()
     }
 
     /// Every device update, as the device's whole snapshot after it. Holding
