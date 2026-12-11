@@ -93,6 +93,41 @@ pub struct AppConfig {
     /// there. A runtime setting, written by Studio, never in a project.
     #[serde(default)]
     pub project_dir: Option<String>,
+    /// Custom web pages and their live endpoint (docs/custom-web-ui.md).
+    #[serde(default)]
+    pub custom_ui: CustomUiConfig,
+}
+
+/// `custom_ui:` in the config file: customer pages served under `/custom/`
+/// and the JSON live endpoint they use (docs/custom-web-ui.md).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct CustomUiConfig {
+    /// Serve pages and accept live connections. On by default; pages are
+    /// served only when the folder exists.
+    pub enabled: bool,
+    /// The folder served at `/custom/`. Default: `custom` in the project
+    /// folder of a Studio runtime (`project_dir`), else `./custom`.
+    pub dir: Option<String>,
+    /// Origins (`https://hmi.example.com`) whose pages may open the live
+    /// endpoint besides this server's own. Empty: same origin only.
+    pub allowed_origins: Vec<String>,
+    /// Seconds a page token is valid for opening a connection.
+    pub token_ttl_secs: u64,
+    /// Live connections open at once, all users together.
+    pub max_connections: usize,
+}
+
+impl Default for CustomUiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            dir: None,
+            allowed_origins: Vec::new(),
+            token_ttl_secs: 300,
+            max_connections: 200,
+        }
+    }
 }
 
 /// Longest accepted `login_hint`.

@@ -210,6 +210,10 @@ pub(crate) async fn serve(
     ready: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> anyhow::Result<()> {
     let app_config = config::load_config(config_path)?;
+    crate::api::live::configure(crate::api::live::Settings::from_config(
+        &app_config.custom_ui,
+        app_config.project_dir.as_deref(),
+    ));
     crate::security::outbound::set_policy(app_config.outbound_http);
     crate::security::set_trusted_proxy(app_config.trusted_proxy.clone());
 

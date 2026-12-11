@@ -8,7 +8,7 @@ resolver = "2"
 # and the macOS bundle show the release a user downloaded. A release bumps it
 # here once; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.58.0"
+version = "0.59.0"
 
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]
@@ -154,6 +154,8 @@ http = "=1.4.0"
 tower = { version = "=0.5.3", features = ["util"] }
 # Paused clock in tests (#[tokio::test(start_paused = true)]).
 tokio = { version = "=1.54.1", features = ["test-util"] }
+# A WebSocket client for the live endpoint's tests (the version axum serves with).
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["connect", "handshake"] }
 
 # The native console's GPUI: crates.io 0.2.2 plus Metal memory and
 # frame-pacing fixes, kept in the VoltrusID fork of muxy-app/gpui (Apache-2.0)

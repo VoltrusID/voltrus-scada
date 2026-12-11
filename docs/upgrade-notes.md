@@ -4,6 +4,35 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.59.0
+
+Nothing needs action. New: custom web pages
+([custom-web-ui.md](custom-web-ui.md)).
+
+* Folders in `custom/` (or `custom_ui.dir`) are served at `/custom/<page>/` on
+  the server's own port. A page gets a short-lived page token
+  (`POST /api/v1/live/token`) and opens `GET /api/v1/live/ws`, a JSON WebSocket:
+  the tag API of scripts ([scripting.md](scripting.md)) over the network:
+  `get`, `find` (the same queries as `tags.find`), and `subscribe` to keys or
+  a query: a snapshot, then only the tags that changed
+  (optional deadband and minimum interval per subscription), the open alarms
+  and their changes, writes and alarm acknowledgements through the same write
+  policy, command queue and audit trail as the web client, a heartbeat every
+  5 s and structured errors.
+* Tokens carry the account's rights (read; write for operator, demo and
+  integration roles). Admin accounts get no page token: sign in to custom pages
+  as an operator or viewer.
+* `/custom/voltrus-live.js` (client library) and `/custom/voltrus-components.js`
+  (ISA-101 equipment symbols, values, trends, alarm list, buttons) are built
+  into the server: one ES module each, no bundler.
+* A folder named `custom` in the server's working directory (or a Studio
+  project) is now served at `/custom/`. Set `custom_ui.enabled: false` to turn
+  this off.
+* `opcua-sim --wave` gives the benchmark tags process-like values.
+* Fixed: the live data path (v0.58) could skip a device updated twice within
+  the same millisecond until its next full pass (up to 1 s). Devices now carry
+  an update number in the cache.
+
 ## v0.58.0
 
 Nothing needs action. New: internal tags; the live data path evaluates only
@@ -24,6 +53,7 @@ what changed.
   devices that were updated, without copying the cache or parsing tag configs
   on every update; every tag is evaluated again once a second (staleness,
   generated values). `VOLTRUS_FULL_EVALUATION=1` restores the old behaviour.
+
 ## v0.57.1
 
 Nothing needs action. Faster live dashboard in the web client:

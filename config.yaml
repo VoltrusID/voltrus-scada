@@ -190,3 +190,12 @@ devices:
 #   confirmation_ttl_secs: 300
 #   calls_per_minute: 60              # per API key / user; 0 = unlimited
 #   writes_per_minute: 10
+
+# Custom web pages (docs/custom-web-ui.md): folders of HTML served at /custom/<page>/,
+# with live tags, alarms and writes over /api/v1/live/ws. Admin accounts get no page token.
+# custom_ui:
+#   enabled: true
+#   dir: custom                 # default: <project_dir>/custom, else ./custom
+#   allowed_origins: []         # other origins whose pages may connect; default same origin only
+#   token_ttl_secs: 300
+#   max_connections: 200

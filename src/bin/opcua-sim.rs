@@ -92,6 +92,10 @@ struct Bench {
     change_pct: f64,
     /// MaxMonitoredItemsPerCall the server announces and enforces.
     max_items_per_call: Option<usize>,
+    /// `--wave`: process-like values (a slow sine per tag plus measurement
+    /// noise of sigma 0.2 around 50) instead of the tick counter, so a
+    /// client-side deadband has something to filter.
+    wave: bool,
 }
 
 struct Args {
@@ -109,6 +113,7 @@ fn parse_args() -> Args {
     let mut tags: Option<usize> = None;
     let mut change_pct = 100.0;
     let mut max_items_per_call = None;
+    let mut wave = false;
     let value = |i: usize| args.get(i + 1).and_then(|v| v.parse::<f64>().ok());
 
     let mut i = 1;
@@ -148,6 +153,10 @@ fn parse_args() -> Args {
                 max_items_per_call = value(i).map(|n| n as usize);
                 i += 2;
             }
+            "--wave" => {
+                wave = true;
+                i += 1;
+            }
             _ => {
                 i += 1;
             }
@@ -161,8 +170,18 @@ fn parse_args() -> Args {
             tags,
             change_pct,
             max_items_per_call,
+            wave,
         }),
     }
+}
+
+/// `--wave` value of tag `k` at `t` seconds: 50 ± 10 over a period of 60 to
+/// 180 s (by tag), plus noise of sigma 0.2 (sum of uniforms).
+fn wave_value(k: usize, t: f64) -> f64 {
+    let period = 60.0 + (k % 7) as f64 * 20.0;
+    let phase = k as f64 * 0.37;
+    let noise: f64 = (0..4).map(|_| rand::random::<f64>() - 0.5).sum::<f64>() * 0.35;
+    50.0 + 10.0 * (std::f64::consts::TAU * t / period + phase).sin() + noise
 }
 
 /// Node id of benchmark tag `k`.
@@ -222,7 +241,11 @@ async fn run_bench_ticker(
             Vec::with_capacity(per_tick + 1);
         for j in 0..per_tick {
             let k = (start + j) % bench.tags;
-            let v = ticks as f64 + k as f64 * 1e-6;
+            let v = if bench.wave {
+                wave_value(k, ticks as f64 * tick.as_secs_f64())
+            } else {
+                ticks as f64 + k as f64 * 1e-6
+            };
             values.push((&ids[k], None, DataValue::new_at(v, now)));
         }
         start = (start + per_tick) % bench.tags;

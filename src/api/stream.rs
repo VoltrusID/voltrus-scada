@@ -78,8 +78,15 @@ pub fn spawn_data_broadcaster(
                     super::data::evaluate_data_sources(&data_sources, &snapshots, now as f64);
                 &full_sensors
             } else {
+                // Versions first: a device updated in between is looked at again next time.
+                let versions = cache.versions();
                 let (devices, intervals) = cache.get_all_shared().await;
-                evaluator.update(&devices, &intervals, crate::timeutil::now_millis());
+                evaluator.update(
+                    &devices,
+                    &intervals,
+                    &versions,
+                    crate::timeutil::now_millis(),
+                );
                 evaluator.sensors()
             };
 
