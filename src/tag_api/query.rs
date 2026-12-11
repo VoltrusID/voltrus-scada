@@ -161,9 +161,7 @@ pub async fn find(
         if !seen.insert(ds.key.as_str()) {
             continue;
         }
-        if q.keys
-            .as_ref()
-            .is_some_and(|ks| !ks.contains(&ds.key))
+        if q.keys.as_ref().is_some_and(|ks| !ks.contains(&ds.key))
             || q.key.as_ref().is_some_and(|p| !glob(p, &ds.key))
             || q.path
                 .as_ref()
