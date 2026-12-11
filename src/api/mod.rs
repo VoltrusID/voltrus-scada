@@ -109,6 +109,15 @@ use crate::poller_manager::PollerManager;
 use crate::storage::Storage;
 use std::sync::Arc;
 
+/// Every tag evaluated against the live cache (`crate::tag_api`).
+pub(crate) fn evaluate_tags(
+    sources: &[crate::models::DataSource],
+    devices: &[crate::models::DeviceSnapshot],
+    now: f64,
+) -> Vec<crate::models::DataSourceData> {
+    data::evaluate_data_sources(sources, devices, now)
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub cache: DeviceCache,
@@ -798,6 +807,7 @@ fn scripts_admin_routes() -> Router<AppState> {
             put(scripts::update_script).delete(scripts::delete_script),
         )
         .route("/api/v1/scripts/{id}/test", post(scripts::test_script))
+        .route("/api/v1/scripts/services", get(scripts::list_services))
         .route(
             "/api/v1/scripts/{id}/executions",
             get(scripts::list_executions),

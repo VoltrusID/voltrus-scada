@@ -84,12 +84,14 @@ pub mod retention;
 #[cfg(feature = "s7")]
 pub mod s7;
 pub mod script_engine;
+pub mod script_service;
 pub mod security;
 pub mod service;
 pub mod sim_engine;
 pub mod station;
 pub mod storage;
 pub mod system_docs;
+pub mod tag_api;
 pub mod timeutil;
 pub mod traffic;
 pub mod vertical_templates;

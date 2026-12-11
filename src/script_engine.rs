@@ -16,6 +16,9 @@
 //! define `main(input)` whose return is JSON-serialized as the output.
 
 use serde_json::Value;
+use std::sync::Arc;
+
+use crate::tag_api::TagHost;
 
 #[derive(Debug, Clone)]
 pub struct ScriptResult {
@@ -51,15 +54,28 @@ pub async fn run_script(
     cpu_limit_ms: i64,
     memory_limit_bytes: i64,
 ) -> ScriptResult {
+    run_script_with(source, input, cpu_limit_ms, memory_limit_bytes, None).await
+}
+
+/// [`run_script`] with the tag API when `host` is given.
+pub async fn run_script_with(
+    source: String,
+    input: Value,
+    cpu_limit_ms: i64,
+    memory_limit_bytes: i64,
+    host: Option<Arc<dyn TagHost>>,
+) -> ScriptResult {
     let (cpu, mem) = clamp_limits(cpu_limit_ms, memory_limit_bytes);
-    tokio::task::spawn_blocking(move || execute_script(&source, &input, cpu as u64, mem as u64))
-        .await
-        .unwrap_or_else(|e| ScriptResult {
-            success: false,
-            output: None,
-            error: Some(format!("Script execution failed: {e}")),
-            duration_ms: 0,
-        })
+    tokio::task::spawn_blocking(move || {
+        execute_script_with(&source, &input, cpu as u64, mem as u64, host)
+    })
+    .await
+    .unwrap_or_else(|e| ScriptResult {
+        success: false,
+        output: None,
+        error: Some(format!("Script execution failed: {e}")),
+        duration_ms: 0,
+    })
 }
 
 /// [`validate_syntax`] on a blocking thread.
@@ -134,9 +150,21 @@ pub fn execute_script(
     cpu_limit_ms: u64,
     memory_limit_bytes: u64,
 ) -> ScriptResult {
+    execute_script_with(source, input, cpu_limit_ms, memory_limit_bytes, None)
+}
+
+/// [`execute_script`] with the tag API (`tags`, `use`, `log`) when `host` is given.
+#[cfg(feature = "scripts")]
+pub fn execute_script_with(
+    source: &str,
+    input: &Value,
+    cpu_limit_ms: u64,
+    memory_limit_bytes: u64,
+    host: Option<Arc<dyn TagHost>>,
+) -> ScriptResult {
     let start = Instant::now();
     let input_json = input.to_string();
-    let result = execute_with_timeout(source, &input_json, cpu_limit_ms, memory_limit_bytes);
+    let result = execute_with_timeout(source, &input_json, cpu_limit_ms, memory_limit_bytes, host);
     let duration_ms = start.elapsed().as_millis() as u64;
     match result {
         Ok(output) => ScriptResult {
@@ -152,6 +180,18 @@ pub fn execute_script(
             duration_ms,
         },
     }
+}
+
+/// Execute a script — stub when scripts feature is disabled.
+#[cfg(not(feature = "scripts"))]
+pub fn execute_script_with(
+    source: &str,
+    input: &Value,
+    cpu_limit_ms: u64,
+    memory_limit_bytes: u64,
+    _host: Option<Arc<dyn TagHost>>,
+) -> ScriptResult {
+    execute_script(source, input, cpu_limit_ms, memory_limit_bytes)
 }
 
 /// Execute a script — stub when scripts feature is disabled.
@@ -176,16 +216,11 @@ fn execute_with_timeout(
     input_json: &str,
     cpu_limit_ms: u64,
     memory_limit_bytes: u64,
+    host: Option<Arc<dyn TagHost>>,
 ) -> Result<String, String> {
     // Security pattern blocking (unchanged from the boa backend).
-    if source.contains("require(") || source.contains("import ") {
-        return Err("Scripts cannot use require() or import statements".to_string());
-    }
-    if source.contains("fetch(") || source.contains("XMLHttpRequest") {
-        return Err("Scripts cannot make network requests".to_string());
-    }
-    if source.contains("process.") || source.contains("global.") {
-        return Err("Scripts cannot access process or global objects".to_string());
+    if let Some(why) = crate::tag_api::host::source_refusal(source) {
+        return Err(why.to_string());
     }
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -193,7 +228,8 @@ fn execute_with_timeout(
     let input_json = input_json.to_string();
 
     std::thread::spawn(move || {
-        let result = run_script_in_quickjs(&source, &input_json, memory_limit_bytes, cpu_limit_ms);
+        let result =
+            run_script_in_quickjs(&source, &input_json, memory_limit_bytes, cpu_limit_ms, host);
         let _ = tx.send(result);
     });
 
@@ -222,6 +258,7 @@ fn run_script_in_quickjs(
     input_json: &str,
     memory_limit_bytes: u64,
     cpu_limit_ms: u64,
+    host: Option<Arc<dyn TagHost>>,
 ) -> Result<String, String> {
     use rquickjs::{Context, Runtime};
 
@@ -236,6 +273,9 @@ fn run_script_in_quickjs(
     let ctx = Context::full(&runtime).map_err(|e| format!("context init failed: {e}"))?;
 
     ctx.with(|c| -> Result<String, String> {
+        if let Some(host) = host {
+            install_tag_api(&c, host).map_err(|e| format!("tag API init failed: {}", script_error(&c, e)))?;
+        }
         // Build the full program: inject `input` via JSON.parse, run the user
         // source, then call `main(input)` if defined and JSON.stringify its result.
         let input_lit = js_string_literal(input_json);
@@ -251,9 +291,247 @@ fn run_script_in_quickjs(
         );
         let out: String = c
             .eval::<String, _>(program.as_str())
-            .map_err(|e| format!("Script error: {e}"))?;
+            .map_err(|e| script_error(&c, e))?;
         Ok(out)
     })
+}
+
+/// The JavaScript side of the tag API: `tags`, `use` and `log` on top of the
+/// host functions (`__vt_*`, JSON text in and out). docs/scripting.md.
+#[cfg(feature = "scripts")]
+const TAG_API_PRELUDE: &str = r#"
+var __vt_dispatch;
+var tags = (function () {
+  function call(f, a) {
+    var r = JSON.parse(f(a));
+    if (r !== null && typeof r === 'object' && r.__error) throw new Error(r.__error);
+    return r;
+  }
+  var subs = {};
+  var api = {
+    get: function (ref) { return call(__vt_get, String(ref)); },
+    value: function (ref) { var t = api.get(ref); return t ? t.v : null; },
+    find: function (query) { return call(__vt_find, JSON.stringify(query || {})); },
+    instances: function (type) { return call(__vt_instances, type == null ? '' : String(type)); },
+    write: function (ref, value, opts) {
+      return call(__vt_write, JSON.stringify({ tag: String(ref), value: Number(value), reason: opts && opts.reason }));
+    },
+    subscribe: function (what, cb, opts) {
+      if (typeof cb !== 'function') throw new Error('tags.subscribe(refsOrQuery, callback[, opts])');
+      var spec = { opts: opts || {} };
+      if (typeof what === 'string') spec.keys = [what];
+      else if (Array.isArray(what)) spec.keys = what.map(String);
+      else spec.query = what || {};
+      var id = call(__vt_subscribe, JSON.stringify(spec));
+      subs[id] = cb;
+      return id;
+    }
+  };
+  __vt_dispatch = function (json) {
+    var items = JSON.parse(json);
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], cb = subs[it[0]];
+      if (!cb) continue;
+      try { cb(it[2].v, it[2], it[1]); } catch (e) { __vt_log('error in tags.subscribe callback for ' + it[1] + ': ' + e); }
+    }
+  };
+  return api;
+})();
+function log() {
+  __vt_log(Array.prototype.map.call(arguments, function (a) { return typeof a === 'string' ? a : JSON.stringify(a); }).join(' '));
+}
+var use = (function () {
+  var loaded = {}, loading = {};
+  return function use(name) {
+    name = String(name);
+    if (loaded[name]) return loaded[name].exports;
+    if (loading[name]) throw new Error('use("' + name + '"): modules use each other in a circle');
+    var src = JSON.parse(__vt_module(name));
+    if (src !== null && typeof src === 'object' && src.__error) throw new Error(src.__error);
+    loading[name] = true;
+    var module = { exports: {} };
+    try { (new Function('module', 'exports', 'tags', 'log', 'use', src))(module, module.exports, tags, log, use); }
+    finally { delete loading[name]; }
+    loaded[name] = module;
+    return module.exports;
+  };
+})();
+"#;
+
+/// Put the host functions and the prelude into `c`.
+#[cfg(feature = "scripts")]
+fn install_tag_api(c: &rquickjs::Ctx<'_>, host: Arc<dyn TagHost>) -> rquickjs::Result<()> {
+    use rquickjs::Function;
+    let g = c.globals();
+    let h = host.clone();
+    g.set(
+        "__vt_get",
+        Function::new(c.clone(), move |k: String| h.get(&k).to_string())?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "__vt_find",
+        Function::new(c.clone(), move |q: String| h.find(&q).to_string())?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "__vt_instances",
+        Function::new(c.clone(), move |t: String| h.instances(&t).to_string())?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "__vt_write",
+        Function::new(c.clone(), move |r: String| h.write(&r).to_string())?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "__vt_subscribe",
+        Function::new(c.clone(), move |s: String| h.subscribe(&s).to_string())?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "__vt_module",
+        Function::new(c.clone(), move |n: String| h.module(&n).to_string())?,
+    )?;
+    let h = host;
+    g.set(
+        "__vt_log",
+        Function::new(c.clone(), move |l: String| h.log(&l))?,
+    )?;
+    c.eval::<(), _>(TAG_API_PRELUDE)
+}
+
+/// A script that runs as a service: its top level ran once (registering its
+/// subscriptions), and it stays loaded to run callbacks. Lives on its own
+/// thread; see `crate::script_service`.
+#[cfg(feature = "scripts")]
+pub struct Service {
+    pub tx: std::sync::mpsc::Sender<ServiceMsg>,
+}
+
+/// What a service thread is asked to do.
+#[cfg(feature = "scripts")]
+pub enum ServiceMsg {
+    /// Run the callbacks of these changes: JSON `[[sub_id, key, {v,q,s,ts}], ...]`.
+    Dispatch(String),
+    Stop,
+}
+
+/// What a service thread reports.
+#[derive(Debug)]
+pub enum ServiceEvent {
+    /// The top level ran (or failed).
+    Started(Result<(), String>),
+    /// A dispatch finished: how long the callbacks took, and their error.
+    Done { micros: u64, error: Option<String> },
+}
+
+/// Start `source` as a service on a thread of its own, with the CPU limit per
+/// run (top level, then each dispatch) and the memory limit for its lifetime.
+#[cfg(feature = "scripts")]
+pub fn start_service(
+    source: String,
+    cpu_limit_ms: i64,
+    memory_limit_bytes: i64,
+    host: Arc<dyn TagHost>,
+    events: tokio::sync::mpsc::UnboundedSender<ServiceEvent>,
+) -> Service {
+    let (cpu, mem) = clamp_limits(cpu_limit_ms, memory_limit_bytes);
+    let (tx, rx) = std::sync::mpsc::channel::<ServiceMsg>();
+    std::thread::Builder::new()
+        .name("voltrus-script".into())
+        .spawn(move || service_thread(&source, cpu as u64, mem as u64, host, rx, events))
+        .expect("spawn script thread");
+    Service { tx }
+}
+
+#[cfg(feature = "scripts")]
+fn service_thread(
+    source: &str,
+    cpu_limit_ms: u64,
+    memory_limit_bytes: u64,
+    host: Arc<dyn TagHost>,
+    rx: std::sync::mpsc::Receiver<ServiceMsg>,
+    events: tokio::sync::mpsc::UnboundedSender<ServiceEvent>,
+) {
+    use rquickjs::{Context, Function, Runtime};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    if let Some(why) = crate::tag_api::host::source_refusal(source) {
+        let _ = events.send(ServiceEvent::Started(Err(why.to_string())));
+        return;
+    }
+    let started = Instant::now();
+    // Milliseconds since `started` after which the running code is interrupted.
+    let deadline = Arc::new(AtomicU64::new(0));
+    let arm = |d: &AtomicU64| {
+        d.store(
+            started.elapsed().as_millis() as u64 + cpu_limit_ms.max(1),
+            Ordering::Relaxed,
+        )
+    };
+    let setup = || -> Result<(Runtime, Context), String> {
+        let runtime = Runtime::new().map_err(|e| format!("runtime init failed: {e}"))?;
+        runtime.set_memory_limit(memory_limit_bytes as usize);
+        runtime.set_max_stack_size(2 * 1024 * 1024);
+        let d = deadline.clone();
+        runtime.set_interrupt_handler(Some(Box::new(move || {
+            started.elapsed().as_millis() as u64 >= d.load(Ordering::Relaxed)
+        })));
+        let ctx = Context::full(&runtime).map_err(|e| format!("context init failed: {e}"))?;
+        Ok((runtime, ctx))
+    };
+    let (_runtime, ctx) = match setup() {
+        Ok(rc) => rc,
+        Err(e) => {
+            let _ = events.send(ServiceEvent::Started(Err(e)));
+            return;
+        }
+    };
+    arm(&deadline);
+    let init = ctx.with(|c| -> Result<(), String> {
+        install_tag_api(&c, host)
+            .map_err(|e| format!("tag API init failed: {}", script_error(&c, e)))?;
+        c.eval::<(), _>(format!("(function () {{\n{source}\n}})()"))
+            .map_err(|e| script_error(&c, e))
+    });
+    let ok = init.is_ok();
+    let _ = events.send(ServiceEvent::Started(init));
+    if !ok {
+        return;
+    }
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            ServiceMsg::Stop => break,
+            ServiceMsg::Dispatch(json) => {
+                let t = Instant::now();
+                arm(&deadline);
+                let error = ctx.with(|c| -> Option<String> {
+                    let f: Function = c.globals().get("__vt_dispatch").ok()?;
+                    f.call::<_, ()>((json,)).err().map(|e| script_error(&c, e))
+                });
+                let micros = t.elapsed().as_micros() as u64;
+                if events.send(ServiceEvent::Done { micros, error }).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// The message of a script exception.
+#[cfg(feature = "scripts")]
+fn script_error(c: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
+    if let rquickjs::Error::Exception = e {
+        let caught = c.catch();
+        if let Some(ex) = caught.as_exception() {
+            return format!(
+                "Script error: {}",
+                ex.message().unwrap_or_else(|| ex.to_string())
+            );
+        }
+        return format!("Script error: {caught:?}");
+    }
+    format!("Script error: {e}")
 }
 
 /// Embed an arbitrary string as a double-quoted JS string literal.
@@ -353,6 +631,226 @@ mod tests {
         assert!(result.success, "err: {:?}", result.error);
         let out: Value = serde_json::from_str(&result.output.unwrap()).unwrap();
         assert_eq!(out["doubled"], 42);
+    }
+
+    /// A host with two tags, a module and a log, recording writes.
+    #[cfg(feature = "scripts")]
+    #[derive(Default)]
+    struct FakeHost {
+        writes: std::sync::Mutex<Vec<String>>,
+        logs: std::sync::Mutex<Vec<String>>,
+        subscribe_ok: bool,
+    }
+
+    #[cfg(feature = "scripts")]
+    impl TagHost for FakeHost {
+        fn get(&self, key: &str) -> Value {
+            match key {
+                "p1_flow" => json!({"v": 12.5, "q": "good", "s": "normal", "ts": 1}),
+                "p2_flow" => json!({"v": 7.5, "q": "good", "s": "normal", "ts": 1}),
+                _ => Value::Null,
+            }
+        }
+        fn find(&self, query: &str) -> Value {
+            let q: Value = serde_json::from_str(query).unwrap();
+            if q["type"] == "pump" {
+                json!([{"key": "p1_flow", "instance": "P-1", "role": "flow"}, {"key": "p2_flow", "instance": "P-2", "role": "flow"}])
+            } else {
+                json!([])
+            }
+        }
+        fn instances(&self, type_id: &str) -> Value {
+            assert_eq!(type_id, "pump");
+            json!([{"name": "P-1", "type": "pump", "tags": {"flow": "p1_flow", "kpi": "p1_kpi"}},
+                   {"name": "P-2", "type": "pump", "tags": {"flow": "p2_flow", "kpi": "p2_kpi"}}])
+        }
+        fn write(&self, request: &str) -> Value {
+            self.writes.lock().unwrap().push(request.to_string());
+            json!({"status": "queued", "command": "c1"})
+        }
+        fn subscribe(&self, _spec: &str) -> Value {
+            if self.subscribe_ok {
+                json!(1)
+            } else {
+                crate::tag_api::host::host_error("tags.subscribe works in service scripts")
+            }
+        }
+        fn module(&self, name: &str) -> Value {
+            match name {
+                "utils" => json!(
+                    "exports.double = function (x) { return 2 * x; }; exports.again = use('more').three;"
+                ),
+                "more" => json!("module.exports = { three: 3 };"),
+                "loop_a" => json!("use('loop_b');"),
+                "loop_b" => json!("use('loop_a');"),
+                _ => crate::tag_api::host::host_error(format!(
+                    "use(\"{name}\"): no script of that name"
+                )),
+            }
+        }
+        fn log(&self, line: &str) {
+            self.logs.lock().unwrap().push(line.to_string());
+        }
+    }
+
+    #[cfg(feature = "scripts")]
+    fn run_with(source: &str, host: &Arc<FakeHost>) -> ScriptResult {
+        let h: Arc<dyn TagHost> = host.clone();
+        execute_script_with(source, &json!({}), 2000, 4 * 1024 * 1024, Some(h))
+    }
+
+    #[cfg(feature = "scripts")]
+    #[test]
+    fn tag_api_reads_finds_and_writes() {
+        let host = Arc::new(FakeHost::default());
+        let r = run_with(
+            "function main() {\n\
+               var t = tags.get('p1_flow');\n\
+               var found = tags.find({type: 'pump'});\n\
+               var res = tags.write('p1_setpoint', t.v * 2, {reason: 'test'});\n\
+               log('wrote', res.status);\n\
+               return {v: t.v, value: tags.value('p2_flow'), n: found.length, missing: tags.get('nope'), status: res.status};\n\
+             }",
+            &host,
+        );
+        assert!(r.success, "{:?}", r.error);
+        let out: Value = serde_json::from_str(&r.output.unwrap()).unwrap();
+        assert_eq!(
+            out,
+            json!({"v": 12.5, "value": 7.5, "n": 2, "missing": null, "status": "queued"})
+        );
+        let w: Value = serde_json::from_str(&host.writes.lock().unwrap()[0]).unwrap();
+        assert_eq!(
+            (w["tag"].as_str(), w["value"].as_f64(), w["reason"].as_str()),
+            (Some("p1_setpoint"), Some(25.0), Some("test"))
+        );
+        assert_eq!(host.logs.lock().unwrap()[0], "wrote queued");
+    }
+
+    /// The KPI example of docs/scripting.md: every instance of a type.
+    #[cfg(feature = "scripts")]
+    #[test]
+    fn kpi_for_every_instance_of_a_type() {
+        let host = Arc::new(FakeHost::default());
+        let r = run_with(
+            "var u = use('utils');\n\
+             tags.instances('pump').forEach(function (p) {\n\
+               tags.write(p.tags.kpi, u.double(tags.value(p.tags.flow)) + u.again);\n\
+             });",
+            &host,
+        );
+        assert!(r.success, "{:?}", r.error);
+        let writes: Vec<Value> = host
+            .writes
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|w| serde_json::from_str(w).unwrap())
+            .collect();
+        assert_eq!(writes[0]["tag"], "p1_kpi");
+        assert_eq!(writes[0]["value"], 28.0);
+        assert_eq!(writes[1]["tag"], "p2_kpi");
+        assert_eq!(writes[1]["value"], 18.0);
+    }
+
+    #[cfg(feature = "scripts")]
+    #[test]
+    fn modules_fail_cleanly() {
+        let host = Arc::new(FakeHost::default());
+        let r = run_with("use('loop_a');", &host);
+        let e = r.error.unwrap();
+        assert!(e.contains("circle"), "{e}");
+        let r = run_with("use('nope');", &host);
+        assert!(r.error.unwrap().contains("no script of that name"));
+        let r = run_with("tags.subscribe('p1_flow', function () {});", &host);
+        assert!(r.error.unwrap().contains("service scripts"));
+    }
+
+    /// The examples of docs/scripting.md compile and pass the sandbox rules.
+    #[cfg(feature = "scripts")]
+    #[test]
+    fn examples_compile() {
+        for src in [
+            include_str!("../examples/scripts/pump-specific-energy.js"),
+            include_str!("../examples/scripts/utils.js"),
+        ] {
+            assert_eq!(validate_syntax(src), None);
+            assert_eq!(crate::tag_api::host::source_refusal(src), None);
+        }
+    }
+
+    #[cfg(feature = "scripts")]
+    #[test]
+    fn without_a_host_there_is_no_tag_api() {
+        let r = execute_script(
+            "function main() { return {t: typeof tags}; }",
+            &json!({}),
+            1000,
+            1048576,
+        );
+        assert_eq!(r.output.unwrap(), r#"{"t":"undefined"}"#);
+    }
+
+    #[cfg(feature = "scripts")]
+    #[tokio::test]
+    async fn a_service_runs_callbacks_per_change_within_its_cpu_limit() {
+        let host = Arc::new(FakeHost {
+            subscribe_ok: true,
+            ..Default::default()
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let svc = start_service(
+            "var n = 0;\n\
+             tags.subscribe(['p1_flow'], function (v, info, key) {\n\
+               n++;\n\
+               if (v < 0) { while (true) {} }\n\
+               tags.write('out', v + n);\n\
+             });"
+            .into(),
+            50,
+            4 * 1024 * 1024,
+            host.clone(),
+            tx,
+        );
+        assert!(matches!(
+            rx.recv().await,
+            Some(ServiceEvent::Started(Ok(())))
+        ));
+        svc.tx
+            .send(ServiceMsg::Dispatch(
+                r#"[[1,"p1_flow",{"v":10,"q":"good","s":"normal"}]]"#.into(),
+            ))
+            .unwrap();
+        assert!(matches!(
+            rx.recv().await,
+            Some(ServiceEvent::Done { error: None, .. })
+        ));
+        // A callback that never ends is stopped at the CPU limit...
+        svc.tx
+            .send(ServiceMsg::Dispatch(r#"[[1,"p1_flow",{"v":-1}]]"#.into()))
+            .unwrap();
+        match rx.recv().await {
+            Some(ServiceEvent::Done {
+                error: Some(e),
+                micros,
+            }) => {
+                assert!(micros < 2_000_000, "{micros}");
+                assert!(e.contains("interrupted"), "{e}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // ...and the service keeps running.
+        svc.tx
+            .send(ServiceMsg::Dispatch(r#"[[1,"p1_flow",{"v":20}]]"#.into()))
+            .unwrap();
+        assert!(matches!(
+            rx.recv().await,
+            Some(ServiceEvent::Done { error: None, .. })
+        ));
+        let writes = host.writes.lock().unwrap().clone();
+        assert_eq!(writes.len(), 2);
+        assert!(writes[1].contains("\"value\":23"), "{writes:?}");
+        svc.tx.send(ServiceMsg::Stop).unwrap();
     }
 
     #[cfg(feature = "scripts")]

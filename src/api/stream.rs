@@ -50,11 +50,14 @@ pub fn spawn_data_broadcaster(
                 }
             }
 
-            // Skip all work when there are no WS consumers
+            // Skip all work when there are no WS or tag API consumers
             let has_ws = ws_manager
                 .as_ref()
                 .is_some_and(|ws| ws.connection_count() > 0);
-            if !has_ws {
+            let has_live = ws_manager
+                .as_ref()
+                .is_some_and(|ws| ws.tag_consumer_count() > 0);
+            if !has_ws && !has_live {
                 continue;
             }
 
@@ -62,8 +65,17 @@ pub fn spawn_data_broadcaster(
             let now = crate::timeutil::now_secs();
             let sensors = super::data::evaluate_data_sources(&data_sources, &snapshots, now as f64);
 
+            // Tag API consumers (subscribed scripts) diff the snapshot themselves.
+            if has_live && let Some(ref ws) = ws_manager {
+                let prev = ws.tag_receiver().borrow().clone();
+                ws.publish_tags(crate::tag_api::TagSnapshot::from_sensors(
+                    &sensors,
+                    Some(&prev),
+                ));
+            }
+
             // Broadcast WS batch — reuse encode buffer across ticks
-            if let Some(ref ws) = ws_manager {
+            if has_ws && let Some(ref ws) = ws_manager {
                 let generation = ws.generation();
                 if sent_generation != Some(generation) {
                     sent_generation = Some(generation);

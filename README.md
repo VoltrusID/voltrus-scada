@@ -90,6 +90,12 @@ from source.
   button, with dry-run testing and a per-node run trace
   ([docs/flows.md](docs/flows.md)); JavaScript scripts (QuickJS), recipes,
   a command queue with retries, expiry and write read-back, simulation mode.
+* **Scripting with tags:** sandboxed JavaScript scripts read, find, write and
+  subscribe to tags (`tags.get`, `tags.find({type: 'pump'})`, `tags.write`
+  through the write policy and command queue, `tags.subscribe` with a callback
+  per change, like WinCC OA's dpConnect) and share code with `use("utils")`.
+  A script that subscribes runs as a service. See
+  [docs/scripting.md](docs/scripting.md), with a mapping for CTRL users.
 * **API:** REST with an OpenAPI document and an interactive API reference at
   `/api/docs` (sign in first), live data over WebSocket (MessagePack) with a
   server-sent-events fallback at `/api/v1/stream`, plus TypeScript and Python

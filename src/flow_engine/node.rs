@@ -785,11 +785,24 @@ impl NodeConfig {
                             }
                         }
                         let input = serde_json::Value::Object(tag_input);
-                        let result = crate::script_engine::run_script(
+                        // The tag API (tags.get/find/write, use): writes made
+                        // as `script:<name>`, only checked in a dry run.
+                        let mut host = crate::tag_api::AppTagHost::new(
+                            storage.clone(),
+                            cache.clone(),
+                            None,
+                            tokio::runtime::Handle::current(),
+                            script.name.clone(),
+                        );
+                        if dry_run {
+                            host.writes = crate::tag_api::host::WriteMode::DryRun;
+                        }
+                        let result = crate::script_engine::run_script_with(
                             script.source.clone(),
                             input,
                             script.cpu_limit_ms,
                             script.memory_limit_bytes,
+                            Some(std::sync::Arc::new(host)),
                         )
                         .await;
                         if !dry_run {
@@ -1078,7 +1091,11 @@ pub fn render_template(template: &str, msg: &Message, flow_id: &str) -> String {
 
 /// What `enqueue_checked_write` would refuse without looking at the queue or
 /// the live value: unknown tag, not writable, outside the write range.
-async fn preview_write_policy(storage: &Storage, tag_id: i64, value: f64) -> Result<(), String> {
+pub(crate) async fn preview_write_policy(
+    storage: &Storage,
+    tag_id: i64,
+    value: f64,
+) -> Result<(), String> {
     let policy = storage
         .get_write_policy(tag_id)
         .await

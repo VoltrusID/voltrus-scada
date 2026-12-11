@@ -48,6 +48,7 @@ pub async fn create_script(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    crate::script_service::scripts_changed();
     Ok((StatusCode::CREATED, Json(script)))
 }
 
@@ -89,6 +90,7 @@ pub async fn update_script(
         )
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    crate::script_service::scripts_changed();
     state
         .storage
         .get_script(id)
@@ -108,6 +110,7 @@ pub async fn delete_script(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if deleted {
+        crate::script_service::scripts_changed();
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(StatusCode::NOT_FOUND)
@@ -133,13 +136,34 @@ pub async fn test_script(
         })));
     }
 
-    let result = script_engine::run_script(
+    // The tag API as in a real run, except that writes are only checked
+    // against the write policy, and subscriptions are listed, not started.
+    let mut host = crate::tag_api::AppTagHost::new(
+        state.storage.clone(),
+        state.cache.clone(),
+        Some(state.ws_manager.tag_receiver()),
+        tokio::runtime::Handle::current(),
+        script.name.clone(),
+    );
+    host.writes = crate::tag_api::host::WriteMode::DryRun;
+    host.subscriptions = Some(std::sync::Mutex::new(Vec::new()));
+    let host = std::sync::Arc::new(host);
+    let result = script_engine::run_script_with(
         script.source.clone(),
         req.input,
         script.cpu_limit_ms,
         script.memory_limit_bytes,
+        Some(host.clone()),
     )
     .await;
+    let subscriptions: Vec<serde_json::Value> = host
+        .subscriptions
+        .as_ref()
+        .map(|m| m.lock().unwrap().clone())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| serde_json::json!({"id": s.id, "keys": s.keys, "query": s.query.map(|q| format!("{q:?}"))}))
+        .collect();
 
     let _ = state
         .storage
@@ -158,6 +182,7 @@ pub async fn test_script(
         "success": result.success,
         "output": result.output,
         "error": result.error,
+        "subscriptions": subscriptions,
         "duration_ms": result.duration_ms,
     })))
 }
@@ -174,4 +199,10 @@ pub async fn list_executions(
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// GET /api/v1/scripts/services: scripts running as services, their
+/// subscriptions, counters and callback latency (docs/scripting.md).
+pub async fn list_services() -> Json<Vec<crate::script_service::ServiceStatus>> {
+    Json(crate::script_service::status())
 }
