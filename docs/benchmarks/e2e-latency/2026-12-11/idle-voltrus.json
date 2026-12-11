@@ -1,0 +1,13 @@
+{
+  "label": "Voltrus SCADA 0.56.2, 100 tags at 1 s",
+  "date": "2026-12-11T13:35:13.552Z",
+  "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/vbench-voltrus-idle.scope",
+  "windowS": 60.067,
+  "cpuPctOfOneCore": 0.23,
+  "memMiB": {
+    "min": 20.1,
+    "max": 21.6
+  },
+  "readsPerS": 1,
+  "loadavg1": 1.75
+}

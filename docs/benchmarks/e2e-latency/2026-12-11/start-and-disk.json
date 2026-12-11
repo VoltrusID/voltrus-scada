@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-11",
+  "method": "start command to the first HTTP 200 of the product's operator page (curl every 10 ms); FUXA: docker start of an existing container",
+  "startMs": {
+    "voltrus-0.56.2": { "firstStartNewDatabase": [209], "restart": [92, 100, 79, 97, 92], "page": "http://127.0.0.1:3201/" },
+    "node-red-4.1.18": { "start": [1067, 1076, 1063, 1171, 1043], "page": "http://127.0.0.1:1880/dashboard/page1" },
+    "fuxa-1.3.6-3120": { "containerStart": [1086, 1488, 2344, 2234, 2139], "page": "http://127.0.0.1:1881/" }
+  },
+  "diskBytes": {
+    "voltrus-0.56.2": { "download": 26790459, "onDisk": 77885130, "note": "release tarball; unpacked directory (voltrus binary 76154128 with the web UI inside, modbus-sim, licences)" },
+    "node-red-4.1.18": { "onDisk": 223186510, "runtime": 65770464, "note": "node_modules of node-red@4.1.18 + @flowfuse/node-red-dashboard@1.39.0 + node-red-contrib-modbus@5.26.0 (du -sb); runtime = the Node.js 26.12.0 binary" },
+    "fuxa-1.3.6-3120": { "download": 221837922, "onDisk": 937389592, "note": "compressed linux/amd64 layers of frangoteam/fuxa:latest; image size as docker reports it" }
+  }
+}
