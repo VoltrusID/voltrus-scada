@@ -4,7 +4,7 @@ import { Chart } from './Chart'
 import { valueStyle, framesWidget } from './valueStyle'
 import { openTrend } from './trend/TrendPopup'
 import { parseConfig } from './styles'
-import { useSensorCurrentValue, useChartValues } from './store/dashboardStore'
+import { useSensorDisplayValue, useChartValues } from './store/dashboardStore'
 import { useRemoveSensorFromScreen } from './queries'
 import { useInView } from './hooks/useInView'
 
@@ -47,8 +47,8 @@ export const SensorCard = React.memo(function SensorCard({
   // update; scrolling one into view catches it up.
   const rootRef = useRef<HTMLDivElement>(null)
   const offScreen = !useInView(rootRef)
-  const cv = useSensorCurrentValue(s.id, offScreen)
-  const chartData = useChartValues(s.id, mode === 'history' ? 'history' : 'live', offScreen)
+  // The card re-renders when the shown reading changes; the trend below follows every sample on its own.
+  const cv = useSensorDisplayValue(s.id, offScreen)
   const isSmall = useIsSmallScreen()
   const removeSensorMut = useRemoveSensorFromScreen()
 
@@ -216,18 +216,10 @@ export const SensorCard = React.memo(function SensorCard({
         </div>
       )}
       <div style={{ flex: 1, minHeight: 0 }}>
-        <Chart
-          chartType={s.chart_type || 'sparkline'}
-          data={chartData}
-          color={s.color}
-          warn={s.warn_val}
-          crit={s.crit_val}
-          min={s.min_val}
-          max={s.max_val}
-          decimals={s.decimals}
-          unit={s.unit}
-          imageUrl={(parseConfig(s.source_config) as Record<string, string>).image_url}
-          textContent={(parseConfig(s.source_config) as Record<string, string>).text_content}
+        <CardChart
+          sensor={s}
+          mode={mode}
+          paused={offScreen}
           simulated={cv?.simulated}
         />
       </div>
@@ -244,4 +236,31 @@ export const SensorCard = React.memo(function SensorCard({
   if (prev.showDragHandle !== next.showDragHandle) return false
   if (prev.mode !== next.mode) return false
   return true
+})
+
+/** The card's chart, subscribed to the tag's points itself so a new sample redraws only the chart. */
+const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, simulated }: {
+  sensor: SensorConfig
+  mode: Props['mode']
+  paused: boolean
+  simulated: boolean | undefined
+}) {
+  const data = useChartValues(s.id, mode === 'history' ? 'history' : 'live', paused)
+  const config = parseConfig(s.source_config) as Record<string, string>
+  return (
+    <Chart
+      chartType={s.chart_type || 'sparkline'}
+      data={data}
+      color={s.color}
+      warn={s.warn_val}
+      crit={s.crit_val}
+      min={s.min_val}
+      max={s.max_val}
+      decimals={s.decimals}
+      unit={s.unit}
+      imageUrl={config.image_url}
+      textContent={config.text_content}
+      simulated={simulated}
+    />
+  )
 })
