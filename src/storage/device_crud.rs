@@ -414,6 +414,32 @@ impl Storage {
                         rusqlite::params![new, old],
                     )?;
                 }
+                // An internal tag's last value is stored by key: it moves
+                // with the tag unless another internal tag keeps the old key.
+                let internal_still_used: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM data_sources WHERE key = ?1 AND device_id = ?2",
+                    rusqlite::params![old, crate::internal_tags::DEVICE],
+                    |row| row.get(0),
+                )?;
+                let renamed_internal: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM data_sources WHERE id = ?1 AND device_id = ?2",
+                    rusqlite::params![id, crate::internal_tags::DEVICE],
+                    |row| row.get(0),
+                )?;
+                if renamed_internal > 0 && internal_still_used == 0 {
+                    let moved = tx.execute(
+                        "INSERT INTO internal_tag_values (key, value, ts_ms)
+                         SELECT ?1, value, ts_ms FROM internal_tag_values WHERE key = ?2
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value, ts_ms = excluded.ts_ms",
+                        rusqlite::params![new, old],
+                    )?;
+                    if moved > 0 {
+                        tx.execute(
+                            "DELETE FROM internal_tag_values WHERE key = ?1",
+                            rusqlite::params![old],
+                        )?;
+                    }
+                }
             }
             tx.commit()?;
             Ok(changed > 0)

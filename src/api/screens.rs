@@ -17,7 +17,54 @@ use crate::models::*;
 )]
 pub async fn list_screens(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
     let devices = state.storage.list_devices().await?;
-    Ok(Json(devices))
+    let kinds = screen_kinds(&state.storage).await?;
+    // `screen_kind` (replace, overlay, popup): clients keep overlays and
+    // popups out of the screen tabs; they open from parts' actions.
+    let out: Vec<serde_json::Value> = devices
+        .into_iter()
+        .map(|d| {
+            let kind = kinds
+                .get(&d.id)
+                .cloned()
+                .unwrap_or_else(|| "replace".into());
+            let mut v = serde_json::to_value(d).unwrap_or_default();
+            v["screen_kind"] = json!(kind);
+            v
+        })
+        .collect();
+    Ok(Json(out))
+}
+
+/// Each screen's kind from its settings row: the published row when the
+/// screen is published (what operators see), else the draft's. Screens
+/// without a settings row are replace screens and are not listed.
+pub(crate) async fn screen_kinds(
+    storage: &crate::storage::Storage,
+) -> anyhow::Result<std::collections::HashMap<String, String>> {
+    storage
+        .with_conn(|c| {
+            let mut out = std::collections::HashMap::new();
+            for table in ["scada_equipment", "scada_equipment_published"] {
+                let mut stmt = c.prepare(&format!(
+                    "SELECT screen_id, config FROM {table} WHERE equipment_id = ?1"
+                ))?;
+                let rows = stmt.query_map([crate::screen_parts::SCREEN_ROW_ID], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                })?;
+                for row in rows {
+                    let (screen, config) = row?;
+                    let kind = config
+                        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+                        .and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(str::to_string))
+                        .filter(|k| crate::screen_parts::SCREEN_KINDS.contains(&k.as_str()))
+                        .unwrap_or_else(|| "replace".into());
+                    // The published table is read second and wins.
+                    out.insert(screen, kind);
+                }
+            }
+            Ok(out)
+        })
+        .await
 }
 
 /// POST /api/screens — create a new screen

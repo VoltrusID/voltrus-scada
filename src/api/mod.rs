@@ -55,6 +55,9 @@ mod opcua_devices;
 #[cfg(feature = "openapi")]
 pub(crate) mod openapi;
 pub(crate) mod project;
+/// A project import as `POST /api/v1/project/import` runs it (rollback
+/// snapshot, live design sessions, audit), for editions' own importers.
+pub use project::{ImportError, ImportOptions, run_import};
 mod rbac;
 mod recipes;
 #[cfg(feature = "s7")]

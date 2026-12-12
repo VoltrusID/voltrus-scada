@@ -43,7 +43,11 @@ export interface SystemInfo {
 /** `lo`/`hi` are the bucket's min and max when the server answered `agg=minmax`. */
 export interface DataPoint { value: number; ts: number; simulated?: boolean; lo?: number; hi?: number }
 
-export interface Screen { id: string; name: string; type: string; sort_order: number }
+export interface Screen {
+  id: string; name: string; type: string; sort_order: number
+  /** From the screen's settings row (published copy first); overlays and popups stay out of the screen tabs. */
+  screen_kind?: 'replace' | 'overlay' | 'popup'
+}
 
 export interface LayoutItem {
   i: string; x: number; y: number; w: number; h: number

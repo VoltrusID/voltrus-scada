@@ -55,7 +55,11 @@ __screen`. It is never drawn. A screen without it is a replace screen of
 | `config.scale` | replace screen at runtime: `fit` (scaled to the window, aspect kept), `stretch` (fills the window), `none` (1:1, scrolls) | `fit` |
 
 **Runtime.** A replace screen is the main screen; opening another replace
-screen navigates to it and closes every overlay and popup. Overlays and popups
+screen navigates to it and closes every overlay and popup. Overlays and
+popups are not screen tabs: they open from parts' actions (`GET
+/api/v1/screens` names each screen's `screen_kind`, from the published
+settings row when there is one). The tabs list them in Edit mode, so they can
+be designed. Overlays and popups
 are drawn over the main screen's stage, in its units, so they scale with it;
 the newest is on top. A popup's parts work like the main screen's (bindings,
 actions, controls, trends); faceplates open from the main screen.
@@ -193,7 +197,9 @@ Typical bindings:
 `config.actions`: what a click on the part does at runtime, run in order (at
 most 16). Any widget can have them. Tags are refs (`device/key`), screens
 ids, scripts names, so they survive export and import like bindings; a tag
-rename rewrites them.
+rename rewrites them (internal tags too: their last value moves with the
+key, and screens open in a browser or a live design session take the new
+refs at once).
 
 | `do` | Fields | Effect |
 |---|---|---|
