@@ -360,6 +360,10 @@ pub struct S7TagRow {
     pub display_name: String,
     #[serde(default)]
     pub data_type: String,
+    /// Linear raw -> engineering scaling, `None` for a tag read as is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    pub scaling: Option<crate::s7::S7Scaling>,
     pub created_at: i64,
 }
 
@@ -398,6 +402,10 @@ pub struct CreateS7TagRequest {
     pub display_name: String,
     #[serde(default)]
     pub data_type: String,
+    /// `{raw_min, raw_max, eng_min, eng_max, clamp}`: linear scaling of an analog tag.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub scaling: Option<crate::s7::S7Scaling>,
 }
 
 // ── EtherNet/IP (Allen-Bradley) device types ──

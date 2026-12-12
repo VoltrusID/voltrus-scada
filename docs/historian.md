@@ -36,6 +36,7 @@ under `source_config:` next to the tag's other settings):
 | `history_deadband` | Store a sample only when it differs from the last *stored* sample by more than this. `0` stores every change. Absent: no filtering. |
 | `history_deadband_type` | `absolute` (tag units, default) or `percent` of the last stored value |
 | `history_max_interval_secs` | Also store a sample at least this often, so a flat signal still has points and a gap in a trend always means "no data". It applies to an unchanged report-by-exception tag too, as long as its device keeps updating |
+| `history_enabled` | `false`: store nothing for this tag (live only: alarms, screens and the tag API still see every value). Wins over the keys above. Absent or `true`: stored as described here |
 
 `deadband` (without the `history_` prefix) is the alarm hysteresis and is a
 different setting. `GET /api/v1/compression/deadband` lists the tags that filter

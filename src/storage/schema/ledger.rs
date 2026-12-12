@@ -32,7 +32,16 @@ pub struct Migration {
 /// entry that shipped. Within a release a migration must be expand-only (add
 /// tables, columns or indexes), because during a rolling upgrade of a pair the
 /// previous release still reads and writes the same rows.
-pub const MIGRATIONS: &[Migration] = &[];
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    name: "0001_s7_tag_scaling",
+    apply: add_s7_tag_scaling,
+}];
+
+/// `s7_tags.scaling`: the linear raw -> engineering scaling of an analog tag
+/// as JSON, NULL for a tag read as is (docs/import-intouch.md#scaling).
+fn add_s7_tag_scaling(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("ALTER TABLE s7_tags ADD COLUMN scaling TEXT")
+}
 
 const LEDGER_DDL: &str = "
 CREATE TABLE IF NOT EXISTS schema_migrations(

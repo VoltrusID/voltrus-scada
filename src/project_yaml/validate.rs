@@ -266,6 +266,21 @@ fn check_children(ctx: &mut Ctx<'_>, sec: &Section, e: &Mapping, at: &str) {
 
 fn check_plain(ctx: &mut Ctx<'_>, sec: &Section, e: &Mapping, at: &str) {
     match sec.name {
+        #[cfg(feature = "s7")]
+        "s7_devices" => {
+            for tag in seq(e, "tags") {
+                let Some(scaling) = tag.get("scaling").filter(|v| !v.is_null()) else {
+                    continue;
+                };
+                let name = tag.get("name").map(display).unwrap_or_default();
+                let checked = super::norm::yaml_to_json_text(scaling)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| crate::s7::S7Scaling::parse(&text));
+                if let Err(msg) = checked {
+                    ctx.error(format!("{at}.tags[{name}].scaling"), msg);
+                }
+            }
+        }
         "flows" => {
             if let Some(Value::Mapping(trigger)) = e.get("trigger") {
                 for r in seq_str(trigger, "tags") {

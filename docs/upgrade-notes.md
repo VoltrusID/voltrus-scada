@@ -4,6 +4,31 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.67.0
+
+Nothing needs action. New:
+
+* **Import from InTouch** ([import-intouch.md](import-intouch.md)): the DBDump CSV
+  of an InTouch application (and optionally its `dde.cfg`) becomes a Voltrus
+  project: S7, Modbus TCP and OPC devices per access name, tags with units,
+  ranges, scaling, alarms (priority 1-100 critical, above warning, changeable)
+  and history settings, internal tags for memory tags, and one generated screen
+  per tag group. A dry-run plan and a migration report listing every skipped tag
+  and its reason come first. In the web client: menu, *InTouch Import*; on the
+  command line: `voltrus import intouch DB.CSV`; over HTTP:
+  `POST /api/v1/import/intouch`. Free, in the core server. Reads only the CSV
+  and `dde.cfg`, never windows or other binary files.
+* **S7 linear scaling**: an S7 tag can carry `scaling: {raw_min, raw_max,
+  eng_min, eng_max, clamp}`. Reads are converted to engineering units before
+  they reach the cache, writes back to raw (also through the driver process);
+  with `clamp`, reads hold at the limits and out-of-range writes are refused.
+  In the project format, `POST /api/v1/s7/devices/{id}/tags` and the S7 tag API
+  answers. The schema gains the column `s7_tags.scaling` (tracked migration
+  `0001_s7_tag_scaling`, expand-only).
+* **History off per tag**: `history_enabled: false` in a tag's `source_config`
+  keeps the tag live only, nothing is stored ([historian.md](historian.md)).
+  The import uses it for tags InTouch did not log.
+
 ## v0.66.0
 
 Nothing needs action. Driver isolation stays **opt-in**

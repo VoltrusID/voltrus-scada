@@ -42,7 +42,7 @@ next server restart.
 |---|---|---|
 | `modbus_devices` | Modbus device with `registers` | `id` |
 | `opcua_devices` | OPC UA device with `nodes` | `name` |
-| `s7_devices` | S7 device with `tags` | `name` |
+| `s7_devices` | S7 device with `tags` (optional linear `scaling`, [import-intouch.md](import-intouch.md#scaling)) | `name` |
 | `enip_devices` | EtherNet/IP device with `tags` | `name` |
 | `dnp3_devices` | DNP3 device with `points` | `name` |
 | `bacnet_devices` | BACnet device with `objects` | `name` |

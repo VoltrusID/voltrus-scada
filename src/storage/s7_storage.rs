@@ -209,8 +209,10 @@ impl Storage {
         name: &str,
         display_name: &str,
         data_type: &str,
+        scaling: Option<&crate::s7::S7Scaling>,
     ) -> Result<i64> {
         let conn = self.conn.clone();
+        let scaling = scaling.map(serde_json::to_string).transpose()?;
         let tag_address = tag_address.to_string();
         let name = name.to_string();
         let display_name = display_name.to_string();
@@ -220,9 +222,9 @@ impl Storage {
             let conn = conn.lock().unwrap();
             let now = crate::timeutil::now_secs();
             conn.execute(
-                "INSERT INTO s7_tags (device_id, tag_address, name, display_name, data_type, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![device_id, tag_address, name, display_name, data_type, now],
+                "INSERT INTO s7_tags (device_id, tag_address, name, display_name, data_type, scaling, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![device_id, tag_address, name, display_name, data_type, scaling, now],
             )
             .context("Insert s7 tag failed")?;
 
@@ -256,7 +258,7 @@ impl Storage {
             let conn = conn.lock().unwrap();
             let mut stmt = conn
                 .prepare(
-                    "SELECT id, device_id, tag_address, name, display_name, data_type, created_at FROM s7_tags WHERE device_id = ?1 ORDER BY created_at"
+                    "SELECT id, device_id, tag_address, name, display_name, data_type, created_at, scaling FROM s7_tags WHERE device_id = ?1 ORDER BY created_at"
                 )
                 .context("Prepare list_s7_tags failed")?;
 
@@ -269,6 +271,9 @@ impl Storage {
                     display_name: row.get(4)?,
                     data_type: row.get(5)?,
                     created_at: row.get(6)?,
+                    scaling: row
+                        .get::<_, Option<String>>(7)?
+                        .and_then(|text| crate::s7::S7Scaling::parse(&text).ok().flatten()),
                 })
             })
             .context("Query list_s7_tags failed")?;
@@ -340,6 +345,7 @@ impl Storage {
                     // Without it the value went under `<area>_<offset>`.
                     Ok(mut s7_tag) => {
                         s7_tag.name = Some(tag_row.name.clone());
+                        s7_tag.scaling = tag_row.scaling;
                         s7_tags.push(s7_tag)
                     }
                     Err(e) => {

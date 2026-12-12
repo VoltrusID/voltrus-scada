@@ -159,6 +159,7 @@ fn test_s7_read_request_construction() {
         data_type: S7DataType::DWord,
         length: 1,
         name: None,
+        scaling: None,
     }];
     let packet = client.build_read_var_request(&tags).unwrap();
 
@@ -180,6 +181,7 @@ fn test_s7_write_request_construction() {
         data_type: S7DataType::Word,
         length: 1,
         name: None,
+        scaling: None,
     };
     let packet = client
         .build_write_var_request(&tag, &S7Value::Word(1234))
@@ -278,6 +280,7 @@ fn test_decode_value_word_be() {
         data_type: S7DataType::Word,
         length: 1,
         name: None,
+        scaling: None,
     };
     let val = S7Client::decode_value(&data, &tag);
     assert_eq!(val, S7Value::Word(255));
@@ -294,6 +297,7 @@ fn test_decode_value_real() {
         data_type: S7DataType::Real,
         length: 1,
         name: None,
+        scaling: None,
     };
     let val = S7Client::decode_value(&data, &tag);
     match val {
@@ -312,6 +316,7 @@ fn test_encode_value_word() {
         data_type: S7DataType::Word,
         length: 1,
         name: None,
+        scaling: None,
     };
     let bytes = S7Client::encode_value(&S7Value::Word(0x1234), &tag);
     assert_eq!(bytes, vec![0x12, 0x34]);
@@ -327,6 +332,7 @@ fn test_encode_value_bool_bit_offset() {
         data_type: S7DataType::Bool,
         length: 1,
         name: None,
+        scaling: None,
     };
     // The item's address carries the bit offset; a bit write's data byte is
     // only the new state (0x01), as a PLC expects with transport size BIT.
@@ -670,6 +676,7 @@ fn word_tag(name: &str, offset: u16) -> S7Tag {
         data_type: S7DataType::Word,
         length: 1,
         name: Some(name.to_string()),
+        scaling: None,
     }
 }
 
@@ -780,4 +787,83 @@ fn a_fifteen_byte_write_var_ack_is_accepted_and_its_item_code_checked() {
         .to_string();
     assert!(err.contains("item error"), "{err}");
     assert!(client.parse_write_var_response(&ack(0xFF)[..13]).is_err());
+}
+
+fn scaling(clamp: bool) -> S7Scaling {
+    // A 4-20 mA input on an S7 analog card: 0..27648 is 0..10 bar.
+    S7Scaling {
+        raw_min: 0.0,
+        raw_max: 27648.0,
+        eng_min: 0.0,
+        eng_max: 10.0,
+        clamp,
+    }
+}
+
+#[test]
+fn scaling_maps_raw_to_engineering_and_back() {
+    let s = scaling(false);
+    assert_eq!(s.to_eng(13824.0), 5.0);
+    assert_eq!(s.to_eng(27648.0), 10.0);
+    assert_eq!(s.to_raw(2.5).unwrap(), 6912.0);
+    // Without clamp an over-range reading shows as such.
+    assert!(s.to_eng(32767.0) > 11.8);
+    // An inverted range works too.
+    let inv = S7Scaling {
+        raw_min: 0.0,
+        raw_max: 1000.0,
+        eng_min: 100.0,
+        eng_max: 0.0,
+        clamp: true,
+    };
+    assert_eq!(inv.to_eng(250.0), 75.0);
+    assert_eq!(inv.to_eng(2000.0), 0.0);
+    assert_eq!(inv.to_raw(75.0).unwrap(), 250.0);
+}
+
+#[test]
+fn clamp_holds_reads_and_refuses_writes_outside_the_range() {
+    let s = scaling(true);
+    assert_eq!(s.to_eng(32767.0), 10.0);
+    assert_eq!(s.to_eng(-500.0), 0.0);
+    assert!(s.to_raw(10.5).is_err());
+    assert!(s.to_raw(-0.1).is_err());
+    assert_eq!(s.to_raw(10.0).unwrap(), 27648.0);
+}
+
+#[test]
+fn scaling_parses_from_its_stored_json() {
+    assert_eq!(S7Scaling::parse("").unwrap(), None);
+    assert_eq!(S7Scaling::parse("null").unwrap(), None);
+    let s = S7Scaling::parse(r#"{"raw_min":0,"raw_max":27648,"eng_min":0,"eng_max":10}"#)
+        .unwrap()
+        .unwrap();
+    assert_eq!(s, scaling(false));
+    assert!(S7Scaling::parse(r#"{"raw_min":5,"raw_max":5,"eng_min":0,"eng_max":10}"#).is_err());
+    assert!(S7Scaling::parse(r#"{"raw_min":0,"raw_max":1,"eng_min":3,"eng_max":3}"#).is_err());
+    assert!(S7Scaling::parse(r#"{"raw_min":0}"#).is_err());
+}
+
+#[test]
+fn a_scaled_tag_reads_and_writes_engineering_values() {
+    let mut tag = S7Tag::resolve("DB1.DBW0", "int").unwrap();
+    tag.scaling = Some(scaling(true));
+    assert_eq!(tag.reading(&S7Value::Int(13824)), 5.0);
+    assert_eq!(tag.value_for(5.0).unwrap(), S7Value::Int(13824));
+    assert!(tag.value_for(12.0).is_err(), "outside the clamped range");
+    // A bool is never scaled.
+    let mut bit = S7Tag::resolve("DB1.DBX0.0", "bool").unwrap();
+    bit.scaling = Some(scaling(true));
+    assert_eq!(bit.reading(&S7Value::Bool(true)), 1.0);
+    assert_eq!(bit.value_for(1.0).unwrap(), S7Value::Bool(true));
+}
+
+#[test]
+fn the_poller_files_scaled_values() {
+    let mut tag = word_tag("level", 0);
+    tag.data_type = S7DataType::Int;
+    tag.scaling = Some(scaling(false));
+    let (metrics, quality) = super::poller::items_to_metrics(&[tag], vec![Ok(S7Value::Int(27648))]);
+    assert_eq!(metrics["level"], 10.0);
+    assert!(quality.is_empty());
 }

@@ -85,7 +85,7 @@ pub(super) fn items_to_metrics(
         let name = tag_name(tag);
         match item {
             Ok(value) => {
-                metrics.insert(name, value.to_f64());
+                metrics.insert(name, tag.reading(&value));
             }
             Err(code) => {
                 quality.insert(name.clone(), super::client::item_error_quality(code));

@@ -319,6 +319,12 @@ pub async fn add_tag(
         )));
     }
 
+    if let Some(scaling) = &req.scaling {
+        scaling
+            .check()
+            .map_err(|e| AppError::bad_request(format!("Invalid scaling: {e}")))?;
+    }
+
     // Look up device name for data source key generation
     let device = state
         .storage
@@ -335,6 +341,7 @@ pub async fn add_tag(
             &req.name,
             &req.display_name,
             &req.data_type,
+            req.scaling.as_ref(),
         )
         .await
         .map_err(|e| {
@@ -608,6 +615,7 @@ pub async fn browse_device(
 fn runtime_tag(row: &crate::models::S7TagRow) -> anyhow::Result<crate::s7::S7Tag> {
     let mut tag = crate::s7::S7Tag::resolve(&row.tag_address, &row.data_type)?;
     tag.name = Some(row.name.clone());
+    tag.scaling = row.scaling;
     Ok(tag)
 }
 
@@ -625,6 +633,7 @@ mod tests {
             name: "speed".into(),
             display_name: String::new(),
             data_type: data_type.into(),
+            scaling: None,
             created_at: 0,
         }
     }

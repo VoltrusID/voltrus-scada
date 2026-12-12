@@ -303,6 +303,7 @@ use utoipa::{Modify, OpenApi};
         // Project (declarative YAML configuration)
         crate::api::project::export_project,
         crate::api::project::import_project,
+        crate::api::import_intouch::import_intouch,
     ),
     components(schemas(
         crate::models::HealthResponse,

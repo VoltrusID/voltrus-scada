@@ -155,8 +155,33 @@ pub(super) fn modbus_register(
 
 // ── S7 ──
 
+/// The S7 tag a write goes to, with the scaling of the device's tag at the
+/// same place, so the engineering value is written back as the raw value.
 #[cfg(feature = "s7")]
 pub(super) fn s7_tag(
+    key: &str,
+    device_ref: &str,
+    source_config: &str,
+    tags: &[crate::models::S7TagRow],
+) -> Result<crate::s7::S7Tag, String> {
+    let mut tag = s7_tag_unscaled(key, device_ref, source_config, tags)?;
+    tag.scaling = tags
+        .iter()
+        .find(|row| {
+            crate::s7::S7Tag::resolve(&row.tag_address, &row.data_type).is_ok_and(|t| {
+                t.area == tag.area
+                    && t.db_number == tag.db_number
+                    && t.offset == tag.offset
+                    && t.bit_offset == tag.bit_offset
+                    && t.data_type.byte_size() == tag.data_type.byte_size()
+            })
+        })
+        .and_then(|row| row.scaling);
+    Ok(tag)
+}
+
+#[cfg(feature = "s7")]
+fn s7_tag_unscaled(
     key: &str,
     device_ref: &str,
     source_config: &str,
@@ -432,6 +457,7 @@ mod tests {
                 name: name.into(),
                 display_name: String::new(),
                 data_type: data_type.into(),
+                scaling: None,
                 created_at: 0,
             }
         }
@@ -442,6 +468,25 @@ mod tests {
                 row("count", "DB1.DBW8", "int"),
                 row("run", "DB1.DBX10.3", ""),
             ]
+        }
+
+        #[test]
+        fn a_write_carries_the_scaling_of_the_tag_at_its_address() {
+            let scaling = crate::s7::S7Scaling {
+                raw_min: 0.0,
+                raw_max: 27648.0,
+                eng_min: 0.0,
+                eng_max: 10.0,
+                clamp: true,
+            };
+            let mut tags = device();
+            tags[1].scaling = Some(scaling);
+            let t = s7_tag("count", "3", "{}", &tags).unwrap();
+            assert_eq!(t.scaling, Some(scaling));
+            // Addressed through source_config, the same place: same scaling.
+            let t = s7_tag("x", "3", r#"{"address": "DB1.DBW8"}"#, &tags).unwrap();
+            assert_eq!(t.scaling, Some(scaling));
+            assert_eq!(s7_tag("temp_sp", "3", "{}", &tags).unwrap().scaling, None);
         }
 
         #[test]
