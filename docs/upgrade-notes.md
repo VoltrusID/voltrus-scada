@@ -4,6 +4,25 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.60.1
+
+Custom page components ([custom-web-ui.md](custom-web-ui.md#components)):
+
+* **The default theme is now ISA-101 light/mid grey with dark text** (plant
+  `#D3D6DA`, panels `#E0E3E6`, text `#1B1F24`). A page that wants the dark
+  look of v0.59.0 sets `<html data-vt-theme="dark">`. Page CSS can follow the
+  theme with `var(--vt-stage)`, `--vt-panel`, `--vt-text`, `--vt-muted`,
+  `--vt-rule`.
+* **`<vt-alarms>` shows the page's alarms only**: by default the alarms of the
+  tags the page's components are bound to; `path`, `device`, `type`,
+  `instance`, `tags` or `query` scope it to an area, asset or tag query, and
+  `scope="all"` shows every alarm as before.
+* **`<vt-trend>` draws on a fixed scale**, the tag's engineering range (or
+  `min=`/`max=`), with the normal band between the alarm limits; it no longer
+  autoscales, so small changes no longer look like spikes. The live endpoint's
+  snapshot `meta` carries each tag's alarm `limits`.
+* Docs no longer compare Voltrus with other SCADA products.
+
 ## v0.60.0
 
 Nothing needs action. New: nothing is lost across crashes and outages, and an
@@ -79,8 +98,7 @@ Nothing needs action. New: internal tags; the live data path evaluates only
 what changed.
 
 * **Internal tags** (source type `internal`): tags with no device behind
-  them, whose value is what was last written to them, like WinCC OA internal
-  datapoints. Scripts write KPIs to them with `tags.write`; history, alarms,
+  them, whose value is what was last written to them. Scripts write KPIs to them with `tags.write`; history, alarms,
   deadbands, screens, the tag API, the write policy and the audit trail work
   as for device tags. A write is acknowledged and in effect at once (read-back
   confirmed without a device). The last value is stored

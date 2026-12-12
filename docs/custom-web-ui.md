@@ -32,7 +32,7 @@ A page built from the components needs no JavaScript of its own:
 The example page [`scenarios/wtp-hmi/custom/plant-overview/`](../scenarios/wtp-hmi/custom/plant-overview/)
 uses nothing else.
 
-![The example page: intake, clearwell and power sections with ISA-101 symbols, values with units, two trends and the alarm list](images/custom-web-ui.png)
+![The example page: intake, clearwell and power sections in the light ISA-101 theme: symbols, values with units, two fixed-scale trends and the page's alarm list](images/custom-web-ui.png)
 
 ## Hosting
 
@@ -142,7 +142,9 @@ the value (`null` when it could not be read), `q` the data quality (`good`,
 `uncertain`, `uncertain_stale`, `bad`, `bad_comm_failure`, `bad_device_error`,
 `bad_config_error`), `s` the tag status (`normal`, `warning`, `critical`,
 `offline`), `ts` when the value was read (Unix ms). `meta` on the snapshot gives
-each tag's `name`, `unit`, `decimals`, `min` and `max` as configured.
+each tag's `name`, `unit`, `decimals`, `min` and `max` as configured, and its
+alarm `limits` (`high_warn`, `high_crit`, `low_warn`, `low_crit`, `null` when not
+set).
 
 ```
 → {"type":"hello","token":"vlt1.…","version":1}
@@ -262,9 +264,14 @@ author, a person or an AI, picks components, places them and binds them to
 tags. Nobody draws symbols or chooses colours: the look is built in and a page
 cannot change it.
 
-* A calm grey plant. Colour appears only for abnormal states.
-* The alarm colours of the Voltrus HMI (ISA-101): priority 1 red square,
-  2 orange triangle, 3 yellow diamond. Critical alarms are priority 1, warnings
+* An ISA-101 light/mid grey plant with dark text (plant `#D3D6DA`, panels
+  `#E0E3E6`, text `#1B1F24`). Colour appears only for abnormal states.
+* A dark theme with the same rules for control rooms that want one:
+  `<html data-vt-theme="dark">` (or `<meta name="vt-theme" content="dark">`).
+  The theme is the only choice a page makes; page CSS can follow it with
+  `var(--vt-stage)`, `--vt-panel`, `--vt-text`, `--vt-muted` and `--vt-rule`.
+* The alarm colours of the Voltrus HMI: priority 1 red square, 2 orange
+  triangle, 3 yellow diamond. Critical alarms are priority 1, warnings
   priority 2, others priority 3.
 * No glow, gradients or drop shadows.
 * Every value with its unit (the tag's configured unit, or `unit=`).
@@ -279,7 +286,7 @@ Every equipment symbol shows the same states:
 
 | State | Looks like |
 |---|---|
-| running (open, closed breaker, online, producing) | body filled light grey |
+| running (open, closed breaker, online, producing) | body filled dark grey (light grey in the dark theme) |
 | stopped | body hollow, grey outline |
 | alarm, unacknowledged | outline in the priority colour, priority mark, both blinking |
 | alarm, acknowledged | outline in the priority colour and the priority mark, steady |
@@ -287,6 +294,28 @@ Every equipment symbol shows the same states:
 
 An alarm counts when an open alarm is on one of the component's tags, or when
 its `alarm` tag is non-zero.
+
+### Alarms of this page only
+
+`<vt-alarms>` (list or banner) shows the open alarms of its page, not the whole
+plant's. By default the page is the tags its components are bound to. To scope
+it to an area, an asset or a tag query instead, set one of:
+
+| Attribute | Shows the alarms of |
+|---|---|
+| `path="wtp/intake/**"` | tags under a path of the tag tree (an area) |
+| `device="wtp"` | the tags of a device |
+| `type="pump"`, `instance="P-101B"` | an equipment type or one instance (an asset) |
+| `tags="p101b_fault,raw_tank_level"` | these tags |
+| `query='{"key":"p10*"}'` | any [tag query](scripting.md#queries) |
+| `scope="all"` | every tag of the plant |
+
+### Trends
+
+`<vt-trend>` draws on a fixed scale: the tag's engineering range (`min` and
+`max` of the tag, or `min=` / `max=` on the element), never the spread of the
+data, so a small move looks small. The band between the tag's low and high
+alarm limits is shaded as the normal band, and the limits are dashed lines.
 
 ![The example page with one unacknowledged alarm: pump P-101B outlined red with a blinking priority-1 square, the banner and the alarm list offering Acknowledge](images/custom-web-ui-alarm.png)
 
@@ -310,8 +339,8 @@ the project.
 | `<vt-pv>` | `tag`? (producing), `value`? (power), `alarm`?, `label` | PV array |
 | `<vt-instrument>` | `tag` (measurement), `function` (e.g. `PT`, `AT`), `loop` (e.g. `101`), `unit`?, `label` | ISA instrument bubble and its value |
 | `<vt-value>` | `tag`, `label`?, `unit`?, `decimals`? | a value with its unit |
-| `<vt-trend>` | `tag`, `minutes` (default 10), `label`?, `unit`? | sparkline of live values, after the history the session may read |
-| `<vt-alarms>` | `mode` (`list` or `banner`), `max` (rows, default 8) | open alarms, with Acknowledge when the user may |
+| `<vt-trend>` | `tag`, `minutes` (default 10), `min`? `max`? (default the tag's range), `label`?, `unit`? | trend on a fixed scale with the normal band, live values after the history the session may read |
+| `<vt-alarms>` | `mode` (`list` or `banner`), `max` (rows, default 8), scope: `path`/`device`/`type`/`instance`/`tags`/`query`/`scope="all"` (default: this page's tags) | this page's open alarms, with Acknowledge when the user may |
 | `<vt-button>` | `tag`, `value`, `label`, `confirm`? (question asked first) | writes the value; disabled for read-only users |
 | `<vt-status>` | | connection state, user, and a sign-in form when signed out |
 
@@ -349,7 +378,7 @@ decimals. A complete page:
 
 ```css
 /* page.css: layout only */
-body { margin: 0; padding: 20px; background: #15181d; color: #e8edf2; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+body { margin: 0; padding: 20px; background: var(--vt-stage); color: var(--vt-text); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
 header { display: flex; justify-content: space-between; align-items: baseline; }
 .row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; margin: 16px 0; }
 vt-alarms[mode="banner"] { display: block; }

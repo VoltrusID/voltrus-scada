@@ -1,9 +1,10 @@
-/* Layout only: the components bring their own look, which a page cannot change. */
-body { margin: 0; padding: 20px 24px; background: #15181d; color: #e8edf2; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+/* Layout only: the components bring their own look, which a page cannot change.
+   The --vt-* colours come from voltrus-components.js and follow its theme. */
+body { margin: 0; padding: 20px 24px; background: var(--vt-stage, #d3d6da); color: var(--vt-text, #1b1f24); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
 header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 12px; }
 h1 { font-size: 18px; font-weight: 600; margin: 0; }
-h2 { font-size: 13px; font-weight: 600; color: #8b949e; text-transform: uppercase; letter-spacing: 0.06em; margin: 18px 0 8px; }
-section { border-top: 1px solid #2c323b; }
+h2 { font-size: 13px; font-weight: 600; color: var(--vt-muted, #545b64); text-transform: uppercase; letter-spacing: 0.06em; margin: 18px 0 8px; }
+section { border-top: 1px solid var(--vt-rule, #b9bec4); }
 .row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; }
 .stack { display: grid; gap: 10px; }
 .buttons { display: flex; gap: 8px; }

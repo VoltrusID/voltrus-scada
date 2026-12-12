@@ -1,8 +1,8 @@
 # AI engineering track: build a whole plant with an agent
 
-Goal: an AI agent (Claude Code, any MCP client, or the built-in copilot) engineers a complete Voltrus SCADA project from the documents a project starts with (I/O list, PLC tag export, P&ID description, datasheets), tests it against a simulator, and hands an engineer a reviewed plan to apply. Engineering hours are the main cost of a SCADA project in WinCC OA, Ignition and AVEVA; this is where Voltrus can be far ahead.
+Goal: an AI agent (Claude Code, any MCP client, or the built-in copilot) engineers a complete Voltrus SCADA project from the documents a project starts with (I/O list, PLC tag export, P&ID description, datasheets), tests it against a simulator, and hands an engineer a reviewed plan to apply. Engineering hours are the main cost of a SCADA project; this is where Voltrus can be far ahead.
 
-Companion to [winccoa-comparison.md](winccoa-comparison.md). Status as of 2026-11-24; file paths are evidence.
+Status as of 2026-11-24; file paths are evidence.
 
 ## What already exists
 
@@ -16,12 +16,12 @@ Companion to [winccoa-comparison.md](winccoa-comparison.md). Status as of 2026-1
 | Device templates and catalog | `src/device_templates/`, MCP `instantiate_device_template`, `import_catalog_template` | Reuse per device model. |
 | Simulation | `sim_profiles`, `scenarios/*/plant-sim.py`, protocol simulators in `src/bin/` | Enough to run a test loop. |
 
-So the base is a real advantage: WinCC OA has text project files and an ASCII import, but no plan/diff/apply review and no agent interface.
+So the base is a real advantage: a plan/diff/apply review and an agent interface on top of text project files.
 
 ## Gaps, ranked (value ÷ effort)
 
 1. **Importers for real project inputs (L, highest value).** I/O list (CSV/XLSX with tag, description, address, type, range, units, alarm limits), Siemens TIA Portal tag table export, Rockwell L5X tags, generic Modbus map tables. Each produces one `voltrus-project/1` plan, never direct writes. Deterministic parsers first; the AI only fills gaps (units, ranges, naming). Today `csv_import` and `asset_import` cover data and assets, not engineering.
-2. **Equipment types as the unit of engineering (M).** Grow `equipment_templates` so one type carries tags (with address offsets), alarms, a faceplate, a mimic symbol and its flows/interlocks, and instances are one line: `P-101A: {type: Pump, device: wtp, base: 4}`. Add `equipment_instances` to the project format, expanded at plan time. This is the WinCC OA datapoint-type idea expressed our way, and it shrinks what an agent has to write by ~10×.
+2. **Equipment types as the unit of engineering (M).** Grow `equipment_templates` so one type carries tags (with address offsets), alarms, a faceplate, a mimic symbol and its flows/interlocks, and instances are one line: `P-101A: {type: Pump, device: wtp, base: 4}`. Add `equipment_instances` to the project format, expanded at plan time. This is the datapoint-type idea expressed our way, and it shrinks what an agent has to write by ~10×.
 3. **Screens from a process graph (M).** The project describes the flow (`intake → coagulation → … → distribution`, with equipment on each edge); the server lays out the 2D mimic (layered left-to-right layout, symbol per equipment type, auto-routed lines). The agent edits the graph, not pixel positions. The 2D mimic model already stores equipment and connections, so this is a layout engine plus a generator.
 4. **Test loop and commissioning report (M).** `voltrus project test <dir>`: start the project against simulators (or a live device in read-only mode) and run assertions from a `tests.yaml` (tag reads within N s and in range; writing a fault makes alarm X active; interlock blocks command Y; flow Z fires). Output JUnit/Markdown. Plus `render_screen` (MCP and CLI) returning a PNG of each screen so the agent can look at what it built. This turns AI engineering into an engineer–test–fix loop and gives customers a FAT/SAT-style report.
 5. **Full MCP coverage (S–M).** Device creation for every protocol, alarm/historian/write-policy config, users/roles (admin-only), equipment instances, `project_diff` (current vs proposed), `project_rollback` to a config snapshot. Every write tool returns the plan it applied.
@@ -31,7 +31,7 @@ So the base is a real advantage: WinCC OA has text project files and an ASCII im
 
 ## Benchmark to publish
 
-Voltrus engineered by an agent from the 46-tag I/O list of `scenarios/wtp-hmi`. Measure wall-clock time, number of human interventions, and test results. Publish only measured Voltrus numbers, with the method. Do not publish measured results of WinCC OA.
+Voltrus engineered by an agent from the 46-tag I/O list of `scenarios/wtp-hmi`. Measure wall-clock time, number of human interventions, and test results. Publish only measured Voltrus numbers, with the method.
 
 ## Milestones
 

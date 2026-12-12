@@ -135,7 +135,7 @@ it was.
 
 ## CTRL users start here
 
-| WinCC OA CTRL | Voltrus script |
+| CTRL | Voltrus script |
 |---|---|
 | `dpConnect("cb", true, "P101.run")` | `tags.subscribe('p101a_run', cb)` |
 | `dpConnect` on several DPEs | `tags.subscribe(['a', 'b'], cb)`: one call per changed tag, never the whole list again |
@@ -156,7 +156,7 @@ device's answer and read-back are in the command list; there is no
 
 ## Internal tags
 
-An internal tag has no device behind it, like a WinCC OA internal datapoint:
+An internal tag has no device behind it, like an internal datapoint:
 its value is whatever was last written to it. Scripts write KPIs, totals and
 states to them; operators and pages can too. Apart from where the value comes
 from, an internal tag is a tag like any other: history (with its deadband),
