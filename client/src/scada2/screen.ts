@@ -40,6 +40,9 @@ export interface ScreenSettings {
   scale: ScreenScale
 }
 
+/** Overlays and popups open from actions over a main screen; they are not screen tabs. */
+export const isPopupKind = (kind: string | undefined) => kind === 'overlay' || kind === 'popup'
+
 export const DEFAULT_STAGE = { width: 1920, height: 1080 }
 export const MIN_STAGE = 40
 export const MAX_STAGE = 7680

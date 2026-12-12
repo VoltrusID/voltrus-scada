@@ -129,8 +129,24 @@ pub async fn update_data_source(
     {
         return Ok((StatusCode::BAD_REQUEST, Json(json!({"error": msg}))).into_response());
     }
-    if !state.storage.update_data_source(id, &body).await? {
+    // A new key or device changes the tag's ref, which screens' bindings and
+    // actions name: live design sessions write their edits first and take
+    // the rewritten refs after (docs/collaboration.md), as an import does.
+    let renames = body.get("key").is_some() || body.get("device_id").is_some();
+    if renames {
+        state.collab.flush_all(&state).await;
+    }
+    let updated = state.storage.update_data_source(id, &body).await;
+    if renames {
+        state.collab.absorb_all(&state).await;
+    }
+    if !updated? {
         return Err(AppError::not_found(format!("data source {id} not found")));
+    }
+    // A renamed internal tag keeps its last value (moved in storage): put it
+    // into the cache under the new key so screens show it at once.
+    if renames && let Err(e) = crate::internal_tags::load(&state.storage, &state.cache).await {
+        tracing::warn!("Reloading internal tag values after a rename failed: {e:#}");
     }
     Ok(Json(json!({"ok": true})).into_response())
 }

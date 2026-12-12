@@ -27,16 +27,24 @@ export function useUpdateSensor() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (s: SensorConfig) => {
+      const before = qc.getQueryData<SensorConfig[]>(queryKeys.sensors)?.find(t => t.id === s.id)
       await fetchOk(`/api/v1/data-sources/${s.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(s),
       })
-      return s
+      // A new key or device rewrites the refs screens name (bindings, actions):
+      // screens already loaded fetch their rows again.
+      const renamed = !before || before.key !== s.key || (before.device_id ?? '') !== (s.device_id ?? '')
+      return { s, renamed }
     },
-    onSuccess: () => {
+    onSuccess: ({ renamed }) => {
       qc.invalidateQueries({ queryKey: queryKeys.sensors })
       qc.invalidateQueries({ queryKey: ['screenDataSources'] })
+      if (renamed) {
+        qc.invalidateQueries({ queryKey: ['scadaEquipment'] })
+        qc.invalidateQueries({ queryKey: ['scadaLayout'] })
+      }
     },
   })
 }

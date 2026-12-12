@@ -113,7 +113,15 @@ pub const DATA_SOURCE: Shape = Shape {
 /// kind `type` (older clients sent `device_type`); both are ignored.
 pub const SCREEN: Shape = Shape {
     what: "screen",
-    fields: &["id", "name", "sort_order", "type", "device_type"],
+    fields: &[
+        "id",
+        "name",
+        "sort_order",
+        "type",
+        "device_type",
+        // read-only in `GET /api/v1/screens`; set by the screen settings row
+        "screen_kind",
+    ],
     enums: &[],
 };
 

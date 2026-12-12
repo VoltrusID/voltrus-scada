@@ -1,7 +1,8 @@
 import { useState, useCallback, useMemo, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState, Outlet } from '@tanstack/react-router'
-import { SensorConfig, ScreenLayouts, CanvasLayoutItem, LayoutItem } from './types'
+import { SensorConfig, ScreenLayouts, CanvasLayoutItem, LayoutItem, type Screen } from './types'
+import { isPopupKind } from './scada2/screen'
 import { LoginScreen } from './LoginScreen'
 import { ChangePasswordScreen } from './ChangePasswordScreen'
 import { AddSensorDialog } from './AddSensorDialog'
@@ -187,6 +188,12 @@ export function AppInner() {
   const { data: sensors = EMPTY_SENSORS } = useSensors(sessionReady)
   const { data: screenSensors = EMPTY_SENSORS } = useScreenSensors(activeScreen, sessionReady)
   const { data: screens = EMPTY_LIST } = useScreens(sessionReady)
+  // Overlays and popups open from parts' actions, not from the screen tabs;
+  // Edit mode lists them so they can be designed. The open one keeps its tab.
+  const tabScreens = useMemo(
+    () => editMode ? screens : (screens as Screen[]).filter(s => !isPopupKind(s.screen_kind) || s.id === activeScreen),
+    [screens, editMode, activeScreen],
+  )
   const { data: serverLayouts } = useLayouts(activeScreen, sessionReady)
   const screenLayouts = localLayouts ?? (serverLayouts ?? { lg: [], md: [], sm: [], xs: [] })
   const { data: twinLayoutsData } = useTwinLayouts(activeScreen, sessionReady)
@@ -602,7 +609,7 @@ export function AppInner() {
         onEdrPanelClick={() => setShowEdrPanel(true)}
         onSystemClick={() => setMode('system')}
         onScriptsClick={() => setMode('scripts')}
-        screens={screens}
+        screens={tabScreens}
         activeScreen={activeScreen}
         onTabClick={(id) => navigate({ to: '/', search: prev => ({ ...prev, screen: id, ...(_overlayPage ? { mode: 'live' as const } : {}) }) })}
         onRenameScreen={handleRenameScreen}

@@ -469,3 +469,135 @@ async fn a_tag_rename_rewrites_action_and_slider_refs() {
     assert_eq!(config["actions"][0]["tag"], format!("{dev}/pump_start"));
     assert_eq!(config["slider"]["tag"], format!("{dev}/pump_start"));
 }
+
+#[tokio::test]
+async fn an_internal_tag_rename_rewrites_bindings_and_actions() {
+    let app = test_app_with_seeded_admin().await;
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+    let (status, tag) = send_request(
+        &app,
+        "POST",
+        "/api/v1/data-sources",
+        None,
+        Some(&admin),
+        Some(json!({"key": "mode_sel", "name": "Mode", "source_type": "internal"})),
+    )
+    .await;
+    assert!(status.is_success(), "{tag}");
+    let id = tag["id"].as_i64().unwrap();
+    let (_, screen) = send_request(
+        &app,
+        "POST",
+        "/api/v1/screens",
+        None,
+        Some(&admin),
+        Some(json!({"name": "Modes"})),
+    )
+    .await;
+    let screen = screen["id"].as_str().unwrap().to_string();
+    let items = vec![part(
+        "btn",
+        "text",
+        json!({"text": "Mode",
+        "actions": [{"do": "write", "tag": "internal/mode_sel", "mode": "value", "value": 2},
+                    {"do": "input", "tag": "internal/mode_sel", "min": 0, "max": 9}],
+        "bindings": {"visible": {"kind": "expr", "expr": "{internal/mode_sel} > 0"},
+                     "value": {"kind": "tag", "tag": "internal/mode_sel"}}}),
+    )];
+    let (status, body) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/screens/{screen}/scada-equipment"),
+        None,
+        Some(&admin),
+        Some(json!({"items": items})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The tag manager sends the whole tag back with the new key.
+    let (_, list) = send_request(
+        &app,
+        "GET",
+        "/api/v1/data-sources",
+        None,
+        Some(&admin),
+        None,
+    )
+    .await;
+    let mut full = list
+        .as_array()
+        .and_then(|a| a.iter().find(|t| t["id"].as_i64() == Some(id)).cloned())
+        .unwrap_or_else(|| panic!("tag {id} not listed: {list}"));
+    full["key"] = json!("mode_select");
+    let (status, body) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/data-sources/{id}"),
+        None,
+        Some(&admin),
+        Some(full),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let (_, rows) = send_request(
+        &app,
+        "GET",
+        &format!("/api/v1/screens/{screen}/scada-equipment"),
+        None,
+        Some(&admin),
+        None,
+    )
+    .await;
+    let config: serde_json::Value =
+        serde_json::from_str(rows["items"][0]["config"].as_str().unwrap()).unwrap();
+    assert_eq!(config["actions"][0]["tag"], "internal/mode_select");
+    assert_eq!(config["actions"][1]["tag"], "internal/mode_select");
+    assert_eq!(
+        config["bindings"]["visible"]["expr"],
+        "{internal/mode_select} > 0"
+    );
+    assert_eq!(config["bindings"]["value"]["tag"], "internal/mode_select");
+}
+
+#[tokio::test]
+async fn the_screen_list_names_each_screens_kind() {
+    let app = test_app_with_seeded_admin().await;
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+    let mut ids = Vec::new();
+    for name in ["Main", "Pump popup"] {
+        let (_, screen) = send_request(
+            &app,
+            "POST",
+            "/api/v1/screens",
+            None,
+            Some(&admin),
+            Some(json!({"name": name})),
+        )
+        .await;
+        ids.push(screen["id"].as_str().unwrap().to_string());
+    }
+    let mut settings = part("__screen", "screen", json!({"kind": "popup"}));
+    settings["width"] = json!(400);
+    settings["height"] = json!(300);
+    let (status, body) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/screens/{}/scada-equipment", ids[1]),
+        None,
+        Some(&admin),
+        Some(json!({"items": [settings]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = send_request(&app, "GET", "/api/v1/screens", None, Some(&admin), None).await;
+    let kind = |id: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == id)
+            .map(|s| s["screen_kind"].clone())
+            .unwrap()
+    };
+    assert_eq!(kind(&ids[0]), "replace");
+    assert_eq!(kind(&ids[1]), "popup");
+}
