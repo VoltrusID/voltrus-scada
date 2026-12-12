@@ -132,12 +132,22 @@ impl Storage {
         tokio::task::spawn_blocking(move || {
             let conn = storage.lock_conn();
             let tx = conn.unchecked_transaction().context("Begin tx failed")?;
-            // `?2 IS NULL` leaves the metric unrestricted.
+            // `?2 IS NULL` leaves the metric unrestricted. Chosen here rather
+            // than written `(?2 IS NULL OR metric = ?2)`, which SQLite cannot
+            // plan as an index lookup on the tag.
+            let metric_filter = if metric.is_some() {
+                "metric = ?2"
+            } else {
+                "?2 IS NULL"
+            };
             let raw = tx
                 .execute(
-                    "DELETE FROM telemetry
-                     WHERE device_id = ?1 AND (?2 IS NULL OR metric = ?2)
+                    &format!(
+                        "DELETE FROM telemetry
+                     WHERE device_id = ?1 AND {m}
                        AND timestamp >= ?3 AND timestamp <= ?4",
+                        m = metric_filter
+                    ),
                     rusqlite::params![device_id, metric, from, to],
                 )
                 .context("Delete raw telemetry failed")? as u64;
@@ -145,17 +155,23 @@ impl Storage {
                 historian::delete_packed_range(&tx, Some(&device_id), metric.as_deref(), from, to)?;
             let hourly = tx
                 .execute(
-                    "DELETE FROM telemetry_hourly
-                     WHERE device_id = ?1 AND (?2 IS NULL OR metric = ?2)
+                    &format!(
+                        "DELETE FROM telemetry_hourly
+                     WHERE device_id = ?1 AND {m}
                        AND bucket_start >= ?3 AND bucket_start + 3600 <= ?4 + 1",
+                        m = metric_filter
+                    ),
                     rusqlite::params![device_id, metric, from, to],
                 )
                 .context("Delete hourly telemetry failed")?;
             let daily = tx
                 .execute(
-                    "DELETE FROM telemetry_daily
-                     WHERE device_id = ?1 AND (?2 IS NULL OR metric = ?2)
+                    &format!(
+                        "DELETE FROM telemetry_daily
+                     WHERE device_id = ?1 AND {m}
                        AND bucket_start >= ?3 AND bucket_start + 86400 <= ?4 + 1",
+                        m = metric_filter
+                    ),
                     rusqlite::params![device_id, metric, from, to],
                 )
                 .context("Delete daily telemetry failed")?;

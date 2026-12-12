@@ -153,6 +153,20 @@ fn merge_by_timestamp(older: Vec<Sample>, newer: Vec<Sample>, cap: usize) -> Vec
     out
 }
 
+/// The device and tag conditions on `?1` and `?2`, for a filter where either may
+/// be absent. Written for each call rather than as `(?1 IS NULL OR device_id = ?1)`:
+/// SQLite plans a statement before it sees the bound values, and that form makes
+/// it scan the whole index even when both are given, so one tag's hour of raw
+/// samples cost a pass over every tag's.
+fn tag_filter(device_id: Option<&str>, metric: Option<&str>) -> &'static str {
+    match (device_id.is_some(), metric.is_some()) {
+        (true, true) => "device_id = ?1 AND metric = ?2",
+        (true, false) => "device_id = ?1 AND ?2 IS NULL",
+        (false, true) => "?1 IS NULL AND metric = ?2",
+        (false, false) => "?1 IS NULL AND ?2 IS NULL",
+    }
+}
+
 /// True when a packed block of `device_id` (and `metric`, when given) overlaps
 /// `[from, to]`. Readers use it to keep their plain SQL for unpacked ranges.
 pub(super) fn has_packed(
@@ -163,10 +177,13 @@ pub(super) fn has_packed(
     to: i64,
 ) -> Result<bool> {
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM telemetry_blocks
-         WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM telemetry_blocks
+         WHERE {f}
            AND bucket_start >= ?3 AND bucket_start <= ?4
            AND last_ts >= ?5 AND first_ts <= ?6)",
+            f = tag_filter(device_id, metric)
+        ),
         params![device_id, metric, bucket_start(from), to, from, to],
         |row| row.get(0),
     )
@@ -243,13 +260,14 @@ pub(super) fn export_page(
     let want = offset.saturating_add(limit);
 
     let mut raw_stmt = conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT timestamp, device_id, metric, value, id FROM telemetry
-             WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+             WHERE {f}
                AND timestamp >= ?3 AND timestamp <= ?4
              ORDER BY timestamp DESC, device_id, metric, id DESC
              LIMIT ?5",
-        )
+            f = tag_filter(device_id, metric)
+        ))
         .context("Prepare raw export failed")?;
     let mut cand: Vec<ExportRow> = raw_stmt
         .query_map(params![device_id, metric, lo, hi, want as i64], |row| {
@@ -268,13 +286,14 @@ pub(super) fn export_page(
 
     if has_packed(conn, device_id, metric, lo, hi)? {
         let mut meta_stmt = conn
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT device_id, metric, bucket_start, seq, last_ts FROM telemetry_blocks
-                 WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+                 WHERE {f}
                    AND bucket_start >= ?3 AND bucket_start <= ?4
                    AND last_ts >= ?5 AND first_ts <= ?6
                  ORDER BY last_ts DESC, bucket_start DESC, device_id, metric",
-            )
+                f = tag_filter(device_id, metric)
+            ))
             .context("Prepare packed export failed")?;
         let metas: Vec<(String, String, i64, i64, i64)> = meta_stmt
             .query_map(
@@ -373,9 +392,12 @@ pub(super) fn count_samples(
     let (lo, hi) = (from.unwrap_or(i64::MIN), to.unwrap_or(i64::MAX));
     let raw: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM telemetry
-             WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+            &format!(
+                "SELECT COUNT(*) FROM telemetry
+             WHERE {f}
                AND timestamp >= ?3 AND timestamp <= ?4",
+                f = tag_filter(device_id, metric)
+            ),
             params![device_id, metric, lo, hi],
             |row| row.get(0),
         )
@@ -385,22 +407,26 @@ pub(super) fn count_samples(
     // that straddle an edge are decoded.
     let inside: i64 = conn
         .query_row(
-            "SELECT COALESCE(SUM(sample_count), 0) FROM telemetry_blocks
-             WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+            &format!(
+                "SELECT COALESCE(SUM(sample_count), 0) FROM telemetry_blocks
+             WHERE {f}
                AND first_ts >= ?3 AND last_ts <= ?4",
+                f = tag_filter(device_id, metric)
+            ),
             params![device_id, metric, lo, hi],
             |row| row.get(0),
         )
         .context("Count packed failed")?;
 
     let mut stmt = conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT data FROM telemetry_blocks
-             WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+             WHERE {f}
                AND bucket_start >= ?3 AND bucket_start <= ?4
                AND last_ts >= ?5 AND first_ts <= ?6
                AND NOT (first_ts >= ?5 AND last_ts <= ?6)",
-        )
+            f = tag_filter(device_id, metric)
+        ))
         .context("Prepare edge count failed")?;
     let mut rows = stmt
         .query(params![device_id, metric, bucket_start(lo), hi, lo, hi])
@@ -579,17 +605,23 @@ pub(super) fn delete_packed_range(
 ) -> Result<u64> {
     let inside: i64 = conn
         .query_row(
-            "SELECT COALESCE(SUM(sample_count), 0) FROM telemetry_blocks
-             WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+            &format!(
+                "SELECT COALESCE(SUM(sample_count), 0) FROM telemetry_blocks
+             WHERE {f}
                AND first_ts >= ?3 AND last_ts <= ?4",
+                f = tag_filter(device_id, metric)
+            ),
             params![device_id, metric, from, to],
             |row| row.get(0),
         )
         .context("Count packed range failed")?;
     conn.execute(
-        "DELETE FROM telemetry_blocks
-         WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+        &format!(
+            "DELETE FROM telemetry_blocks
+         WHERE {f}
            AND first_ts >= ?3 AND last_ts <= ?4",
+            f = tag_filter(device_id, metric)
+        ),
         params![device_id, metric, from, to],
     )
     .context("Delete packed range failed")?;
@@ -598,12 +630,13 @@ pub(super) fn delete_packed_range(
     // Whatever still overlaps straddles an edge.
     let edge: Vec<(String, String, i64, i64, Vec<u8>)> = {
         let mut stmt = conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT device_id, metric, bucket_start, seq, data FROM telemetry_blocks
-                 WHERE (?1 IS NULL OR device_id = ?1) AND (?2 IS NULL OR metric = ?2)
+                 WHERE {f}
                    AND bucket_start >= ?3 AND bucket_start <= ?4
                    AND last_ts >= ?5 AND first_ts <= ?4",
-            )
+                f = tag_filter(device_id, metric)
+            ))
             .context("Prepare edge blocks failed")?;
         stmt.query_map(
             params![device_id, metric, bucket_start(from), to, from],
@@ -1373,4 +1406,50 @@ pub(super) fn series_metrics(
     .context("Series metric list query failed")?
     .collect::<Result<Vec<String>, _>>()
     .context("Series metric list row mapping failed")
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    fn plan(conn: &Connection, sql: &str) -> String {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let n = stmt.parameter_count();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(vec![None::<i64>; n]), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        rows.join("; ")
+    }
+
+    /// A tag's raw samples and blocks are found through the index, not by
+    /// scanning every tag's: the plan must be a SEARCH on the device and tag.
+    #[tokio::test]
+    async fn one_tag_is_an_index_lookup() {
+        let storage = Storage::new_in_memory().unwrap();
+        storage
+            .with_conn(|conn| {
+                let f = tag_filter(Some("plc"), Some("tag"));
+                let raw = plan(
+                    conn,
+                    &format!(
+                        "SELECT COUNT(*) FROM telemetry WHERE {f} AND timestamp >= ?3 AND timestamp <= ?4"
+                    ),
+                );
+                assert!(raw.contains("SEARCH") && raw.contains("device_id=? AND metric=?"), "{raw}");
+                let packed = plan(
+                    conn,
+                    &format!(
+                        "SELECT COALESCE(SUM(sample_count), 0) FROM telemetry_blocks WHERE {f} AND first_ts >= ?3 AND last_ts <= ?4"
+                    ),
+                );
+                assert!(packed.contains("SEARCH") && packed.contains("device_id=? AND metric=?"), "{packed}");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
 }
