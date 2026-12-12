@@ -1,0 +1,23 @@
+[package]
+name = "historian-sinks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "Benchmark: the Voltrus SQLite historian against TimescaleDB and QuestDB as history stores"
+
+# Standalone: not a member of the Voltrus workspace, so its database clients
+# never reach the product's dependency tree.
+[workspace]
+
+[dependencies]
+voltrus = { path = "../.." }
+anyhow = "1"
+rand = "=0.9.4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio-postgres = "=0.7.19"
+questdb-rs = { version = "=7.3.0", default-features = false, features = ["sync-sender-http", "ring-crypto", "tls-webpki-certs"] }
+libc = "0.2"
+
+[profile.release]
+debug = false
