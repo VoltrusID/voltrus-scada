@@ -96,6 +96,20 @@ pub async fn run(ext: Arc<dyn Extension>) -> anyhow::Result<()> {
         return exit_once_stopped(crate::service::run(ext, &dir).await);
     }
 
+    // A driver child process (crate::driver_host): stdout carries its data, so
+    // it logs to stderr, which the server passes through to its own log.
+    if args.get(1).map(String::as_str) == Some("driver-host") {
+        let _ = tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_env_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+            )
+            .try_init();
+        crate::driver_host::run_child_process().await;
+        std::process::exit(0);
+    }
+
     init_tracing(None)?;
 
     if args.contains(&"--watchdog".to_string()) {
@@ -302,7 +316,8 @@ pub(crate) async fn serve(
     let network_manager = network::NetworkManager::new(app_config.networks.clone());
     let poller_manager =
         PollerManager::new(cache.clone(), storage.clone(), network_manager.clone())
-            .with_simulated_devices(app_config.simulate_devices);
+            .with_simulated_devices(app_config.simulate_devices)
+            .with_driver_isolation(&app_config.driver_isolation);
     if app_config.simulate_devices {
         tracing::warn!("simulate_devices is on: Modbus devices are simulated, not polled");
     }

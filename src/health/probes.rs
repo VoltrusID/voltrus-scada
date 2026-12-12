@@ -119,6 +119,10 @@ pub async fn ready(
                 "restored_rows": history.restored_rows,
             },
             "mqtt_publisher": crate::mqtt_publisher::status(),
+            "driver_processes": {
+                "running": crate::driver_host::processes().iter().map(|(p, pid)| json!({"protocol": p, "pid": pid})).collect::<Vec<_>>(),
+                "restarts": crate::driver_host::restarts(),
+            },
         })),
     )
 }

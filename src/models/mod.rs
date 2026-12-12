@@ -36,7 +36,7 @@ use utoipa::ToSchema;
 
 // ── Runtime types ──
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, ToSchema)]
 pub struct DeviceSnapshot {
     pub device_id: String,
     pub status: DeviceStatus,
@@ -80,7 +80,7 @@ impl DeviceSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, ToSchema)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceStatus {
     Online,

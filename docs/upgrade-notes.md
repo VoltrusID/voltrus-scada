@@ -4,6 +4,26 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.61.0
+
+Nothing needs action. New: driver isolation, off by default
+([driver-isolation.md](driver-isolation.md)).
+
+* `driver_isolation: {protocols: [modbus, opcua]}` polls the devices of those
+  protocols in a child process per protocol (`voltrus driver-host <protocol>`,
+  the same executable), supervised by the server: a
+  driver process that crashes, is killed or stops answering for 10 s is
+  restarted (0.5 s backoff doubling to 30 s), its devices offline meanwhile; the
+  server and every other driver keep running. `driver_processes` in
+  `/api/v1/health/ready` lists them and counts restarts.
+* Isolated in 0.61: Modbus TCP and OPC UA polling. Still in the server process:
+  the other protocols, writes to devices, simulated devices and Modbus devices
+  bound to a network interface. The traffic view is not recorded for isolated
+  devices.
+* Measured cost (screen latency benchmark, 100 tags at 50 ms, Modbus
+  isolated): first read to painted p50 4 ms either way, p95 19 against 17 ms,
+  p99 30 against 25 ms; about +0.5 % of one core
+  ([benchmarks/driver-isolation.md](benchmarks/driver-isolation.md)).
 ## v0.60.1
 
 Custom page components ([custom-web-ui.md](custom-web-ui.md#components)):

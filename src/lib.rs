@@ -43,6 +43,7 @@ pub mod device_templates;
 pub mod discovery;
 #[cfg(feature = "dnp3")]
 pub mod dnp3;
+pub mod driver_host;
 pub mod edition;
 pub mod edr_compat;
 pub mod equipment_types;
