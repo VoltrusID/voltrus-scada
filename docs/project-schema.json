@@ -1012,6 +1012,39 @@
       ],
       "type": "object"
     },
+    "images": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "mime": {
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/bmp",
+            "image/webp"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "mime",
+        "data"
+      ],
+      "type": "object"
+    },
     "modbus_devices": {
       "additionalProperties": false,
       "properties": {
@@ -2284,6 +2317,12 @@
     "iec104_devices": {
       "items": {
         "$ref": "#/$defs/iec104_devices"
+      },
+      "type": "array"
+    },
+    "images": {
+      "items": {
+        "$ref": "#/$defs/images"
       },
       "type": "array"
     },

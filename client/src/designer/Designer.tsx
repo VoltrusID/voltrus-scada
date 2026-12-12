@@ -7,7 +7,8 @@ import { SYMBOL_MAP } from '../scada2/hmi/symbols'
 import { loadLayoutFromAPI, saveLayoutToAPI } from '../scada2/engine/layout'
 import { ScadaView } from '../scada2/ScadaView'
 import { widgetTitle } from '../scada2/ScadaInspector'
-import { STAGE_H, STAGE_W } from '../scada2/ScadaCanvas'
+import { screenSettings, stageWidgets, type ScreenSettings } from '../scada2/screen'
+import { PRESET_MAP } from '../scada2/parts'
 import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker } from '@tanstack/react-router'
 import { useScreens, useSensors } from '../queries'
@@ -36,7 +37,7 @@ import { isSignatureCancelled } from '../signature/logic'
 import { ThemeToggle } from '../components/ThemeToggle'
 import {
   alignPatches, bindPrimaryPatch, boundsOf, distributePatches, duplicate, emptyHistory, expandToGroups, groupOf, groupPatches,
-  historyReducer, isDirty, isLocked, lockPatches, matchSizePatches, movePatches, newId, ungroupPatches,
+  historyReducer, isDirty, isLocked, lockPatches, matchSizePatches, movePatches, newId, screenEdit, ungroupPatches,
   type AlignMode, type Edit, type Patch,
 } from './model'
 import type { Guide } from './snap'
@@ -460,6 +461,10 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
 
   // ── Creating components ──
 
+  const stage = screenSettings(doc.widgets)
+  const STAGE_W = stage.width, STAGE_H = stage.height
+  const parts = useMemo(() => stageWidgets(doc.widgets), [doc.widgets])
+
   const place = (w: number, h: number, x?: number, y?: number) => {
     const n = doc.widgets.length % 8
     const px = x ?? Math.round((STAGE_W / 2 - w / 2 + n * 20) / 10) * 10
@@ -469,10 +474,13 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
 
   const make = useCallback((kind: 'symbol' | 'widget', key: string, x?: number, y?: number, tagId: number | null = null, config: Record<string, any> = {}): WidgetInstance | null => {
     let type: ScadaWidgetType, size: [number, number], cfg: Record<string, any>
+    const preset = kind === 'widget' ? PRESET_MAP[key] : undefined
     if (kind === 'symbol') {
       const def = SYMBOL_MAP[key]
       if (!def) return null
       type = 'symbol'; size = def.size; cfg = { symbol: key, ...config }
+    } else if (preset) {
+      type = preset.type; size = [preset.width, preset.height]; cfg = { ...structuredClone(preset.config), ...config }
     } else {
       const m = WIDGET_MANIFESTS[key as ScadaWidgetType]
       if (!m) return null
@@ -480,7 +488,7 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
     }
     const pos = place(size[0], size[1], x, y)
     return { id: newId('w'), type, sensorId: tagId, sensorIds: tagId != null ? [tagId] : [], x: pos.x, y: pos.y, width: size[0], height: size[1], config: cfg }
-  }, [doc.widgets.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc.widgets.length, STAGE_W, STAGE_H]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = useCallback((w: WidgetInstance | null) => {
     if (!w) return
@@ -555,8 +563,10 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
       add(make('symbol', d.key, def ? x - def.size[0] / 2 : x, def ? y - def.size[1] / 2 : y))
       return
     }
+    const pr = PRESET_MAP[d.type]
     const m = WIDGET_MANIFESTS[d.type as ScadaWidgetType]
-    add(make('widget', d.type, m ? x - m.defaultWidth / 2 : x, m ? y - m.defaultHeight / 2 : y))
+    const [dw, dh] = pr ? [pr.width, pr.height] : m ? [m.defaultWidth, m.defaultHeight] : [0, 0]
+    add(make('widget', d.type, x - dw / 2, y - dh / 2))
   }, [doc.widgets, sensors, patch, setSelection, addEquipment, add, make])
 
   const pickDrop = (c: { kind: 'symbol' | 'widget'; key: string }) => {
@@ -634,7 +644,7 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
   keys.current = {
     save: () => { if (dirtyRef.current || liveRef.current) void save() }, undo, redo,
     copy, paste, cut: () => { copy(); removeSelection() }, duplicate: duplicateSel, remove: removeSelection,
-    all: () => setSelection(expandToGroups(doc, doc.widgets.filter(w => !isLocked(w)).map(w => w.id))),
+    all: () => setSelection(expandToGroups(doc, stageWidgets(doc.widgets).filter(w => !isLocked(w)).map(w => w.id))),
     group, ungroup, lock: toggleLock, front: () => order('front'), back: () => order('back'), forward: () => order('forward'), backward: () => order('backward'),
     preview: () => { if (!readOnlyRef.current) setPreview(p => !p) }, fit: () => setZoom('fit'), zoomIn: () => zoomBy(1), zoomOut: () => zoomBy(-1),
     escape: () => { setSelection([]); setSelConn(null); setConnectFrom(null); setTool('select'); setDropMenu(null); setFollowing(null) },
@@ -894,7 +904,7 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
               <SmallBtn onClick={() => setFollowing(null)}>Stop</SmallBtn>
             </div>
           )}
-          {!preview && !previewAt && loaded && doc.widgets.length === 0 && (
+          {!preview && !previewAt && loaded && parts.length === 0 && (
             <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.7 }}>
               <div>Drag a tag from the <b>Tag browser</b> onto the screen for a bound component,<br />or a symbol from <b>Components</b>.</div>
             </div>
@@ -938,6 +948,8 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
                         onChange={p => edit({ type: 'patchConnection', id: selConn, patch: p })} onDelete={removeSelection} />
                     ) : (
                       <PropertyEditor doc={doc} selection={selection} sensors={sensors} screenName={screenName} onPatch={patch} arrange={arrangeButtons}
+                        screens={screens} screenId={screen}
+                        onScreen={(next: Partial<ScreenSettings>, coalesce?: string) => { const e = screenEdit(doc, next); if (e) edit(e, coalesce) }}
                         equipment={w => {
                           const name = instanceOf(w)
                           if (!name) return null
@@ -985,7 +997,7 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
                     hint="Select a component and press New comment, or press M and click the stage." />
                 )}
                 {rightTab === 'mobile' && (
-                  <MobilePane widgets={doc.widgets} sensors={sensors} selection={selection} onSelect={setSelection} onPatch={patch}
+                  <MobilePane widgets={parts} sensors={sensors} selection={selection} onSelect={setSelection} onPatch={patch}
                     labelOf={w => mobileLabel(w, sensors.find(s => s.id === w.sensorId)) || nameOf(w)}
                     readOnly={!!previewAt} screenName={screenName} />
                 )}
@@ -1126,7 +1138,7 @@ export function Designer({ screen: requested, onOpenScreen, onClose, onOpenPage 
       <div data-testid="designer-status" style={{ height: 22, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 14, padding: '0 10px', borderTop: `1px solid ${D.line}`, background: D.chrome, ...mono, color: 'var(--text-dim)' }}>
         <span style={{ color: preview || previewAt ? D.accent : undefined }}>{preview ? 'PREVIEW · live data · F5 or Esc to edit' : previewAt ? `HISTORY · after change #${previewAt.maxSeq} · read only · Esc for the draft` : 'DESIGN'}</span>
         {!preview && <span>{cursor ? `x ${cursor.x}  y ${cursor.y}` : 'x —  y —'}</span>}
-        {!preview && <span>{n ? `${n} selected · ${selBox!.x}, ${selBox!.y} · ${selBox!.width} × ${selBox!.height}` : `${doc.widgets.length} components`}</span>}
+        {!preview && <span>{n ? `${n} selected · ${selBox!.x}, ${selBox!.y} · ${selBox!.width} × ${selBox!.height}` : `${parts.length} components · ${STAGE_W} × ${STAGE_H}`}</span>}
         <span>{guides.length} guide{guides.length === 1 ? '' : 's'}</span>
         <div style={{ flex: 1 }} />
         <LiveCount sensors={sensors} />

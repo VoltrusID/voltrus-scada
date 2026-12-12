@@ -440,3 +440,15 @@ nav[role="navigation"] button:hover {
 .vt-operator-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .45); }
 .vt-operator-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; max-height: 85vh; overflow-y: auto; }
 .vt-operator-sheet > * { position: static !important; width: auto !important; max-height: none !important; border-radius: 12px 12px 0 0 !important; }
+
+/* Screen parts (docs/screen-format.md): blinking. steps(1, end) holds each
+   half of the period, so the part is on, then off (or in its blink colour). */
+@keyframes vt-blink { 50% { opacity: 0 } }
+@keyframes vt-blink-fill { 50% { fill: var(--vt-blink-fill) } }
+@keyframes vt-blink-stroke { 50% { stroke: var(--vt-blink-stroke) } }
+@keyframes vt-blink-color { 50% { color: var(--vt-blink-color) } }
+.vt-blink { animation: vt-blink 1s steps(1, end) infinite }
+.vt-blink-fill { animation: vt-blink-fill 1s steps(1, end) infinite }
+.vt-blink-stroke { animation: vt-blink-stroke 1s steps(1, end) infinite }
+.vt-blink-fill.vt-blink-stroke { animation-name: vt-blink-fill, vt-blink-stroke }
+.vt-blink-color { animation: vt-blink-color 1s steps(1, end) infinite }

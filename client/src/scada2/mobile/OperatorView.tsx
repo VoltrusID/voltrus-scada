@@ -4,6 +4,7 @@
 // controls write through the same command path; the caller (ScadaView)
 // provides both. Without the live stream every value shows its age and the
 // view says it is not live.
+import { displayText } from '../parts'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SensorConfig, SensorData } from '../../types'
@@ -168,6 +169,7 @@ const linkBtn: React.CSSProperties = {
  */
 export function mobileLabel(w: WidgetInstance, sensor: SensorConfig | undefined, kind?: MobileItem['kind']): string {
   const c = w.config ?? {}
+  if (w.type === 'text') return displayText(c)
   const named = w.name && w.name !== w.type ? w.name : ''
   const own = c.label || c.title || c.text
   const rest = kind === 'equipment' ? named || sensor?.name : sensor?.name || named

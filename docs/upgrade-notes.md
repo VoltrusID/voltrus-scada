@@ -4,6 +4,33 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.68.0
+
+Nothing needs action. New ([screen-format.md](screen-format.md)):
+
+* **Drawing parts**: `shape` (rectangle, rounded rectangle, ellipse, line,
+  polyline, polygon with line colour, width, style and fill), `text` (font,
+  size, weight, italic, alignment, colour, value display with a printf-style
+  format) and `image` (from the new image library or embedded), with grouping
+  and stacking as before.
+* **Screen settings**: a screen can be a replace, overlay or popup screen with
+  its own design size, position, modal option, title bar and runtime scaling.
+  Stored as one row `equipment_type: screen`, id `__screen`; screens without it
+  stay 1920 × 1080 replace screens.
+* **Click actions** on any component: open, close or toggle a screen; write
+  (set, reset, toggle, momentary, a value); enter a number within limits; run
+  a script (`POST /api/v1/screens/{id}/actions/run`, operate permission, from
+  the published screen only).
+* **Animation** on any component, bindable: blink, disabled, move, size and
+  rotate offsets; on shapes percent fill; sliders.
+* **Image library**: `GET`/`POST /api/v1/images`, `GET`/`DELETE
+  /api/v1/images/{id}`; project section `images`. New table `screen_images`
+  (tracked migration `0002_screen_images`, expand-only).
+* Saving a screen and importing a project now refuse malformed parts, actions
+  and sliders (`400` naming each problem). Screens saved before have none of
+  these keys and are not affected.
+* Expressions gain `format("%.1f", x)`.
+
 ## v0.67.0
 
 Nothing needs action. New:

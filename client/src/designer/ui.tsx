@@ -138,8 +138,8 @@ export function Pane({ title, icon, children, actions, grow = 1, collapsible = t
 }
 
 /** Section header inside the property grid. */
-export function GridSection({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
-  const [open, setOpen] = useState(true)
+export function GridSection({ title, children, right, defaultOpen = true }: { title: string; children: React.ReactNode; right?: React.ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
   return (
     <div>
       <div onClick={() => setOpen(o => !o)} style={{

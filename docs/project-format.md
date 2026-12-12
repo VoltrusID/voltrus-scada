@@ -50,9 +50,10 @@ next server restart.
 | `device_templates` | device template (Modbus registers or BACnet objects) of source `local` or `catalog:<url>` | `template_id` + `version` + `source` |
 | `sim_profiles` | simulation profile | `name` |
 | `scripts` | script | `name` |
+| `images` | image of the screens' image library: `id` (SHA-256 of the bytes), `name`, `mime`, `data` (base64) ([screen-format.md](screen-format.md#images)) | `id` |
 | `faceplates` | faceplate definition with `roles` ([screens.md](screens.md#tag-swap-faceplates)) | `id` |
 | `tags` | data source: limits, alarm thresholds, ISA-18.2 delays, write policy, `source_config` | `ref` = `device/key` |
-| `screens` | screen: simulation settings, tag membership, grid layouts (all breakpoints), canvas, 3D twin layout and camera, 2D SCADA mimic (equipment, connections) | `id` |
+| `screens` | screen: simulation settings, tag membership, grid layouts (all breakpoints), canvas, 3D twin layout and camera, 2D SCADA mimic (equipment, connections; parts, screen settings, actions and animation in [screen-format.md](screen-format.md)) | `id` |
 | `flows` | flow: trigger and nodes | `id` |
 | `recipes` | recipe | `name` |
 | `notifications` | alarm notification rule | `source_key` + `channel_type` |

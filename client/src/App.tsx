@@ -703,6 +703,7 @@ export function AppInner() {
               onOpenDesigner={canConfigure ? openDesigner : undefined}
               screenName={screens.find(sc => sc.id === activeScreen)?.name}
               onPairPhone={() => navigate({ to: '/data', search: prev => ({ ...prev, tab: 'mobile' }) })}
+              onNavigateScreen={setActiveScreen}
               saveScadaConnectionsMut={saveScadaConnectionsMut}
               saveTwinLayoutMut={saveTwinLayoutMut}
               saveTwinConnectionsMut={saveTwinConnectionsMut}

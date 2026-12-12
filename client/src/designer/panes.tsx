@@ -14,6 +14,8 @@ import { groupOf, isLocked, type Doc } from './model'
 import { refsById, tagRef } from './bindings'
 import { escapeRef } from './expr'
 import { D, Icon, input, mono } from './ui'
+import { stageWidgets } from '../scada2/screen'
+import { PART_PRESETS, PRESET_MAP } from '../scada2/parts'
 
 // ── Project browser ──
 
@@ -62,12 +64,12 @@ export function ProjectBrowser({ screens, active, onOpenScreen, doc, selection, 
   const items = useMemo(() => {
     const out: ({ kind: 'w'; w: WidgetInstance } | { kind: 'g'; id: string; members: WidgetInstance[] })[] = []
     const seen = new Set<string>()
-    for (const w of [...doc.widgets].reverse()) {
+    for (const w of [...stageWidgets(doc.widgets)].reverse()) {
       const g = groupOf(w)
       if (!g) { out.push({ kind: 'w', w }); continue }
       if (seen.has(g)) continue
       seen.add(g)
-      out.push({ kind: 'g', id: g, members: [...doc.widgets].reverse().filter(x => groupOf(x) === g) })
+      out.push({ kind: 'g', id: g, members: [...stageWidgets(doc.widgets)].reverse().filter(x => groupOf(x) === g) })
     }
     return out
   }, [doc.widgets])
@@ -88,7 +90,7 @@ export function ProjectBrowser({ screens, active, onOpenScreen, doc, selection, 
         {screens.map(s => (
           <Node key={s.id} testId={`designer-screen-${s.id}`} label={<>{s.name}{editors?.(s.id)}</>} icon="screen" depth={1} active={s.id === active && selection.length === 0}
             onClick={() => (s.id === active ? onSelect([]) : onOpenScreen(s.id))} defaultOpen={s.id === active}
-            count={s.id === active ? doc.widgets.length : undefined}>
+            count={s.id === active ? stageWidgets(doc.widgets).length : undefined}>
             {s.id === active ? items.map(it => it.kind === 'w' ? widgetRow(it.w, 2) : (
               <Node key={it.id} label={`Group (${it.members.length})`} icon="group" depth={2} active={it.members.every(m => sel.has(m.id))}
                 onClick={() => onSelect(it.members.map(m => m.id))} defaultOpen={false}>
@@ -181,6 +183,7 @@ export function TagBrowserPane({ sensors, onPick }: { sensors: SensorConfig[]; o
 // ── Component palette ──
 
 const WIDGET_GROUPS: { title: string; types: string[] }[] = [
+  { title: 'Drawing', types: PART_PRESETS.map(p => p.key) },
   { title: 'Display', types: ['big_number', 'indicator', 'label', 'led_display', 'status_light', 'on_off', 'annunciator', 'data_table'] },
   { title: 'Gauges & charts', types: ['gauge', 'semicircle_gauge', 'meter', 'bar', 'progress_bar', 'donut', 'trend', 'multi_trend', 'bar_chart', 'pie_chart'] },
   { title: 'Controls', types: ['push_button', 'toggle', 'slider', 'number_input', 'pid_faceplate'] },
@@ -240,14 +243,15 @@ export function PalettePane({ onAdd, top }: {
         ))}
         {ql && symbols.length === 0 && <div style={{ padding: '2px 0 8px', fontSize: D.small, color: 'var(--text-muted)' }}>No symbols match.</div>}
         {WIDGET_GROUPS.map(g => {
-          const types = g.types.filter(t => WIDGET_MANIFESTS[t as keyof typeof WIDGET_MANIFESTS] && (!ql || `${WIDGET_MANIFESTS[t as keyof typeof WIDGET_MANIFESTS].displayName} ${t}`.toLowerCase().includes(ql)))
+          const info = (t: string) => PRESET_MAP[t] ? { displayName: PRESET_MAP[t].label, icon: PRESET_MAP[t].icon } : WIDGET_MANIFESTS[t as keyof typeof WIDGET_MANIFESTS]
+          const types = g.types.filter(t => info(t) && (!ql || `${info(t).displayName} ${t}`.toLowerCase().includes(ql)))
           if (types.length === 0) return null
           return (
             <div key={g.title}>
               <PaletteTitle>{g.title}</PaletteTitle>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 3, marginBottom: 8 }}>
                 {types.map(t => {
-                  const m = WIDGET_MANIFESTS[t as keyof typeof WIDGET_MANIFESTS]
+                  const m = info(t)
                   return (
                     <div key={t} draggable title={m.displayName} data-testid={`designer-widget-${t}`}
                       onDragStart={e => { e.dataTransfer.setData(DND_WIDGET, t); e.dataTransfer.effectAllowed = 'copy' }}

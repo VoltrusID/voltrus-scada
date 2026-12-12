@@ -82,6 +82,7 @@ INSERT INTO scada_equipment (screen_id,equipment_id,equipment_type,equipment_nam
   ('plts_1','w3','symbol','',200,0,90,100,0,'[1]','{"equipment":"PLTS-1 V","faceplate":"pump_std","faceplateMap":{"run":1},"label":"PLTS-1 V","showValue":true,"symbol":"meter"}'),
   ('plts_1','w2','tank','',0,0,100,60,45,'[]','{"faceplate":"pump_std","faceplateMap":{"run":1,"fault":2},"runSensorId":4,"bindings":{"label":{"kind":"expr","expr":"text({plts_1/power#2}, 1) + \" kW\""},"visible":{"kind":"tag","tag":"plts_1/voltage"}},"mobile":{"hide":true,"order":2,"span":1}}');
 INSERT INTO faceplates (id,name,kind,description,created_at,updated_at) VALUES ('pump_std','Pump','pump','',100,100);
+INSERT INTO screen_images (id,name,mime,data,created_at,updated_at) VALUES ('1bce7b89611467878c6bb4f18cfe7633e93da064c0b73fe72237cda99f1b8250','dot.png','image/png','iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=',100,100);
 INSERT INTO faceplate_roles (faceplate_id,role,label,kind,required,sort_order) VALUES
   ('pump_std','run','Running','state',1,0),('pump_std','fault','','fault',0,1),('pump_std','cmd','Start / stop','command',0,2);
 INSERT INTO scada_connections (screen_id,connection_id,from_equipment,to_equipment,waypoints,connection_type) VALUES ('plts_1','c1','w1','w2','[{"x":1,"y":2}]','power');
@@ -1946,4 +1947,92 @@ async fn opcua_device_tags_import_in_order_and_update_only_on_change() {
     .unwrap();
     assert!(!plan.has_changes());
     assert_eq!(opcua_node_names(&s).await.len(), 300);
+}
+
+// ── Screen parts (docs/screen-format.md) ──
+
+const SCREEN_PARTS_EXAMPLE: &str = include_str!("../../examples/screen-parts/tank-pump.yaml");
+
+#[test]
+fn the_screen_parts_example_is_valid() {
+    let doc = doc_of(SCREEN_PARTS_EXAMPLE);
+    let errors: Vec<String> = validate_doc(&doc, None, false)
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| i.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[tokio::test]
+async fn screen_parts_and_images_import_and_export_unchanged() {
+    let s = fresh();
+    apply_import(&s, &doc_of(SCREEN_PARTS_EXAMPLE), Mode::Merge)
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "screen_images").await, 1);
+    let text = export_text(&s).await;
+    let back = doc_of(&text);
+    let src = doc_of(SCREEN_PARTS_EXAMPLE);
+    assert_eq!(back.entities("images"), src.entities("images"));
+    // The settings row, parts, actions and bindings come back as written.
+    let rows = |d: &ProjectDoc, screen: &str| -> Vec<serde_json::Value> {
+        let e = d
+            .entities("screens")
+            .iter()
+            .find(|e| super::norm::get_str(e, "id") == screen)
+            .unwrap()
+            .clone();
+        let v: serde_json::Value = serde_json::to_value(&e).unwrap();
+        let mut eq = v["scada"]["equipment"].as_array().unwrap().clone();
+        eq.sort_by(|a, b| a["equipment_id"].as_str().cmp(&b["equipment_id"].as_str()));
+        eq.into_iter().map(|r| serde_json::json!({"id": r["equipment_id"], "type": r["equipment_type"], "config": r["config"]})).collect()
+    };
+    for screen in ["tank_area", "pump_p100"] {
+        assert_eq!(rows(&back, screen), rows(&src, screen), "{screen}");
+    }
+    // Importing the export again changes nothing.
+    let plan = plan_import(&s, &back, Mode::Merge).await.unwrap();
+    assert_eq!(
+        (plan.totals.create, plan.totals.update, plan.totals.delete),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn screen_part_mistakes_and_dangling_names_are_reported() {
+    let bad = SCREEN_PARTS_EXAMPLE
+        .replace(
+            "        - [50, 25]\n        - [0, 50]\n",
+            "        - [50, 25]\n",
+        )
+        .replace("screen: pump_p100", "screen: nowhere")
+        .replace(
+            "tag: internal/v100_sp, min: 0",
+            "tag: internal/ghost, min: 0",
+        )
+        .replace("image: c343a81a", "image: 00000000");
+    let doc = doc_of(&bad);
+    let issues: Vec<String> = validate_doc(&doc, None, false)
+        .iter()
+        .map(|i| i.to_string())
+        .collect();
+    let joined = issues.join("\n");
+    assert!(
+        joined.contains("a polygon needs at least 3 points"),
+        "{joined}"
+    );
+    assert!(joined.contains("unknown screen 'nowhere'"), "{joined}");
+    assert!(joined.contains("unknown tag 'internal/ghost'"), "{joined}");
+    assert!(joined.contains("unknown image '00000000"), "{joined}");
+    // A library entry whose bytes do not match its id or type is refused.
+    let tampered = SCREEN_PARTS_EXAMPLE.replace("mime: image/png", "mime: image/gif");
+    let issues: Vec<String> = validate_doc(&doc_of(&tampered), None, false)
+        .iter()
+        .map(|i| i.to_string())
+        .collect();
+    assert!(
+        issues.join("\n").contains("bytes are image/png"),
+        "{issues:?}"
+    );
 }

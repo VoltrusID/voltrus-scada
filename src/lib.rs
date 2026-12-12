@@ -88,6 +88,8 @@ pub mod recipe;
 pub mod retention;
 #[cfg(feature = "s7")]
 pub mod s7;
+pub mod screen_images;
+pub mod screen_parts;
 pub mod script_engine;
 pub mod script_service;
 pub mod security;

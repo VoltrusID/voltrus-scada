@@ -59,6 +59,7 @@ mod rbac;
 mod recipes;
 #[cfg(feature = "s7")]
 mod s7_devices;
+pub(crate) mod screen_parts;
 pub(crate) mod screens;
 #[cfg(feature = "scripts")]
 mod scripts;
@@ -984,6 +985,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/v1/screens", get(screens::list_screens))
         .route("/api/v1/faceplates", get(faceplates::list_faceplates))
         .route("/api/v1/faceplates/{id}", get(faceplates::get_faceplate))
+        .route("/api/v1/images", get(screen_parts::list_images))
+        .route("/api/v1/images/{id}", get(screen_parts::get_image))
         .route("/api/v1/equipment-types", get(equipment_types::list_types))
         .route(
             "/api/v1/equipment-types/library",
@@ -1238,6 +1241,11 @@ pub fn create_router(state: AppState) -> Router {
     // may want signed answer 428 until the request carries a signature.
     let operator_protected = Router::new()
         .route("/api/v1/tags/{id}/write", post(commands::write_tag))
+        // A part's click action that runs a script (docs/screen-format.md#actions).
+        .route(
+            "/api/v1/screens/{id}/actions/run",
+            post(screen_parts::run_action),
+        )
         // The write dialog reads the policy (range, reason) before it opens.
         .route(
             "/api/v1/data-sources/{id}/write-policy",
@@ -1314,6 +1322,7 @@ pub fn create_router(state: AppState) -> Router {
         )
         .route("/api/v1/screens", post(screens::create_screen))
         .route("/api/v1/faceplates", post(faceplates::create_faceplate))
+        .route("/api/v1/images/{id}", delete(screen_parts::delete_image))
         .route(
             "/api/v1/equipment-types",
             post(equipment_types::create_type),
@@ -1842,6 +1851,19 @@ pub fn create_router(state: AppState) -> Router {
         (StatusCode::NOT_FOUND, Json(json!({"error": "not found"})))
     }
 
+    // Image uploads for screen parts: roles that configure screens, up to the
+    // library's limit (docs/screen-format.md#images).
+    let image_router = Router::new()
+        .route("/api/v1/images", post(screen_parts::upload_image))
+        .layer(DefaultBodyLimit::max(
+            crate::screen_images::MAX_BYTES + 64 * 1024,
+        ))
+        .layer(middleware::from_fn(demo_allowed_middleware))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            cookie_auth_middleware,
+        ));
+
     // CSV/Excel import router with increased body limit (admin-only)
     let import_router = Router::new()
         .route("/api/v1/import/csv", post(csv_import::import_csv))
@@ -1870,6 +1892,7 @@ pub fn create_router(state: AppState) -> Router {
         .merge(operator_protected)
         .merge(demo_protected)
         .merge(admin_protected)
+        .merge(image_router)
         .merge(import_router);
     #[cfg(feature = "mcp")]
     let api_router = api_router.merge(mcp_router);

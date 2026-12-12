@@ -13,10 +13,20 @@ export type ScadaWidgetType =
   | 'bar_chart' | 'pie_chart' | 'multi_trend'
   | 'annunciator' | 'pid_faceplate' | 'horizontal_tank' | 'progress_bar'
   | 'symbol' | 'area'
+  // Free drawing parts (docs/screen-format.md) and the screen settings row.
+  | 'shape' | 'text' | 'image' | 'screen'
 
 // ── Config field schema ──
 
 export type ConfigFieldType = 'string' | 'number' | 'boolean' | 'select' | 'color' | 'tag'
+  /** Polyline points, edited as "x,y x,y …" in the part's own pixels. */
+  | 'points'
+  /** An image of the project's image library (id), or an embedded data URL. */
+  | 'image'
+  /** Text over several lines. */
+  | 'multiline'
+  /** Any value, kept as it is (a bound number stays a number). */
+  | 'any'
 
 export interface ConfigFieldDef {
   key: string
@@ -26,6 +36,10 @@ export interface ConfigFieldDef {
   options?: { value: string; label: string }[]
   min?: number
   max?: number
+  /** Property editor section; default "Properties". */
+  section?: string
+  /** Shown as the row's tooltip. */
+  hint?: string
 }
 
 // ── Widget manifest ──

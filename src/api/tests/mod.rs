@@ -45,6 +45,7 @@ mod protocol_routes;
 mod roles;
 mod scada_layout;
 mod scan_network;
+mod screen_parts;
 mod screen_round_trip;
 mod scripting;
 mod scripts;

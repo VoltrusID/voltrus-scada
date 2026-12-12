@@ -588,6 +588,14 @@ fn hits_bands_and_reading_order() {
     assert_eq!(hit_widget(&layout, 160.0, 120.0), Some(2), "the topmost");
     assert_eq!(hit_widget(&layout, 110.0, 110.0), Some(0));
     assert_eq!(hit_widget(&layout, 5.0, 5.0), None);
+    // The screen settings row covers the stage but is never picked.
+    layout
+        .widgets
+        .push(boxed("__screen", "screen", (0.0, 0.0, 1920.0, 1080.0)));
+    assert!(layout.widgets.last().unwrap().is_screen_settings());
+    assert_eq!(hit_widget(&layout, 5.0, 5.0), None);
+    assert_eq!(hit_widget(&layout, 160.0, 120.0), Some(2));
+    layout.widgets.pop();
     // The connection runs from a's right to b's left at y = 125.
     assert_eq!(hit_connection(&layout, 300.0, 127.0, 4.0), Some(0));
     assert_eq!(hit_connection(&layout, 300.0, 160.0, 4.0), None);

@@ -6,7 +6,10 @@ import { ScreenWidgetView, WidgetErrorBoundary, WidgetPlaceholder } from '../com
 import { ConnectionLayer } from '../scada2/connections/ConnectionLayer'
 import { useBoundInstance } from '../scada2/widgets/WidgetShell'
 import { useTrackedCurrentValues } from '../store/dashboardStore'
-import { DND_SYMBOL, DND_TAG, DND_WIDGET, STAGE_H, STAGE_W } from '../scada2/ScadaCanvas'
+import { DND_SYMBOL, DND_TAG, DND_WIDGET } from '../scada2/ScadaCanvas'
+import { screenSettings, stageWidgets } from '../scada2/screen'
+import { POINT_SHAPES, pointsOf, type Point } from '../scada2/parts'
+import { partRotation } from '../scada2/animation'
 import {
   boundsOf, expandToGroups, groupOf, isLocked, marqueeSelect, movePatches, type Box, type Doc, type Edit,
 } from './model'
@@ -68,8 +71,7 @@ type Drag =
   | { kind: 'marquee'; sx: number; sy: number; x: number; y: number; additive: boolean; base: string[]; click?: string }
   | { kind: 'guide'; index: number | null; axis: 'x' | 'y'; pos: number }
   | { kind: 'pan'; cx: number; cy: number; left: number; top: number }
-
-const STAGE = { w: STAGE_W, h: STAGE_H }
+  | { kind: 'vertex'; id: string; index: number; sx: number; sy: number; orig: Point[]; points: Point[] }
 
 export function DesignerCanvas(p: Props) {
   const { doc, selection, scale, zoom } = p
@@ -85,6 +87,11 @@ export function DesignerCanvas(p: Props) {
   const zoomAnchor = useRef<{ sx: number; sy: number; cx: number; cy: number } | null>(null)
   const latest = useRef(p)
   latest.current = p
+  // The stage is the screen's design size (screen settings, 1920 × 1080 by default).
+  const screen = screenSettings(doc.widgets)
+  const STAGE_W = screen.width, STAGE_H = screen.height
+  const STAGE = { w: STAGE_W, h: STAGE_H }
+  const parts = useMemo(() => stageWidgets(doc.widgets), [doc.widgets])
 
   useLayoutEffect(() => {
     const el = viewportRef.current
@@ -176,7 +183,7 @@ export function DesignerCanvas(p: Props) {
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
-  const byId = useMemo(() => new Map(doc.widgets.map(w => [w.id, w])), [doc.widgets])
+  const byId = useMemo(() => new Map(parts.map(w => [w.id, w])), [parts])
   const selSet = useMemo(() => new Set(selection), [selection])
 
   const snapOpts = (alt: boolean) => ({
@@ -214,6 +221,14 @@ export function DesignerCanvas(p: Props) {
     }
     const pt = toStage(ev.clientX, ev.clientY)
     if (d.kind === 'guide') { setDrag({ ...d, pos: Math.round(d.axis === 'x' ? pt.x : pt.y) }); return }
+    if (d.kind === 'vertex') {
+      // A point moves in the part's own pixels; Alt: no grid.
+      const g = p.snap && !ev.altKey ? 1 : 0
+      const at: Point = [d.orig[d.index][0] + (pt.x - d.sx), d.orig[d.index][1] + (pt.y - d.sy)]
+      const pts = d.orig.map((q, i) => (i === d.index ? (g ? [Math.round(at[0]), Math.round(at[1])] : [Math.round(at[0] * 10) / 10, Math.round(at[1] * 10) / 10]) as Point : q))
+      setDrag({ ...d, points: pts })
+      return
+    }
     if (d.kind === 'marquee') { setDrag({ ...d, x: pt.x, y: pt.y }); return }
     if (d.kind === 'move') {
       const rawDx = pt.x - d.sx, rawDy = pt.y - d.sy
@@ -221,7 +236,7 @@ export function DesignerCanvas(p: Props) {
       const moving = d.ids.map(id => byIdNow(doc, id)).filter(Boolean) as WidgetInstance[]
       const b = boundsOf(moving)
       if (!b) return
-      const others = doc.widgets.filter(w => !d.ids.includes(w.id))
+      const others = stageWidgets(doc.widgets).filter(w => !d.ids.includes(w.id))
       const s = snapBox({ ...b, x: b.x + rawDx, y: b.y + rawDy }, others, snapOpts(ev.altKey))
       setDrag({ ...d, started: true, dx: Math.round(s.x - b.x), dy: Math.round(s.y - b.y), lines: s.lines })
       return
@@ -230,7 +245,7 @@ export function DesignerCanvas(p: Props) {
       const dx = pt.x - d.sx, dy = pt.y - d.sy
       const o = d.orig
       let l = o.x, t = o.y, r = o.x + o.width, btm = o.y + o.height
-      const others = doc.widgets.filter(w => w.id !== d.id)
+      const others = stageWidgets(doc.widgets).filter(w => w.id !== d.id)
       const opts = snapOpts(ev.altKey)
       const lines: Guide[] = []
       const edge = (v: number, axis: 'x' | 'y') => { const s = snapValue(v, axis, others, opts); if (s.line) lines.push(s.line); return s.v }
@@ -256,6 +271,8 @@ export function DesignerCanvas(p: Props) {
     const { doc, onEdit, onSelect, guides, onGuidesChange } = latest.current
     if (d.kind === 'move' && d.started && (d.dx || d.dy)) {
       onEdit({ type: 'patch', patches: movePatches(doc, d.ids, d.dx, d.dy, STAGE) })
+    } else if (d.kind === 'vertex') {
+      if (d.points.some((q, i) => q[0] !== d.orig[i][0] || q[1] !== d.orig[i][1])) onEdit({ type: 'patch', patches: { [d.id]: { config: { points: d.points } } } })
     } else if (d.kind === 'resize') {
       const b = d.box, o = d.orig
       if (b.x !== o.x || b.y !== o.y || b.width !== o.width || b.height !== o.height) onEdit({ type: 'patch', patches: { [d.id]: { ...b } } })
@@ -345,14 +362,16 @@ export function DesignerCanvas(p: Props) {
 
   const moving = drag?.kind === 'move' && drag.started ? drag : null
   const resizing = drag?.kind === 'resize' ? drag : null
+  const vertexing = drag?.kind === 'vertex' ? drag : null
   const shown = useMemo(() => {
-    if (!moving && !resizing) return doc.widgets
-    return doc.widgets.map(w => {
+    if (!moving && !resizing && !vertexing) return parts
+    return parts.map(w => {
       if (moving && moving.ids.includes(w.id)) return { ...w, x: w.x + moving.dx, y: w.y + moving.dy }
       if (resizing && resizing.id === w.id) return { ...w, ...resizing.box }
+      if (vertexing && vertexing.id === w.id) return { ...w, config: { ...w.config, points: vertexing.points } }
       return w
     })
-  }, [doc.widgets, moving, resizing])
+  }, [parts, moving, resizing, vertexing])
 
   const selWidgets = shown.filter(w => selSet.has(w.id))
   const selBox = boundsOf(selWidgets)
@@ -407,7 +426,7 @@ export function DesignerCanvas(p: Props) {
               onPointerLeave={() => setHover(null)}
               style={{
                 position: 'absolute', left: 0, top: 0, width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, transformOrigin: '0 0',
-                background: 'var(--hmi-stage)',
+                background: screen.background || 'var(--hmi-stage)',
                 backgroundImage: p.showGrid ? 'linear-gradient(color-mix(in srgb, var(--hmi-stroke) 9%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--hmi-stroke) 9%, transparent) 1px, transparent 1px), linear-gradient(color-mix(in srgb, var(--hmi-stroke) 4%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--hmi-stroke) 4%, transparent) 1px, transparent 1px)' : undefined,
                 backgroundSize: '100px 100px, 100px 100px, 10px 10px, 10px 10px',
                 boxShadow: '0 0 0 1px var(--border), 0 8px 30px rgba(0,0,0,.35)',
@@ -469,6 +488,21 @@ export function DesignerCanvas(p: Props) {
               )}
             </svg>
             {p.overlay?.(sx)}
+            {/* Point handles of a line, polyline or polygon: drag one to move that point */}
+            {single && !isLocked(single) && p.tool === 'select' && !moving && !resizing && single.type === 'shape' && POINT_SHAPES.includes(single.config?.shape) && !partRotation(single.type, single.config) &&
+              pointsOf(single.config).slice(0, single.config?.shape === 'line' ? 2 : undefined).map(([px, py], i) => (
+                <div key={`v${i}`} data-testid={`designer-vertex-${i}`} title={`Point ${i + 1}: ${px}, ${py}`}
+                  onPointerDown={e => {
+                    e.stopPropagation()
+                    const pt = toStage(e.clientX, e.clientY)
+                    const orig = pointsOf(single.config)
+                    begin({ kind: 'vertex', id: single.id, index: i, sx: pt.x, sy: pt.y, orig, points: orig }, e)
+                  }}
+                  style={{
+                    position: 'absolute', left: sx(single.x + px) - 5, top: sx(single.y + py) - 5, width: 10, height: 10, borderRadius: 5,
+                    background: D.accent, border: '1.5px solid var(--card)', cursor: 'move', zIndex: 5,
+                  }} />
+              ))}
             {/* Resize handles: real elements so they take the pointer */}
             {single && !isLocked(single) && p.tool === 'select' && !moving && HANDLES.map(h => {
               const cx = h.includes('w') ? 0 : h.includes('e') ? 1 : 0.5
@@ -516,10 +550,11 @@ function DesignWidgetInner({ w, sensor, sensors, onHover }: DesignWidgetProps) {
   return (
     <div data-wid={w.id} data-testid="designer-widget" onPointerEnter={() => onHover(w.id)} style={{
       position: 'absolute', left: w.x, top: w.y, width: w.width, height: w.height, display: 'flex', flexDirection: 'column',
+      transform: partRotation(inst.type, inst.config) ? `rotate(${partRotation(inst.type, inst.config)}deg)` : undefined,
       opacity: faded ? 0.3 : typeof inst.config?.opacity === 'number' ? Math.max(0.15, inst.config.opacity) : undefined,
       background: inst.type === 'data_table' ? 'var(--card)' : undefined,
     }}>
-      <div style={{ flex: 1, minHeight: 0, pointerEvents: 'none', overflow: ['area', 'symbol', 'pump', 'motor', 'valve', 'tank_level', 'horizontal_tank', 'pipe'].includes(inst.type) ? 'visible' : 'hidden' }}>
+      <div style={{ flex: 1, minHeight: 0, pointerEvents: 'none', overflow: ['area', 'symbol', 'pump', 'motor', 'valve', 'tank_level', 'horizontal_tank', 'pipe', 'shape', 'text'].includes(inst.type) ? 'visible' : 'hidden' }}>
         {Comp ? (
           <Comp instance={inst} sensor={sensor} data={data} sensors={sensors} currentValues={values} editMode selected={false} />
         ) : (

@@ -13,6 +13,7 @@
 // the browser. The widget's primary value tag stays in `sensorId`/`sensor_bindings`.
 
 import { compile, escapeRef, ExprError, refsOf, safeEvaluate, truthy, type Value } from './expr.ts'
+import { ANIMATION_PROPS } from '../scada2/parts.ts'
 
 export type Binding =
   | { kind: 'tag'; tag: string }
@@ -21,14 +22,20 @@ export type Binding =
 
 export interface MapCase { op: '==' | '>=' | '<=' | '>' | '<'; v: number; out: unknown }
 
-export type PropType = 'string' | 'number' | 'boolean' | 'color' | 'select' | 'tag'
+export type PropType = 'string' | 'number' | 'boolean' | 'color' | 'select' | 'tag' | 'points' | 'image' | 'multiline' | 'any'
 
 export const BINDINGS_KEY = 'bindings'
 
-/** Properties every widget has besides its own schema. */
-export const COMMON_PROPS: { key: string; label: string; type: PropType; default: unknown }[] = [
+export interface CommonProp {
+  key: string; label: string; type: PropType; default: unknown
+  section?: string; hint?: string; min?: number; max?: number; options?: { value: string; label: string }[]
+}
+
+/** Properties every widget has besides its own schema: visibility, opacity and the animations (parts.ts). */
+export const COMMON_PROPS: CommonProp[] = [
   { key: 'visible', label: 'Visible', type: 'boolean', default: true },
   { key: 'opacity', label: 'Opacity', type: 'number', default: 1 },
+  ...ANIMATION_PROPS.map(f => ({ ...f, type: f.type as PropType })),
 ]
 
 interface TagLike { id: number; key: string; device_id?: string | null }

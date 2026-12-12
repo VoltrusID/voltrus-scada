@@ -27,6 +27,8 @@ pub struct Known {
     pub faceplates: HashSet<String>,
     /// Stored equipment types by id.
     pub equipment_types: HashSet<String>,
+    /// Stored library images by id (docs/screen-format.md#images).
+    pub images: HashSet<String>,
 }
 
 fn template_keys(rows: &[Mapping]) -> HashSet<String> {
@@ -86,6 +88,10 @@ impl Known {
                 .iter()
                 .map(|e| get_str(e, "id"))
                 .collect(),
+            images: rows("images")
+                .iter()
+                .map(|e| get_str(e, "id").to_ascii_lowercase())
+                .collect(),
         }
     }
 }
@@ -100,6 +106,7 @@ struct Ctx<'a> {
     templates: HashSet<String>,
     faceplates: HashSet<String>,
     equipment_types: HashSet<String>,
+    images: HashSet<String>,
     doc: &'a ProjectDoc,
 }
 
@@ -184,6 +191,11 @@ pub fn validate_doc(doc: &ProjectDoc, known: Option<&Known>, check_env: bool) ->
             .iter()
             .map(|e| get_str(e, "id"))
             .collect(),
+        images: doc
+            .entities("images")
+            .iter()
+            .map(|e| get_str(e, "id").to_ascii_lowercase())
+            .collect(),
         doc,
     };
     for t in crate::device_templates::builtin::builtins() {
@@ -200,6 +212,7 @@ pub fn validate_doc(doc: &ProjectDoc, known: Option<&Known>, check_env: bool) ->
         ctx.faceplates.extend(k.faceplates.iter().cloned());
         ctx.equipment_types
             .extend(k.equipment_types.iter().cloned());
+        ctx.images.extend(k.images.iter().cloned());
     }
     // Tags name devices too (S7 and EtherNet/IP tags by their cache device).
     let tag_devices: Vec<String> = ctx
@@ -305,6 +318,15 @@ fn check_plain(ctx: &mut Ctx<'_>, sec: &Section, e: &Mapping, at: &str) {
                 {
                     ctx.error(format!("{at}.nodes[{i}]"), format!("unknown script '{s}'"));
                 }
+            }
+        }
+        "images" => {
+            if let Err(err) = crate::screen_images::check_entry(
+                &get_str(e, "id"),
+                &get_str(e, "mime"),
+                &get_str(e, "data"),
+            ) {
+                ctx.error(at.to_string(), format!("{err:#}"));
             }
         }
         "recipes" => {
@@ -552,7 +574,46 @@ fn check_screen(ctx: &mut Ctx<'_>, e: &Mapping, at: &str) {
                 );
             }
         }
-        if let Some(json) = config.and_then(|c| serde_json::to_value(c).ok()) {
+        let json_config = config.and_then(|c| serde_json::to_value(c).ok());
+        // Parts, the screen settings row, click actions and sliders (docs/screen-format.md).
+        {
+            let empty = serde_json::Value::Object(Default::default());
+            let c = json_config.as_ref().unwrap_or(&empty);
+            let num = |k: &str| eq.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+            let base = format!("{at}.scada.equipment[{i}]");
+            for p in crate::screen_parts::check_widget(
+                &get_str(eq, "equipment_id"),
+                &get_str(eq, "equipment_type"),
+                c,
+                (num("width"), num("height")),
+            ) {
+                ctx.error(format!("{base}.{}", p.path), p.message);
+            }
+            for (path, r) in crate::screen_parts::action_tag_refs(c) {
+                if !ctx.tag_refs.contains(&r) {
+                    ctx.error(format!("{base}.{path}"), format!("unknown tag '{r}'"));
+                }
+            }
+            for (path, s) in crate::screen_parts::action_screens(c) {
+                if !ctx.devices.contains(&s) {
+                    ctx.warn(format!("{base}.{path}"), format!("unknown screen '{s}'"));
+                }
+            }
+            for (path, s) in crate::screen_parts::action_scripts(c) {
+                if !ctx.scripts.contains(&s) {
+                    ctx.error(format!("{base}.{path}"), format!("unknown script '{s}'"));
+                }
+            }
+            if let Some(id) = crate::screen_parts::image_id(c)
+                && !ctx.images.contains(&id)
+            {
+                ctx.error(
+                    format!("{base}.config.image"),
+                    format!("unknown image '{id}'"),
+                );
+            }
+        }
+        if let Some(json) = json_config {
             // The phone layout override (docs/designer.md, phase 5).
             if let Some(Err(e)) = json
                 .get(voltrus_collab::mobile::KEY)

@@ -134,3 +134,13 @@ the 2D view evaluates them in the browser on every live update: a bound label
 shows the expression's text, a bound `visible` hides the widget, a bound colour
 follows the map. A binding that has no value yet (unknown tag, no reading) leaves
 the property at its fixed value. The state colours above still apply on top.
+
+## Drawing parts, popups and click actions
+
+Screens can also be drawn from free parts (shapes, styled text, images),
+open other screens as overlays or popups, act on clicks (open screens, write
+values, enter numbers, run scripts) and animate any part from tags (colours,
+blink, visibility, percent fill, moving, sizing, rotating, sliders). The
+stored format, which importers and converters write, is
+[screen-format.md](screen-format.md); the Designer side is in
+[designer.md](designer.md#screen-parts-popups-actions-and-animation-built-v0680).
