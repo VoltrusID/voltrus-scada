@@ -8,7 +8,7 @@ downloads one native app (`voltrus-native`, GPUI), opens or creates a
 project folder and builds the whole SCADA project on their own computer:
 devices, tags, alarms, screens, flows. They test it against simulated
 devices, then push it to the real server with a reviewed diff. There is no
-server to install, as with AVEVA InTouch WindowMaker, WinCC (TIA Portal) or
+server to install, as with AVEVA InTouch WindowMaker, Siemens WinCC or
 Ignition Designer.
 
 Studio adds no new format, no new endpoint and no new editor. It is the
@@ -333,15 +333,15 @@ Rules:
 
 ## Compared with the incumbents
 
-| | AVEVA InTouch (WindowMaker / System Platform IDE) | WinCC (TIA Portal) | Ignition Designer | WinCC OA (GEDI / PARA) | Voltrus Studio |
-|---|---|---|---|---|---|
-| Install for engineering | Large installer, licence server | TIA Portal, many GB, per-seat licence | Gateway must run; Designer launched from it | Project needs its managers running | One app, server inside, starts per project |
-| Project storage | Binary galaxy/database | Binary project | Gateway-side, resources as files | Files plus `.dpl` ASCII exports | Plain YAML, one entity per file, git-native |
-| Offline engineering | Yes, with local galaxy | Yes | Needs a gateway (local or remote) | Needs a local project running | Yes, with full runtime |
-| Simulation | Separate products or scripts | PLCSIM (S7 only) | Simulator devices (basic) | Simulation driver | Built-in device simulation, then protocol-level sims for 7 protocols |
-| Deploy | Deploy from IDE, galaxy only | Download to HMI device | Gateway backups or project import, no field-level diff | Copy project, ASCII import | Field-level diff, review, apply, rollback snapshot |
-| AI | Little or none | Industrial Copilot (paid add-on) | None built in | None built in | Plans from datasheets, P&IDs, alarm rationalisation; review before apply |
-| Engineering licence | Paid per seat | Paid per seat | Designer free with a gateway | Paid | Free (Community); Pro with Tools Pro / Team |
+| | AVEVA InTouch (WindowMaker / System Platform IDE) | Siemens WinCC | Ignition Designer | Voltrus Studio |
+|---|---|---|---|---|
+| Install for engineering | Large installer, licence server | Many GB, per-seat licence | Gateway must run; Designer launched from it | One app, server inside, starts per project |
+| Project storage | Binary galaxy/database | Binary project | Gateway-side, resources as files | Plain YAML, one entity per file, git-native |
+| Offline engineering | Yes, with local galaxy | Yes | Needs a gateway (local or remote) | Yes, with full runtime |
+| Simulation | Separate products or scripts | PLCSIM (S7 only) | Simulator devices (basic) | Built-in device simulation, then protocol-level sims for 7 protocols |
+| Deploy | Deploy from IDE, galaxy only | Download to HMI device | Gateway backups or project import, no field-level diff | Field-level diff, review, apply, rollback snapshot |
+| AI | Little or none | Industrial Copilot (paid add-on) | None built in | Plans from datasheets, P&IDs, alarm rationalisation; review before apply |
+| Engineering licence | Paid per seat | Paid per seat | Designer free with a gateway | Free (Community); Pro with Tools Pro / Team |
 
 **The five things we do clearly better:**
 

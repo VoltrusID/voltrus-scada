@@ -790,7 +790,7 @@ WTP showcase, taken by `scripts/smoke-mobile.sh` (phone: 390×844 at 2×).
 3. Server: refs in `config.bindings` are already portable; import validation
    rejects unknown refs and malformed bindings, export warns, and tag renames
    rewrite them (phase 1). Still open: strict validation of the layout `PUT`s
-   themselves (lessons-implemented §6 left them open) should learn `group`,
+   themselves (left open earlier) should learn `group`,
    `locked`, `visible`, `opacity` and the binding shapes, with a warning (not an
    error) for an unknown ref on save, since a binding may be written before its
    tag.

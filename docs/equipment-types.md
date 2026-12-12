@@ -16,7 +16,7 @@ An **equipment instance** is one line:
 Instantiating binds every role to its tag (creating registers and tags when the
 instance gives a register base), puts the type's limits and alarms on those tags,
 and binds every SCADA symbol that names the instance. Changing the type changes
-every instance. This is the datapoint-type idea of WinCC OA, expressed with
+every instance. This is the datapoint-type idea, expressed with
 Voltrus' tags, faceplates and symbols. Code: `src/equipment_types/` (model,
 resolution, starter library), `src/project_yaml/equipment.rs` (expansion),
 `src/api/equipment_types.rs` (routes), `src/mcp/tools/equipment.rs`.

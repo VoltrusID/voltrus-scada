@@ -1,4 +1,4 @@
-//! Internal tags: tags with no device behind them, like WinCC OA's internal
+//! Internal tags: tags with no device behind them, like internal
 //! datapoints. A script, flow, page or operator writes one through the command
 //! queue (write policy, audit) and the value is in effect at once; it lives in
 //! the cache under the device [`DEVICE`], so history, alarms, deadbands,

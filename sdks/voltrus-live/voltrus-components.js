@@ -2,18 +2,31 @@
 // <script type="module" src="/custom/voltrus-components.js"></script>, then place elements:
 //   <vt-pump tag="p101a_run" alarm="p101a_fault" label="P-101A"></vt-pump>
 // Page authors (people or AI) pick, place and bind components; they never draw symbols or colours.
-// The look is fixed: a calm grey plant, colour only for abnormal states, the HMI's ISA-101
-// alarm colours, no glow, gradients or shadows, every value with its unit, Plus Jakarta Sans.
+// The look is fixed: an ISA-101 light/mid grey plant (dark theme optional), colour only for abnormal
+// states, the HMI's alarm colours, no glow, gradients or shadows, every value with its unit, Plus Jakarta Sans.
 // docs/custom-web-ui.md#components. MIT License (sdks/LICENSE).
 
 import { connect } from './voltrus-live.js';
 
-// The one palette: the dark ISA-101 colours of the Voltrus HMI (symbols/_styles.json).
-const C = {
-  stage: '#15181d', panel: '#1b1f25', rule: '#2c323b', line: '#b4bcc6', on: '#c9d0d8', off: '#1d2128',
-  level: '#4a5361', text: '#e8edf2', muted: '#8b949e', stale: '#d65ce8',
-  1: ['#f04646', '#ffffff'], 2: ['#f5821f', '#111111'], 3: ['#f2d22e', '#111111'],
+// The palettes, one place. Light (default): the ISA-101 light/mid grey plant with dark text; dark: the
+// same rules on the dark HMI stage. Colour is only for abnormal states. A page picks the dark one with
+// <html data-vt-theme="dark"> (or <meta name="vt-theme" content="dark">); nothing else is configurable.
+const PALETTES = {
+  light: {
+    stage: '#d3d6da', panel: '#e0e3e6', rule: '#b9bec4', line: '#3d434b', on: '#4a5059', off: '#eef0f2',
+    level: '#9aa2ac', band: '#cfd4d9', text: '#1b1f24', muted: '#545b64', stale: '#9b2aaa',
+    1: ['#c81e1e', '#ffffff'], 2: ['#e2700f', '#111111'], 3: ['#e0b400', '#111111'],
+  },
+  dark: {
+    stage: '#15181d', panel: '#1b1f25', rule: '#2c323b', line: '#b4bcc6', on: '#c9d0d8', off: '#1d2128',
+    level: '#4a5361', band: '#252a32', text: '#e8edf2', muted: '#8b949e', stale: '#d65ce8',
+    1: ['#f04646', '#ffffff'], 2: ['#f5821f', '#111111'], 3: ['#f2d22e', '#111111'],
+  },
 };
+const THEME = (document.documentElement.dataset.vtTheme || document.querySelector('meta[name="vt-theme"]')?.content) === 'dark' ? 'dark' : 'light';
+const C = PALETTES[THEME];
+// The page's own layout CSS can follow the theme: var(--vt-stage), --vt-panel, --vt-text, --vt-muted, --vt-rule.
+for (const k of ['stage', 'panel', 'text', 'muted', 'rule']) document.documentElement.style.setProperty(`--vt-${k}`, C[k]);
 const FONT = "'Plus Jakarta Sans', system-ui, sans-serif";
 
 if (!document.querySelector('link[data-vt-font]')) {
@@ -27,6 +40,8 @@ let shared = null;
 export function live() { return shared || (shared = connect({ onStatus: (s, d) => emit('status', [s, d]) })); }
 
 const listeners = { status: new Set(), alarms: new Set() };
+/** Tags bound by the components on this page: the default scope of <vt-alarms>. */
+const pageTags = new Set();
 let lastStatus = ['connecting'], openAlarms = [];
 function emit(kind, args) {
   if (kind === 'status') lastStatus = args;
@@ -94,7 +109,7 @@ function badgeSvg(p, x, y, blink) {
 const badgeHtml = (p, blink) => `<svg class="badge" viewBox="0 0 26 26" width="18" height="18">${badgeSvg(p, 13, 13, blink)}</svg>`;
 
 class VtBase extends HTMLElement {
-  static get observedAttributes() { return ['tag', 'alarm', 'level', 'value', 'label', 'unit', 'decimals', 'max', 'min', 'function', 'loop', 'minutes', 'mode', 'size']; }
+  static get observedAttributes() { return ['tag', 'alarm', 'level', 'value', 'label', 'unit', 'decimals', 'max', 'min', 'function', 'loop', 'minutes', 'mode', 'size', 'scope', 'path', 'device', 'type', 'instance', 'tags', 'query']; }
   constructor() { super(); this.root = this.attachShadow({ mode: 'closed' }); this.root.adoptedStyleSheets = [sheet]; this.vals = {}; this.offs = []; }
   connectedCallback() { this.bind(); }
   disconnectedCallback() { this.offs.forEach((f) => f()); this.offs = []; }
@@ -104,6 +119,7 @@ class VtBase extends HTMLElement {
   bind() {
     for (const a of this.tagAttrs) {
       const t = this.getAttribute(a);
+      if (t) pageTags.add(t);
       if (t) this.offs.push(live().tag(t, (_, info) => { this.vals[a] = info; this.render(); }));
     }
     this.offs.push(onAlarms((list) => { this.alarms = list; this.render(); }));
@@ -163,7 +179,7 @@ class VtEquipment extends VtBase {
     const paint = (d, p) => {
       if (p === 'body') return `<path d="${d}" fill="${running && !stale ? C.on : C.off}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
       if (p === 'shell') return `<path d="${d}" fill="${C.off}" stroke="${stroke}" stroke-width="${sw}"${dash}/>`;
-      if (p === 'inner') return `<path d="${d}" fill="none" stroke="${running && !stale ? C.stage : C.line}" stroke-width="1.25"/>`;
+      if (p === 'inner') return `<path d="${d}" fill="none" stroke="${running && !stale ? C.off : C.line}" stroke-width="1.25"/>`;
       if (p === 'bus') return `<path d="${d}" fill="none" stroke="${stale ? C.stale : C.line}" stroke-width="5"/>`;
       return `<path d="${d}" fill="none" stroke="${stale ? C.stale : C.line}" stroke-width="${p === 'detail' ? 1 : 1.75}"${dash}/>`;
     };
@@ -234,28 +250,65 @@ customElements.define('vt-trend', class extends VtBase {
     }
     const now = Date.now(), from = now - minutes * 60000;
     this.points = this.points.filter((p) => p[0] >= from);
-    const ys = this.points.map((p) => p[1]);
-    const lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
-    const W = 240, H = 64;
-    const pts = this.points.map(([t, v]) => `${((t - from) / (now - from)) * W},${H - 4 - ((v - lo) / span) * (H - 8)}`).join(' ');
+    // A fixed scale: the tag's engineering range (or min/max given), never the data's own spread,
+    // so a small move looks small. The normal band lies between the alarm limits.
+    const num = (a, m) => { const v = this.getAttribute(a); return v != null ? +v : m != null ? +m : null; };
+    let lo = num('min', i?.min), hi = num('max', i?.max);
+    if (lo == null || hi == null || !(hi > lo)) {
+      const ys = this.points.map((p) => p[1]);
+      lo = ys.length ? Math.min(...ys) : 0; hi = ys.length ? Math.max(...ys) : 1;
+      if (!(hi > lo)) { lo -= 1; hi += 1; }
+    }
+    const W = 240, H = 64, y = (v) => H - 2 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 4);
+    const lim = i?.limits || {};
+    const bandLo = lim.low_warn ?? lim.low_crit ?? lo, bandHi = lim.high_warn ?? lim.high_crit ?? hi;
+    const limitLines = [lim.low_crit, lim.low_warn, lim.high_warn, lim.high_crit].filter((v) => v != null && v > lo && v < hi)
+      .map((v) => `<path d="M0 ${y(v)} H${W}" stroke="${C.muted}" stroke-width="0.75" stroke-dasharray="3 3"/>`).join('');
+    const pts = this.points.map(([t, v]) => `${((t - from) / (now - from)) * W},${y(v)}`).join(' ');
     const al = this.alarm(), stale = isStale(i), d = this.getAttribute('decimals'), unit = this.getAttribute('unit') ?? i?.unit ?? '';
-    const ax = (v) => (ys.length ? `${v.toFixed(d == null ? i?.decimals ?? 1 : +d)} ${esc(unit)}` : '');
+    const ax = (v) => `${(+v).toFixed(d == null ? i?.decimals ?? 1 : +d)} ${esc(unit)}`;
     this.root.innerHTML = `<div class="card ${stale ? 'stale' : ''}" style="width:${W + 26}px">
       <div class="label">${esc(this.getAttribute('label') || i?.name || this.getAttribute('tag'))} · ${minutes} min ${al ? badgeHtml(al.p, al.unack) : ''}</div>
       <div class="v">${fmt(i, d == null ? undefined : +d, this.getAttribute('unit'))}</div>
       <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="trend">
+        <rect x="0" y="${y(bandHi)}" width="${W}" height="${Math.max(0, y(bandLo) - y(bandHi))}" fill="${C.band}"/>
+        ${limitLines}
         <path d="M0 ${H - 0.5} H${W}" stroke="${C.rule}"/>
-        <polyline points="${pts}" fill="none" stroke="${stale ? C.stale : C.on}" stroke-width="1.5"${stale ? ' stroke-dasharray="4 3"' : ''}/></svg>
-      <div class="state" style="display:flex;justify-content:space-between"><span>min ${ax(lo)}</span><span>max ${ax(hi)}</span></div></div>`;
+        <polyline points="${pts}" fill="none" stroke="${stale ? C.stale : C.line}" stroke-width="1.5"${stale ? ' stroke-dasharray="4 3"' : ''}/></svg>
+      <div class="state" style="display:flex;justify-content:space-between"><span>${ax(lo)}</span><span>${ax(hi)}</span></div></div>`;
   }
 });
 
-/** <vt-alarms max="8"> the open alarms; mode="banner" shows the most urgent one on one line. */
+/** <vt-alarms max="8"> the open alarms of this page; mode="banner" shows the most urgent one on one line.
+ *  Scope: by default the tags of the components on this page. path="wtp/**", device="wtp", type="pump",
+ *  instance="P-101B", tags="a,b" or query='{"key":"p1*"}' scope it to an area, an asset or a tag query;
+ *  scope="all" shows every alarm of the plant. */
 customElements.define('vt-alarms', class extends VtBase {
   get tagAttrs() { return []; }
-  bind() { this.offs.push(onStatus(() => this.render())); super.bind(); }
+  bind() {
+    this.scoped = null;
+    this.offs.push(onStatus((st) => { if (st === 'open') this.resolveScope(); this.render(); }));
+    super.bind();
+  }
+  /** The query given by attributes, if any. */
+  query() {
+    const q = {};
+    for (const a of ['path', 'device', 'type', 'instance']) if (this.getAttribute(a)) q[a] = this.getAttribute(a);
+    if (this.getAttribute('query')) { try { Object.assign(q, JSON.parse(this.getAttribute('query'))); } catch { /* ignore */ } }
+    return Object.keys(q).length ? q : null;
+  }
+  resolveScope() {
+    const q = this.query();
+    if (q) live().find(q).then((tags) => { this.scoped = new Set(tags.map((t) => t.key)); this.render(); }, () => {});
+  }
+  inScope(a) {
+    if (this.getAttribute('scope') === 'all') return true;
+    if (this.getAttribute('tags')) return this.getAttribute('tags').split(',').map((t) => t.trim()).includes(a.tag);
+    if (this.query()) return !!(this.scoped && this.scoped.has(a.tag));
+    return pageTags.has(a.tag);
+  }
   render() {
-    const list = (this.alarms || []).slice().sort((a, b) => priorityOf(a) - priorityOf(b) || unacked(b) - unacked(a) || b.ts - a.ts);
+    const list = (this.alarms || []).filter((a) => this.inScope(a)).sort((a, b) => priorityOf(a) - priorityOf(b) || unacked(b) - unacked(a) || b.ts - a.ts);
     const canAck = !!(shared && shared.info && shared.info.can_write);
     const ack = (a) => (unacked(a) ? `<button data-ack="${a.id}" ${canAck ? '' : 'disabled title="Read-only access"'}>Acknowledge</button>` : '<span class="muted">Acknowledged</span>');
     const when = (a) => (a.ts ? new Date(a.ts * 1000).toLocaleTimeString() : '');

@@ -99,6 +99,22 @@ pub fn tag_meta(ds: &crate::models::DataSource) -> Value {
         "decimals": ds.decimals,
         "min": serde_json::Number::from_f64(ds.min_val).map_or(Value::Null, Value::Number),
         "max": serde_json::Number::from_f64(ds.max_val).map_or(Value::Null, Value::Number),
+        "limits": limits_json(&crate::alarm_eval::Thresholds::of(ds)),
+    })
+}
+
+/// The alarm limits a page draws the normal band from: `high_warn`,
+/// `high_crit`, `low_warn`, `low_crit` (`null` when not set).
+fn limits_json(t: &crate::alarm_eval::Thresholds) -> Value {
+    let n = |v: Option<f64>| {
+        v.and_then(serde_json::Number::from_f64)
+            .map_or(Value::Null, Value::Number)
+    };
+    json!({
+        "high_warn": n(t.high_warn),
+        "high_crit": n(t.high_crit),
+        "low_warn": n(t.low_warn),
+        "low_crit": n(t.low_crit),
     })
 }
 

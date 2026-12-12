@@ -2,7 +2,7 @@
 
 Status as of 2026-11-24 (repo at `8004cc4`, release v0.52.0). Research and design only;
 no product code was changed. File paths with line numbers are evidence. Companion to
-[ai-engineering.md](ai-engineering.md) and [winccoa-comparison.md](winccoa-comparison.md).
+[ai-engineering.md](ai-engineering.md).
 
 ## 0. Summary
 
