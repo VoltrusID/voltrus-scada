@@ -619,8 +619,10 @@ impl S7Client {
         }
     }
 
-    fn parse_write_var_response(&self, data: &[u8]) -> Result<()> {
-        if data.len() < 17 {
+    pub(crate) fn parse_write_var_response(&self, data: &[u8]) -> Result<()> {
+        // Header (12) and parameters (function, item count): an Ack-Data
+        // for one item is 15 bytes, its return code the last one.
+        if data.len() < 14 {
             anyhow::bail!("S7 Write Var response too short");
         }
 
