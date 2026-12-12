@@ -218,6 +218,6 @@ devices:
 #   spool_max_messages: 100000
 
 # Driver isolation (docs/driver-isolation.md): poll these protocols in supervised child processes,
-# restarted when they crash or hang. Isolated in 0.61: modbus, opcua.
+# restarted when they crash or hang. Isolated: modbus, opcua, s7, ethernet_ip.
 # driver_isolation:
-#   protocols: [modbus, opcua]
+#   protocols: [modbus, opcua, s7, ethernet_ip]

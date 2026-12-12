@@ -226,6 +226,12 @@ impl PollerManager {
         if self.is_running(&device_id).await {
             self.stop(&device_id).await;
         }
+        if let Some(host) = self.isolation.as_ref().and_then(|i| i.host("s7")) {
+            let handle =
+                Self::spawn_isolated(host, crate::driver_host::ToChild::StartS7 { config });
+            self.handles.write().await.insert(device_id, handle);
+            return;
+        }
         let cache = self.cache.clone();
         let handle = tokio::spawn(async move {
             crate::s7::poll_s7_device(config, cache).await;
@@ -245,19 +251,24 @@ impl PollerManager {
         if self.is_running(&device_id).await {
             self.stop(&device_id).await;
         }
+        let runtime = crate::ethernet_ip::EnipDeviceRuntimeConfig {
+            id: config.id,
+            url: config.url,
+            slot: config.slot,
+            interval_ms: config.interval_ms,
+            tags: config.tags,
+        };
+        if let Some(host) = self.isolation.as_ref().and_then(|i| i.host("ethernet_ip")) {
+            let handle = Self::spawn_isolated(
+                host,
+                crate::driver_host::ToChild::StartEnip { config: runtime },
+            );
+            self.handles.write().await.insert(device_id, handle);
+            return;
+        }
         let cache = self.cache.clone();
         let handle = tokio::spawn(async move {
-            crate::ethernet_ip::poll_enip_device(
-                crate::ethernet_ip::EnipDeviceRuntimeConfig {
-                    id: config.id,
-                    url: config.url,
-                    slot: config.slot,
-                    interval_ms: config.interval_ms,
-                    tags: config.tags,
-                },
-                cache,
-            )
-            .await;
+            crate::ethernet_ip::poll_enip_device(runtime, cache).await;
         });
         self.handles.write().await.insert(device_id, handle);
     }

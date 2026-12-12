@@ -9,7 +9,7 @@ classic SCADA system.
 
 ```yaml
 driver_isolation:
-  protocols: [modbus, opcua]   # default: none (all drivers in the server process)
+  protocols: [modbus, opcua, s7, ethernet_ip]   # default: none (all drivers in the server process)
   # executable: /opt/voltrus/voltrus   # default: this server's own executable
 ```
 
@@ -34,13 +34,15 @@ driver_isolation:
 - `GET /api/v1/health/ready` lists the processes and the restarts since start:
   `"driver_processes": {"running": [{"protocol": "modbus", "pid": 4242}], "restarts": 0}`.
 
-## What is isolated, what is not (0.61)
+## What is isolated, what is not (0.62)
 
 | | Isolated | In the server |
 |---|---|---|
 | Modbus TCP polling | yes, when listed | simulated devices, devices bound to a network interface (`network:`) |
 | OPC UA polling (subscriptions and reads) | yes, when listed | |
-| S7, EtherNet/IP, DNP3, IEC 104, BACnet, Voltrus PLC, MQTT | | all |
+| S7 polling | yes, when listed (since 0.62) | |
+| EtherNet/IP polling | yes, when listed (since 0.62) | |
+| DNP3, IEC 104, BACnet, Voltrus PLC, MQTT | | all |
 | Writes to devices (command queue) | | all protocols |
 | Per-device traffic view | not recorded for isolated devices | |
 

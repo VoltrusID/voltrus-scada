@@ -10,7 +10,7 @@ use super::types::*;
 // ── Poller ──
 
 /// Runtime config for an S7 device, used by the poller.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct S7DeviceConfig {
     pub id: String,
     pub url: String,

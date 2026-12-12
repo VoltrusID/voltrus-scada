@@ -42,7 +42,8 @@ const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// `driver_isolation` in config.yaml.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct DriverIsolationConfig {
-    /// Protocols whose devices are polled in a child process: `modbus`, `opcua`.
+    /// Protocols whose devices are polled in a child process: `modbus`,
+    /// `opcua`, `s7`, `ethernet_ip`.
     #[serde(default)]
     pub protocols: Vec<String>,
     /// The executable to run as `<exe> driver-host`; default this server's own.
@@ -62,6 +63,14 @@ pub enum ToChild {
     StartOpcua {
         config: crate::models::OpcUaDeviceConfig,
     },
+    #[cfg(feature = "s7")]
+    StartS7 {
+        config: crate::s7::S7DeviceConfig,
+    },
+    #[cfg(feature = "ethernet-ip")]
+    StartEnip {
+        config: crate::ethernet_ip::EnipDeviceRuntimeConfig,
+    },
     Stop {
         id: String,
     },
@@ -74,6 +83,10 @@ impl ToChild {
             ToChild::StartModbus { config } => &config.id,
             #[cfg(feature = "opcua")]
             ToChild::StartOpcua { config } => &config.id,
+            #[cfg(feature = "s7")]
+            ToChild::StartS7 { config } => &config.id,
+            #[cfg(feature = "ethernet-ip")]
+            ToChild::StartEnip { config } => &config.id,
             ToChild::Stop { id } => id,
         }
     }
@@ -109,6 +122,18 @@ fn set_pid(protocol: &'static str, pid: Option<u32>) {
 /// Restarts of driver processes since start, for the readiness probe.
 pub fn restarts() -> u64 {
     RESTARTS.load(Ordering::Relaxed)
+}
+
+static RESTARTS_OF: Mutex<Vec<(&'static str, u64)>> = Mutex::new(Vec::new());
+
+/// Restarts of the driver process of `protocol` since start.
+pub fn restarts_of(protocol: &str) -> u64 {
+    RESTARTS_OF
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(p, _)| *p == protocol)
+        .map_or(0, |(_, n)| *n)
 }
 
 enum Cmd {
@@ -270,6 +295,13 @@ async fn supervise(
             backoff = Duration::from_millis(500);
         }
         RESTARTS.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut r = RESTARTS_OF.lock().unwrap_or_else(|e| e.into_inner());
+            match r.iter_mut().find(|(p, _)| *p == protocol) {
+                Some((_, n)) => *n += 1,
+                None => r.push((protocol, 1)),
+            }
+        }
         tracing::error!(
             "Driver process for {protocol} {why}; its {} device(s) are offline; restarting in {} ms",
             ids.len(),
@@ -486,6 +518,28 @@ pub async fn run_child_process() {
                     }),
                 );
             }
+            #[cfg(feature = "s7")]
+            ToChild::StartS7 { config } => {
+                cache.register_protocol(&id, "s7").await;
+                cache.register_poll_interval(&id, config.interval_ms).await;
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::s7::poll_s7_device(config, cache).await;
+                    }),
+                );
+            }
+            #[cfg(feature = "ethernet-ip")]
+            ToChild::StartEnip { config } => {
+                cache.register_protocol(&id, "ethernet_ip").await;
+                cache.register_poll_interval(&id, config.interval_ms).await;
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::ethernet_ip::poll_enip_device(config, cache).await;
+                    }),
+                );
+            }
             ToChild::Stop { .. } => {
                 cache.remove(&id).await;
             }
@@ -546,6 +600,29 @@ mod tests {
                     assert_eq!(config.nodes[0].node_id, "ns=2;s=T");
                     assert_eq!(config.password.as_deref(), Some("p"));
                 }
+                other => panic!("{other:?}"),
+            }
+        }
+        #[cfg(feature = "ethernet-ip")]
+        {
+            let start = ToChild::StartEnip {
+                config: crate::ethernet_ip::EnipDeviceRuntimeConfig {
+                    id: "enip".into(),
+                    url: "10.0.0.9:44818".into(),
+                    slot: 0,
+                    interval_ms: 250,
+                    tags: vec![crate::ethernet_ip::EnipTagConfig {
+                        tag_name: "Motor.Speed".into(),
+                        name: "speed".into(),
+                        data_type: "REAL".into(),
+                        assembly_offset: 0,
+                        assembly_length: 0,
+                    }],
+                },
+            };
+            let line = serde_json::to_string(&start).unwrap();
+            match serde_json::from_str::<ToChild>(&line).unwrap() {
+                ToChild::StartEnip { config } => assert_eq!(config.tags[0].tag_name, "Motor.Speed"),
                 other => panic!("{other:?}"),
             }
         }
