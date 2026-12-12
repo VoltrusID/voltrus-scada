@@ -4,6 +4,23 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.65.0
+
+Nothing needs action. Driver isolation stays **opt-in**
+([driver-isolation.md](driver-isolation.md)); it now covers BACnet/IP:
+
+* `driver_isolation.protocols` accepts `bacnet`: polling, COV subscriptions
+  and writes (WriteProperty) of BACnet devices then run in its driver process.
+* Measured against the repository's BACnet simulator
+  (`tests/driver_isolation_bacnet*.rs`):
+  - a value through the driver process 21 ms after start;
+  - a write through the driver process, read back after 216 ms;
+  - a `kill -9` of the driver: values again 509 ms after the device went offline;
+  - a present-value change to the server's cache, 50 ms poll, median of 40:
+    51.36 ms in the server process, 51.52 ms through the driver process.
+* Test fix: `screen_round_trip` no longer fails when its two project exports fall
+  on both sides of a second boundary.
+
 ## v0.64.0
 
 Nothing needs action. Driver isolation stays **opt-in**

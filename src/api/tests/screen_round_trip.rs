@@ -191,9 +191,12 @@ async fn scada_screen_made_over_rest_saves_back_identically() {
     crate::project_yaml::apply_import(&storage, &reparsed, crate::project_yaml::Mode::Replace)
         .await
         .unwrap();
-    let again = crate::project_yaml::export_project_yaml(&storage)
+    let mut again = crate::project_yaml::export_project_yaml(&storage)
         .await
         .unwrap();
+    // The export time is the only field that may differ: two exports can fall
+    // on both sides of a second boundary.
+    again.generated_at = doc.generated_at.clone();
     assert_eq!(crate::project_yaml::to_yaml(&again), text);
     let (_, eq3) = req(
         "GET",

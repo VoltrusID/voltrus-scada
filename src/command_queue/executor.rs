@@ -366,6 +366,19 @@ impl CommandQueue {
                 Err(e) => return failed(e),
             };
 
+        if let Some(host) = crate::driver_host::host_for("bacnet") {
+            return host
+                .write(crate::driver_host::WriteOp::Bacnet {
+                    ip: device.ip,
+                    port: device.port,
+                    object_type: point.object_type,
+                    object_instance: point.object_instance,
+                    property: point.property,
+                    value,
+                    priority: point.priority,
+                })
+                .await;
+        }
         crate::bacnet::write_property(
             &device.ip,
             device.port,

@@ -43,7 +43,7 @@ const MAX_BACKOFF: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct DriverIsolationConfig {
     /// Protocols whose devices are polled in a child process: `modbus`,
-    /// `opcua`, `s7`, `ethernet_ip`, `dnp3`, `iec104`.
+    /// `opcua`, `s7`, `ethernet_ip`, `dnp3`, `iec104`, `bacnet`.
     #[serde(default)]
     pub protocols: Vec<String>,
     /// The executable to run as `<exe> driver-host`; default this server's own.
@@ -79,6 +79,10 @@ pub enum ToChild {
     StartIec104 {
         id: String,
         station: crate::models::Iec104Station,
+    },
+    #[cfg(feature = "bacnet")]
+    StartBacnet {
+        config: crate::models::BacnetDeviceConfig,
     },
     /// The node's role in a redundant pair (`crate::node_role`), sent at
     /// start and on every change: IEC 104 starts or stops data transfer by
@@ -140,6 +144,16 @@ pub enum WriteOp {
     /// An integrity poll on the poller's session (answer: points reported).
     #[cfg(feature = "dnp3")]
     Dnp3Integrity { device_key: String },
+    #[cfg(feature = "bacnet")]
+    Bacnet {
+        ip: String,
+        port: u16,
+        object_type: String,
+        object_instance: u32,
+        property: String,
+        value: f64,
+        priority: u8,
+    },
     /// A command on the station's connection in the child.
     #[cfg(feature = "iec104")]
     Iec104 {
@@ -195,6 +209,8 @@ impl ToChild {
             ToChild::StartDnp3 { config } => &config.id,
             #[cfg(feature = "iec104")]
             ToChild::StartIec104 { id, .. } => id,
+            #[cfg(feature = "bacnet")]
+            ToChild::StartBacnet { config } => &config.id,
             ToChild::Stop { id } => id,
             ToChild::Write { .. } | ToChild::Role { .. } => "",
         }
@@ -822,6 +838,17 @@ pub async fn run_child_process() {
                     }),
                 );
             }
+            #[cfg(feature = "bacnet")]
+            ToChild::StartBacnet { config } => {
+                cache.register_protocol(&id, "bacnet").await;
+                cache.register_poll_interval(&id, config.interval_ms).await;
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::bacnet::poll_bacnet_device(config, cache).await;
+                    }),
+                );
+            }
             ToChild::Write { .. } | ToChild::Role { .. } => unreachable!("handled above"),
         }
     }
@@ -899,6 +926,27 @@ async fn run_write(op: WriteOp) -> crate::models::WriteResult {
             source_config,
             value,
         } => crate::iec104::commands::execute(&cache_id, &source_config, value).await,
+        #[cfg(feature = "bacnet")]
+        WriteOp::Bacnet {
+            ip,
+            port,
+            object_type,
+            object_instance,
+            property,
+            value,
+            priority,
+        } => {
+            crate::bacnet::write_property(
+                &ip,
+                port,
+                &object_type,
+                object_instance,
+                &property,
+                value,
+                priority,
+            )
+            .await
+        }
     }
 }
 

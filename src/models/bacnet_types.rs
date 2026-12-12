@@ -45,7 +45,7 @@ pub struct BacnetObject {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BacnetDeviceConfig {
     pub id: String,
     pub ip: String,
@@ -83,7 +83,7 @@ impl BacnetDeviceConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BacnetObjectConfig {
     pub object_type: String,
     pub object_instance: u32,
