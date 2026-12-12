@@ -40,7 +40,7 @@ pub struct CreateVoltrusPlcTagRequest {
 }
 
 /// Runtime config for a Voltrus PLC device, used by the poller.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct VoltrusPlcDeviceConfig {
     pub id: String,
     pub url: String,

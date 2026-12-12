@@ -4,6 +4,21 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.66.0
+
+Nothing needs action. Driver isolation stays **opt-in**
+([driver-isolation.md](driver-isolation.md)); it now covers Voltrus PLC:
+
+* `driver_isolation.protocols` accepts `voltrus_plc`: polling and the device
+  write API (`POST /api/v1/voltrus-plc/devices/{id}/write`) then run in its
+  driver process.
+* Measured against a fake PLC runtime (`tests/driver_isolation_voltrus_plc*.rs`):
+  - a `kill -9` of the driver: values again 509 ms after the device went offline;
+  - a variable change to the server's cache, 50 ms poll, median of 40: 51.49 ms in
+    the server process, 51.42 ms through the driver process.
+* Not isolated, by design: the embedded MQTT broker (a server, not a device
+  driver) and internal tags (database writes).
+
 ## v0.65.0
 
 Nothing needs action. Driver isolation stays **opt-in**

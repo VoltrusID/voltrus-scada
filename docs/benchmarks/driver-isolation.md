@@ -94,3 +94,10 @@ timed until the server's cache shows it, polling every 50 ms, 40 changes each.
 The median is about one poll interval in both cases: the poll dominates and the driver process adds
 about 0.2 ms. [`tests/driver_isolation_bacnet.rs`](../../tests/driver_isolation_bacnet.rs): `kill -9`
 of the BACnet driver, values again 509 ms after the device went offline.
+
+## v0.66.0: Voltrus PLC
+
+[`tests/driver_isolation_voltrus_plc_latency.rs`](../../tests/driver_isolation_voltrus_plc_latency.rs),
+release test build, against a fake PLC runtime (HTTP): a variable change, timed until the server's
+cache shows it, polling every 50 ms, 40 changes each. In the server process: 51.49 ms. In a driver
+process: 51.42 ms. The poll interval dominates; the two are within noise.

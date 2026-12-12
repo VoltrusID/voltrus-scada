@@ -13,7 +13,7 @@ soak test with real devices.
 
 ```yaml
 driver_isolation:
-  protocols: [modbus, opcua, s7, ethernet_ip, dnp3, iec104, bacnet]   # default: none (all drivers in the server process)
+  protocols: [modbus, opcua, s7, ethernet_ip, dnp3, iec104, bacnet, voltrus_plc]   # default: none (all drivers in the server process)
   # executable: /opt/voltrus/voltrus   # default: this server's own executable
 ```
 
@@ -38,7 +38,7 @@ driver_isolation:
 - `GET /api/v1/health/ready` lists the processes and the restarts since start:
   `"driver_processes": {"running": [{"protocol": "modbus", "pid": 4242}], "restarts": 0}`.
 
-## What is isolated, what is not (0.65)
+## What is isolated, what is not (0.66)
 
 | | Isolated | In the server |
 |---|---|---|
@@ -49,9 +49,10 @@ driver_isolation:
 | DNP3 (polling, events, controls, integrity poll) | yes, when listed (since 0.64) | |
 | IEC 104 (data, events, commands) | yes, when listed (since 0.64) | |
 | BACnet/IP (polling, COV, writes) | yes, when listed (since 0.65) | |
-| Voltrus PLC, MQTT | | all |
+| Voltrus PLC (polling, the device write API) | yes, when listed (since 0.66) | |
+| MQTT (the embedded broker) | | all: it is a server, not a device driver (its port, client sessions and retained messages live in the server) |
 | Writes to devices (command queue) of an isolated protocol | yes, since 0.63: they run in the same driver process as its polling | |
-| Writes of the other protocols (Voltrus PLC, MQTT, internal tags) | | all |
+| MQTT command writes (published to the embedded broker) and internal tags (stored in the database) | | all: no device driver behind them |
 | Per-device traffic view | not recorded for isolated devices | |
 
 A panic inside one device's poller (not a crash of the process) stops only
