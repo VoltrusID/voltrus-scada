@@ -333,6 +333,12 @@ impl PollerManager {
         if self.is_running(&device_id).await {
             self.stop(&device_id).await;
         }
+        if let Some(host) = self.isolation.as_ref().and_then(|i| i.host("bacnet")) {
+            let handle =
+                Self::spawn_isolated(host, crate::driver_host::ToChild::StartBacnet { config });
+            self.handles.write().await.insert(device_id, handle);
+            return;
+        }
         let cache = self.cache.clone();
         let handle = tokio::spawn(async move {
             crate::bacnet::poll_bacnet_device(config, cache).await;

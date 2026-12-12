@@ -79,3 +79,18 @@ the server's cache shows it, 50 changes each.
 [`tests/driver_isolation_telecontrol.rs`](../../tests/driver_isolation_telecontrol.rs): after a
 `kill -9` of the IEC 104 driver and of the DNP3 driver, values were back 508 ms after the device
 went offline, for each.
+
+## v0.65.0: BACnet/IP
+
+[`tests/driver_isolation_bacnet_latency.rs`](../../tests/driver_isolation_bacnet_latency.rs),
+release test build, against `bacnet-sim`: a present-value change (WriteProperty from the test),
+timed until the server's cache shows it, polling every 50 ms, 40 changes each.
+
+| Driver | Median |
+|---|---|
+| In the server process | 51.36 ms |
+| In a driver process | 51.52 ms |
+
+The median is about one poll interval in both cases: the poll dominates and the driver process adds
+about 0.2 ms. [`tests/driver_isolation_bacnet.rs`](../../tests/driver_isolation_bacnet.rs): `kill -9`
+of the BACnet driver, values again 509 ms after the device went offline.
