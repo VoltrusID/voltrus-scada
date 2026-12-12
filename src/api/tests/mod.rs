@@ -25,6 +25,7 @@ mod flows;
 mod go_live;
 mod helpers;
 mod history;
+mod import_intouch;
 mod import_nodered;
 mod license_status;
 mod live;

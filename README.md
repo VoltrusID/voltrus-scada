@@ -400,6 +400,11 @@ transaction (`--mode replace` also deletes what the project does not list).
 Secrets are written as `${ENV_NAME}` references. Format and examples:
 [`docs/project-format.md`](docs/project-format.md).
 
+`voltrus import intouch DB.CSV` turns an InTouch tag database (the DBDump CSV)
+into such a project, with a migration report of everything skipped; the web
+client has the same as *InTouch Import*. See
+[`docs/import-intouch.md`](docs/import-intouch.md).
+
 ### Local station / run as a service
 
 One PC can run the server and the native console together, like a classic HMI

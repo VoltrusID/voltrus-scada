@@ -122,7 +122,8 @@ pub async fn get_compression_config(
 pub struct DeadbandEntryResponse {
     pub device_id: String,
     pub metric: String,
-    /// `absolute` (engineering units) or `percent` of the last stored value.
+    /// `absolute` (engineering units), `percent` of the last stored value, or
+    /// `off` (`history_enabled: false`: nothing stored).
     pub deadband_type: String,
     pub deadband_value: f64,
     /// Longest gap between stored samples of a flat signal; `null` = none.
@@ -161,6 +162,7 @@ pub async fn get_compression_deadband(
                 deadband_type: match rule.kind {
                     DeadbandKind::Absolute => "absolute",
                     DeadbandKind::Percent => "percent",
+                    DeadbandKind::Off => "off",
                 }
                 .to_string(),
                 deadband_value: rule.deadband,

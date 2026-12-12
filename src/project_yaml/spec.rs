@@ -306,6 +306,8 @@ const S7_TAG: &[Field] = &[
     Field::r("name", Text),
     Field::d("display_name", Text, S("")).lean(),
     Field::d("data_type", Text, S("")).lean(),
+    // Linear raw -> engineering scaling ({raw_min, raw_max, eng_min, eng_max, clamp}).
+    Field::o("scaling", Json),
 ];
 
 const S7_DEVICE: &[Field] = &[

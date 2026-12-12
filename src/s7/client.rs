@@ -189,6 +189,7 @@ impl S7Client {
                         data_type,
                         length: 1,
                         name: None,
+                        scaling: None,
                     });
                 }
             }
@@ -226,6 +227,7 @@ impl S7Client {
                     data_type: S7DataType::Bool,
                     length: 1,
                     name: None,
+                    scaling: None,
                 });
             }
         }
@@ -254,6 +256,7 @@ impl S7Client {
             data_type,
             length: 1,
             name: None,
+            scaling: None,
         })
     }
 

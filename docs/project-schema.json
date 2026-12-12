@@ -1384,6 +1384,7 @@
               "name": {
                 "type": "string"
               },
+              "scaling": {},
               "tag_address": {
                 "type": "string"
               }

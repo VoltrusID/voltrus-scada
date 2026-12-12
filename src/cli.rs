@@ -45,6 +45,10 @@ USAGE:
     voltrus egress run <ID> [CONFIG]     Manually trigger a data egress job
     voltrus export [OPTIONS]            Export project to .voltrus-scada archive
     voltrus import <FILE> [OPTIONS]     Import project from .voltrus-scada archive
+    voltrus import intouch <DB.CSV> [--access dde.cfg] [-o PROJECT.yaml] [--device NAME=IP,...]
+                                            Convert an InTouch tag database (DBDump CSV) into a
+                                            project file and a migration report
+                                            (voltrus import intouch --help)
     voltrus template builtins <DIR>     Write the built-in device templates as files into DIR
     voltrus template catalog <DIR>      Write DIR/index.json listing the template files in DIR with sha256
     voltrus station init [--dir DIR] [--port PORT]
@@ -146,6 +150,9 @@ pub async fn handle_cli(args: &[String], ext: &dyn crate::edition::Extension) ->
         "db" => handle_db(args),
         "egress" => handle_egress(args).await,
         "export" => handle_export(args),
+        "import" if args.get(2).is_some_and(|a| a == "intouch") => {
+            crate::import_intouch::cli::run(&args[3..]).await
+        }
         "import" => handle_import(args),
         "template" => handle_template(args),
         "station" => crate::station::handle_cli(args).await,

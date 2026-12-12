@@ -166,6 +166,88 @@ pub struct S7Tag {
     /// Falls back to "{area}_{offset}" when not set.
     #[serde(default)]
     pub name: Option<String>,
+    /// Linear raw-to-engineering scaling: reads are scaled before they reach
+    /// the cache, writes are scaled back before they are encoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scaling: Option<S7Scaling>,
+}
+
+/// Linear scaling of an analog tag: the PLC's raw range `raw_min..raw_max`
+/// maps onto the engineering range `eng_min..eng_max` (a 4-20 mA input read
+/// as 0..27648 shown as 0..10 bar). With `clamp`, a read outside the raw
+/// range is held at the nearest engineering limit and a write outside the
+/// engineering range is refused.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct S7Scaling {
+    pub raw_min: f64,
+    pub raw_max: f64,
+    pub eng_min: f64,
+    pub eng_max: f64,
+    #[serde(default)]
+    pub clamp: bool,
+}
+
+impl S7Scaling {
+    /// The scaling stored in `s7_tags.scaling`: empty (or `null`) is none.
+    pub fn parse(text: &str) -> Result<Option<Self>, String> {
+        let text = text.trim();
+        if text.is_empty() || text == "null" {
+            return Ok(None);
+        }
+        let scaling: Self =
+            serde_json::from_str(text).map_err(|e| format!("scaling is not valid: {e}"))?;
+        scaling.check()?;
+        Ok(Some(scaling))
+    }
+
+    /// Both ranges must be finite and of non-zero width, or the conversion
+    /// has no inverse.
+    pub fn check(&self) -> Result<(), String> {
+        let all = [self.raw_min, self.raw_max, self.eng_min, self.eng_max];
+        if all.iter().any(|v| !v.is_finite()) {
+            return Err("scaling limits must be finite numbers".into());
+        }
+        if self.raw_min == self.raw_max {
+            return Err("scaling raw_min and raw_max must differ".into());
+        }
+        if self.eng_min == self.eng_max {
+            return Err("scaling eng_min and eng_max must differ".into());
+        }
+        Ok(())
+    }
+
+    fn eng_bounds(&self) -> (f64, f64) {
+        (
+            self.eng_min.min(self.eng_max),
+            self.eng_min.max(self.eng_max),
+        )
+    }
+
+    /// The engineering value of a raw reading.
+    pub fn to_eng(&self, raw: f64) -> f64 {
+        let eng = self.eng_min
+            + (raw - self.raw_min) * (self.eng_max - self.eng_min) / (self.raw_max - self.raw_min);
+        if self.clamp && eng.is_finite() {
+            let (lo, hi) = self.eng_bounds();
+            eng.clamp(lo, hi)
+        } else {
+            eng
+        }
+    }
+
+    /// The raw value to write for an engineering value.
+    pub fn to_raw(&self, eng: f64) -> Result<f64, String> {
+        if self.clamp {
+            let (lo, hi) = self.eng_bounds();
+            if eng < lo || eng > hi {
+                return Err(format!(
+                    "Value {eng} is outside the scaled range {lo}..={hi}"
+                ));
+            }
+        }
+        Ok(self.raw_min
+            + (eng - self.eng_min) * (self.raw_max - self.raw_min) / (self.eng_max - self.eng_min))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -247,7 +329,18 @@ impl S7Tag {
             },
             data_type,
             name: None,
+            scaling: None,
         })
+    }
+
+    /// The engineering value of a decoded reading (scaled when the tag has
+    /// a scaling; a bool is never scaled).
+    pub fn reading(&self, value: &S7Value) -> f64 {
+        let raw = value.to_f64();
+        match (&self.scaling, &self.data_type) {
+            (Some(s), t) if *t != S7DataType::Bool && *t != S7DataType::String => s.to_eng(raw),
+            _ => raw,
+        }
     }
 
     fn interpret(addressed: &S7DataType, configured: &str) -> Result<S7DataType, String> {
@@ -277,6 +370,14 @@ impl S7Tag {
         if !value.is_finite() {
             return Err(format!("Value {value} is not a finite number"));
         }
+        let value = match &self.scaling {
+            Some(s)
+                if self.data_type != S7DataType::Bool && self.data_type != S7DataType::String =>
+            {
+                s.to_raw(value)?
+            }
+            _ => value,
+        };
         let integer = |min: f64, max: f64| -> Result<f64, String> {
             let rounded = value.round();
             if rounded < min || rounded > max {

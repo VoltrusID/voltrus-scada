@@ -60,6 +60,7 @@ const ConfigSnapshotPanel = lazy(() => import('./components/ConfigSnapshotPanel'
 const AuditLogPanel = lazy(() => import('./AuditLogPanel').then(m => ({ default: m.AuditLogPanel })))
 const DataImportWizard = lazy(() => import('./DataImportWizard').then(m => ({ default: m.DataImportWizard })))
 const NodeRedImportWizard = lazy(() => import('./NodeRedImportWizard').then(m => ({ default: m.NodeRedImportWizard })))
+const InTouchImportWizard = lazy(() => import('./InTouchImportWizard').then(m => ({ default: m.InTouchImportWizard })))
 const MqttBrokerPanel = lazy(() => import('./MqttBrokerPanel').then(m => ({ default: m.MqttBrokerPanel })))
 const EdrCompatPanel = lazy(() => import('./EdrCompatPanel').then(m => ({ default: m.EdrCompatPanel })))
 const ScriptEditor = lazy(() => import('./components/ScriptEditor').then(m => ({ default: m.ScriptEditor })))
@@ -145,6 +146,7 @@ export function AppInner() {
   const [showAuditPanel, setShowAuditPanel] = useState(false)
   const [showImportWizard, setShowImportWizard] = useState(false)
   const [showNodeRedWizard, setShowNodeRedWizard] = useState(false)
+  const [showInTouchWizard, setShowInTouchWizard] = useState(false)
   const [showMqttPanel, setShowMqttPanel] = useState(false)
   const [showEdrPanel, setShowEdrPanel] = useState(false)
   const [alarmMuted, setAlarmMuted] = useState(false)
@@ -595,6 +597,7 @@ export function AppInner() {
         onAuditPanelToggle={() => setShowAuditPanel(v => !v)}
         onImportWizardClick={() => setShowImportWizard(true)}
         onNodeRedWizardClick={() => setShowNodeRedWizard(true)}
+        onInTouchWizardClick={() => setShowInTouchWizard(true)}
         onMqttPanelClick={() => setShowMqttPanel(true)}
         onEdrPanelClick={() => setShowEdrPanel(true)}
         onSystemClick={() => setMode('system')}
@@ -768,6 +771,7 @@ export function AppInner() {
         )}
         {showImportWizard && <Suspense fallback={null}><DataImportWizard onClose={() => setShowImportWizard(false)} /></Suspense>}
         {showNodeRedWizard && <Suspense fallback={null}><NodeRedImportWizard onClose={() => setShowNodeRedWizard(false)} /></Suspense>}
+        {showInTouchWizard && <Suspense fallback={null}><InTouchImportWizard onClose={() => setShowInTouchWizard(false)} /></Suspense>}
         {showMqttPanel && <Suspense fallback={null}><MqttBrokerPanel onClose={() => setShowMqttPanel(false)} /></Suspense>}
         {showEdrPanel && (
           <OverlayScreen title="EDR Compatibility" onClose={() => setShowEdrPanel(false)}>

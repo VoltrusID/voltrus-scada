@@ -58,6 +58,7 @@ pub mod health;
 pub mod history_buffer;
 #[cfg(feature = "iec104")]
 pub mod iec104;
+pub mod import_intouch;
 pub mod import_nodered;
 pub mod integration;
 pub mod internal_tags;

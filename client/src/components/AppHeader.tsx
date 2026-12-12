@@ -145,6 +145,7 @@ interface Props {
   onAuditPanelToggle: () => void
   onImportWizardClick: () => void
   onNodeRedWizardClick: () => void
+  onInTouchWizardClick: () => void
   onMqttPanelClick: () => void
   onEdrPanelClick: () => void
   onSystemClick: () => void
@@ -272,7 +273,7 @@ export function AppHeader({
   showShortcutsPanel, onToggleShortcutsPanel, shortcutsPanel,
   mode, onSettingsClick, onDataManagerClick, onFlowsClick, onTagsClick, isAdmin, canOperate = isAdmin,
   username, onLogout, onAlarmPanelToggle, onCommandPanelToggle, onExportClick, onShiftHandoverToggle,
-  onSnapshotsClick, onAuditPanelToggle, onImportWizardClick, onNodeRedWizardClick, onMqttPanelClick, onEdrPanelClick, onAssetsClick, onScriptsClick, onSystemClick,
+  onSnapshotsClick, onAuditPanelToggle, onImportWizardClick, onNodeRedWizardClick, onInTouchWizardClick, onMqttPanelClick, onEdrPanelClick, onAssetsClick, onScriptsClick, onSystemClick,
   // Screen tabs
   screens, activeScreen, onTabClick,
   onRenameScreen, onDeleteScreen, onAddScreen,
@@ -312,6 +313,7 @@ export function AppHeader({
       { label: 'System', icon: Icons.settings, onClick: onSystemClick, active: true, activeColor: 'green' },
       { label: 'Import Data', icon: Icons.upload, onClick: onImportWizardClick },
       { label: 'Node-RED Import', icon: Icons.layers, onClick: onNodeRedWizardClick },
+      { label: 'InTouch Import', icon: Icons.upload, onClick: onInTouchWizardClick },
       { label: 'MQTT Broker', icon: Icons.mail, onClick: onMqttPanelClick },
       { label: 'EDR Compat', icon: Icons.shield, onClick: onEdrPanelClick },
     )
@@ -658,6 +660,9 @@ export function AppHeader({
                 </button>
                 <button style={drawerItemStyle} onClick={() => { closeDrawer(); onNodeRedWizardClick(); }}>
                   {Icons.layers}<span>Node-RED Import</span>
+                </button>
+                <button style={drawerItemStyle} onClick={() => { closeDrawer(); onInTouchWizardClick(); }}>
+                  {Icons.upload}<span>InTouch Import</span>
                 </button>
                 <button style={drawerItemStyle} onClick={() => { closeDrawer(); onMqttPanelClick(); }}>
                   {Icons.mail}<span>MQTT Broker</span>

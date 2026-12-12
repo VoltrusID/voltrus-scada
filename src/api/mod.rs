@@ -34,6 +34,7 @@ mod generators;
 pub(crate) mod hardware_cert;
 #[cfg(feature = "iec104")]
 mod iec104_devices;
+mod import_intouch;
 mod import_nodered;
 mod integration;
 mod layouts;
@@ -1845,6 +1846,10 @@ pub fn create_router(state: AppState) -> Router {
     let import_router = Router::new()
         .route("/api/v1/import/csv", post(csv_import::import_csv))
         .route("/api/v1/project/import", post(project::import_project))
+        .route(
+            "/api/v1/import/intouch",
+            post(import_intouch::import_intouch),
+        )
         .route("/api/v1/import/excel", post(excel_import::import_excel))
         .layer(DefaultBodyLimit::max(50 * 1024 * 1024)) // 50MB for file upload
         .layer(middleware::from_fn(admin_only_middleware))

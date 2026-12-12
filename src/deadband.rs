@@ -16,6 +16,10 @@
 //!   nothing changed, so a flat line still has points and a gap in the trend
 //!   always means "no data" rather than "no change".
 //!
+//! * `history_enabled: false` stores nothing for the tag: it is live only
+//!   (alarms, screens and the tag API still see every value). It wins over
+//!   the keys above.
+//!
 //! Tags without `history_deadband` are stored as before, with one exception
 //! that applies to every tag: a sample identical to the last stored one in
 //! both timestamp and value (the persistence loop re-reads the cache of a
@@ -42,6 +46,8 @@ pub type Record = (String, i64, String, f64);
 pub enum DeadbandKind {
     Absolute,
     Percent,
+    /// `history_enabled: false`: nothing is stored.
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,8 +59,16 @@ pub struct HistoryRule {
 
 impl HistoryRule {
     /// Read the rule from a tag's `source_config`. `None` when the tag has no
-    /// `history_deadband` (or one that is negative or not a number).
+    /// `history_deadband` (or one that is negative or not a number) and does
+    /// not switch history off.
     pub fn from_source_config(config: &serde_json::Value) -> Option<Self> {
+        if config.get("history_enabled").and_then(|v| v.as_bool()) == Some(false) {
+            return Some(Self {
+                kind: DeadbandKind::Off,
+                deadband: 0.0,
+                max_interval_secs: None,
+            });
+        }
         let deadband = config.get("history_deadband")?.as_f64()?;
         if !deadband.is_finite() || deadband < 0.0 {
             return None;
@@ -82,6 +96,7 @@ impl HistoryRule {
         match self.kind {
             DeadbandKind::Absolute => self.deadband,
             DeadbandKind::Percent => self.deadband / 100.0 * last_stored.abs(),
+            DeadbandKind::Off => f64::INFINITY,
         }
     }
 }
@@ -162,6 +177,9 @@ impl HistoryFilter {
     /// becomes the tag's last stored sample.
     fn offer(&mut self, device: &str, ts: i64, metric: &str, value: f64) -> bool {
         let rule = get(&self.rules, device, metric).copied();
+        if rule.is_some_and(|r| r.kind == DeadbandKind::Off) {
+            return false;
+        }
         let state = get_mut(&mut self.tags, device, metric);
         let store = match state.stored {
             None => true,
@@ -275,6 +293,25 @@ mod tests {
         assert_eq!(
             f.filter(vec![rec(5, 12.0), rec(6, 12.3)]),
             vec![rec(6, 12.3)]
+        );
+    }
+
+    #[test]
+    fn history_off_stores_nothing_and_wins_over_a_deadband() {
+        let rule = HistoryRule::from_source_config(&serde_json::json!({
+            "history_enabled": false, "history_deadband": 0.0,
+        }))
+        .unwrap();
+        assert_eq!(rule.kind, DeadbandKind::Off);
+        let mut f = filter_with(rule);
+        assert!(f.filter(vec![rec(1, 1.0), rec(2, 5.0)]).is_empty());
+        // Other tags are untouched.
+        let other = ("dev".to_string(), 1, "other".to_string(), 1.0);
+        assert_eq!(f.filter(vec![other.clone()]), vec![other]);
+        // `history_enabled: true` is the default: no rule at all.
+        assert_eq!(
+            HistoryRule::from_source_config(&serde_json::json!({"history_enabled": true})),
+            None
         );
     }
 

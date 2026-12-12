@@ -194,7 +194,7 @@ mod tests {
             .await
             .unwrap();
         storage
-            .create_s7_tag(device, "PLC1", "DB1.DBD0", "temp", "", "real")
+            .create_s7_tag(device, "PLC1", "DB1.DBD0", "temp", "", "real", None)
             .await
             .unwrap();
         let ds = storage
@@ -220,7 +220,7 @@ mod tests {
             .await
             .unwrap();
         storage
-            .create_s7_tag(device, "PLC1", "DB1.DBD0", "temp", "", "real")
+            .create_s7_tag(device, "PLC1", "DB1.DBD0", "temp", "", "real", None)
             .await
             .unwrap();
         let ds = storage
