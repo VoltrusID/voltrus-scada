@@ -25,6 +25,15 @@ below for product comparisons do not apply to them.
 | [Lose nothing](lose-nothing.md) | `kill -9` three times, the database file locked, the MQTT broker cut | values, alarms and MQTT messages kept against what the simulated machine served; screen latency before and after | v0.59.0 and v0.60.0 | 2026-12-12 |
 | [Driver isolation](driver-isolation.md) | the Modbus driver process killed (`kill -9`) and hung (SIGSTOP) | time until values come back; screen latency in-process and isolated | v0.61.0 | 2026-12-12 |
 
+## Storage
+
+Where Voltrus keeps its history: its own SQLite historian against external stores it could write to.
+Storage engines, not SCADA products.
+
+| Report | What is written | What is measured | Stores | Date |
+|---|---|---|---|---|
+| [History stores](historian-sinks.md) | 24 h of 1,000 tags at 1 s; then 10,000 tags/s live | load rate and CPU per sample, bytes per sample after compression, six trend queries, live write latency and server CPU | Voltrus SQLite historian, TimescaleDB 2.32, QuestDB 10.3 | 2026-12-12 |
+
 ## Rules for these reports
 
 - **Same method for every product compared.** Same harness, same machine, same simulator, same
