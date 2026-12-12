@@ -1,6 +1,25 @@
 import type { WidgetManifest, ScadaWidgetType, WidgetRegistryEntry } from './types'
+import { IMAGE_SCHEMA, SHAPE_SCHEMA, TEXT_SCHEMA } from '../parts.ts'
 
 const manifests: Record<ScadaWidgetType, WidgetManifest> = {
+  // Drawing parts (docs/screen-format.md): no tag of their own; every property can be bound.
+  shape: {
+    type: 'shape', displayName: 'Shape', icon: '▭', defaultWidth: 160, defaultHeight: 100,
+    minBindings: 0, maxBindings: 0, compatibleDataTypes: [], configSchema: SHAPE_SCHEMA,
+  },
+  text: {
+    type: 'text', displayName: 'Text', icon: 'A', defaultWidth: 200, defaultHeight: 40,
+    minBindings: 0, maxBindings: 0, compatibleDataTypes: [], configSchema: TEXT_SCHEMA,
+  },
+  image: {
+    type: 'image', displayName: 'Image', icon: '🖼', defaultWidth: 200, defaultHeight: 150,
+    minBindings: 0, maxBindings: 0, compatibleDataTypes: [], configSchema: IMAGE_SCHEMA,
+  },
+  // The screen settings row (scada2/screen.ts); never drawn, never in the palette.
+  screen: {
+    type: 'screen', displayName: 'Screen', icon: '▣', defaultWidth: 1920, defaultHeight: 1080,
+    minBindings: 0, maxBindings: 0, compatibleDataTypes: [], configSchema: [],
+  },
   // HMI library symbol; which one is in config.symbol. Placed from the Symbols tab, not the tag picker.
   symbol: {
     type: 'symbol',

@@ -54,6 +54,10 @@ import './widgets/MultiTrendWidget'
 import './widgets/AnnunciatorWidget'
 import './widgets/PIDFaceplateWidget'
 import './widgets/ProgressBarWidget'
+import './widgets/ShapeWidget'
+import './widgets/TextWidget'
+import './widgets/ImageWidget'
+import { PopupLayer, ScreenHostProvider } from './ScreenHost'
 
 interface Props {
   sensors: SensorConfig[]
@@ -78,6 +82,10 @@ interface Props {
   screenName?: string
   /** Open the phone app pairing page (the phone view's alarm hint links to it). */
   onPairPhone?: () => void
+  /** A click action opens a replace screen: show that screen. */
+  onNavigateScreen?: (id: string) => void
+  /** Every tag (actions and popup screens may name tags this screen does not list); default `sensors`. */
+  allSensors?: SensorConfig[]
 }
 
 type Selection = { kind: 'widget' | 'connection'; id: string } | null
@@ -114,7 +122,7 @@ const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2]
 
 export const ScadaView: React.FC<Props> = ({
   sensors, activeScreen, scadaEquipment, scadaConnections, loaded,
-  onSave, onSensorClick, isAdmin, toolbarSlotSetter, onOpenDesigner, onEditModeChange, screenName, onPairPhone,
+  onSave, onSensorClick, isAdmin, toolbarSlotSetter, onOpenDesigner, onEditModeChange, screenName, onPairPhone, onNavigateScreen, allSensors,
 }) => {
   const { canOperate } = useRole()
   const { t } = useTranslation()
@@ -477,6 +485,7 @@ export const ScadaView: React.FC<Props> = ({
   const isActivatable = (w: WidgetInstance) => opensFaceplate(w) || (w.sensorId != null && !CONTROL_TYPES.has(w.type))
 
   return (
+    <ScreenHostProvider screen={activeScreen} sensors={allSensors ?? sensors} canOperate={canOperate} onNavigate={onNavigateScreen} preview={activeScreen.startsWith('preview:')}>
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <div style={{ flex: 1, position: 'relative', minHeight: 420 }}>
         {editMode && (
@@ -522,6 +531,7 @@ export const ScadaView: React.FC<Props> = ({
             isActivatable={isActivatable}
             onClickEmpty={() => { setSelection(null); setConnectFrom(null); setFaceplateId(null) }}
             onPointerMove={editMode && connectFrom ? (x, y) => setPointer({ x, y }) : undefined}
+            overlay={editMode ? undefined : (stage, s) => <PopupLayer sensors={allSensors ?? sensors} stage={stage} scale={s} />}
           >
             <ConnectionLayer
               widgets={layout.widgets}
@@ -657,6 +667,7 @@ export const ScadaView: React.FC<Props> = ({
       </div>
       {!editMode && <AlarmBanner />}
     </div>
+    </ScreenHostProvider>
   )
 }
 

@@ -1973,7 +1973,7 @@ pub fn hit_widget(layout: &Layout, x: f64, y: f64) -> Option<usize> {
     layout
         .widgets
         .iter()
-        .rposition(|widget| Rect::of(widget).contains(x, y))
+        .rposition(|widget| !widget.is_screen_settings() && Rect::of(widget).contains(x, y))
 }
 
 fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {

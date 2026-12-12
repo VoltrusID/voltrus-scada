@@ -1737,6 +1737,9 @@ fn paint_wire(canvas: &mut Canvas<'_>, stage: &Xf, wire: &Wire, t: f32) {
 
 fn paint_item(canvas: &mut Canvas<'_>, stage: &Xf, item: &Item, t: f32, focused: bool) {
     let widget = &item.widget;
+    if widget.is_screen_settings() {
+        return;
+    }
     #[allow(clippy::cast_possible_truncation)]
     let (x, y, w, h) = (
         widget.x as f32,

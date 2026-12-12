@@ -16,7 +16,7 @@ export function propertiesOf(w: Pick<WidgetInstance, 'type' | 'config'>): Config
   // Labels without a schema field still bind: the faceplate title and saved name read config.label.
   const out = [...schema]
   if (!out.some(f => f.key === 'label')) out.unshift({ key: 'label', label: 'Label', type: 'string', default: '' })
-  for (const c of COMMON_PROPS) out.push({ key: c.key, label: c.label, type: c.type as ConfigFieldDef['type'], default: c.default })
+  for (const c of COMMON_PROPS) out.push({ ...c, type: c.type as ConfigFieldDef['type'] })
   return out
 }
 

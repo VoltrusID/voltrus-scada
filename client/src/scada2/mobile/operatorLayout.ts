@@ -115,7 +115,9 @@ export function classify(w: WidgetInstance, opts: GenerateOptions = {}): MobileK
   const t = w.type as string
   const c = w.config ?? {}
   if (t === 'area') return 'area'
-  if (t === 'pipe') return 'decoration'
+  // Drawing parts and the screen settings row are decoration; a text part with a bound text or value reads like a label.
+  if (t === 'pipe' || t === 'shape' || t === 'image' || t === 'screen') return 'decoration'
+  if (t === 'text') return c.bindings && (c.bindings.text || c.bindings.value) ? 'note' : 'decoration'
   if (t === 'label') return bound(w) ? 'value' : hasBindings(c) ? 'note' : 'decoration'
   if (SYMBOL_TYPES.has(t)) {
     const key = t === 'symbol' ? String(c.symbol ?? '') : t
@@ -135,7 +137,7 @@ export function classify(w: WidgetInstance, opts: GenerateOptions = {}): MobileK
 
 /** What a dropped component becomes when an engineer shows it anyway. */
 function shownKind(w: WidgetInstance): MobileKind | null {
-  return w.type === 'label' ? 'note' : null
+  return w.type === 'label' || w.type === 'text' ? 'note' : null
 }
 
 interface Box { x: number; y: number; width: number; height: number; id: string }

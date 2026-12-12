@@ -274,6 +274,12 @@ pub struct Widget {
 }
 
 impl Widget {
+    /// The screen settings row (`equipment_type: screen`, docs/screen-format.md):
+    /// kept and saved, never drawn or picked.
+    pub fn is_screen_settings(&self) -> bool {
+        matches!(&self.kind, WidgetKind::Other(kind) if kind == "screen")
+    }
+
     /// The primary tag.
     pub fn tag(&self) -> Option<i64> {
         self.tags.first().copied()

@@ -20,6 +20,8 @@
 // - Evaluation never throws on runtime values (division by zero, bad
 //   decimals...): it gives null. Malformed or oversized source fails to parse.
 
+import { formatValue } from '../scada2/format.ts'
+
 export type Value = number | string | boolean | null
 
 export type Node =
@@ -95,6 +97,7 @@ export const FUNCTIONS: Record<string, { min: number; max: number; doc: string }
   bit: { min: 2, max: 2, doc: 'bit(x, n): bit n (0-52) of an integer, two\'s complement for negatives' },
   scale: { min: 5, max: 5, doc: 'scale(x, inLo, inHi, outLo, outHi)' },
   text: { min: 1, max: 2, doc: 'text(x, decimals?)' },
+  format: { min: 2, max: 2, doc: 'format("%.1f m³/h", x): printf-style (d f e g x o b s)' },
 }
 
 // Precedence climbing: higher binds tighter.
@@ -274,6 +277,7 @@ export function evaluate(n: Node, tag: (ref: string) => number | null): Value {
         if (args.length > 1 && typeof v === 'number' && Number.isFinite(v)) return v.toFixed(decimals(args[1] == null ? 0 : num(args[1])))
         return String(v)
       }
+      if (n.fn === 'format') return typeof args[0] === 'string' ? formatValue(args[0], args[1]) : null
       if (args.some(a => a == null)) return null
       const xs = args.map(num)
       switch (n.fn) {

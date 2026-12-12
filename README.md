@@ -71,6 +71,10 @@ from source.
   setting; clicking a live value opens a multi-pen trend with one autoscaled
   axis per pen; equipment symbols open reusable faceplates defined once and
   mapped to each symbol's own tags ([docs/screens.md](docs/screens.md)).
+  Screens can be drawn from free parts too (shapes, styled text, images),
+  open other screens as popups, act on clicks (open, write, enter a number,
+  run a script) and animate any part from tags, on a design size of their own
+  that scales to the window ([docs/screen-format.md](docs/screen-format.md)).
 * **Alarms:** warning and critical thresholds (zero and negative limits too),
   priorities, shelving, deadband, on and off delay, acknowledgement, alarm
   analytics with a chatter count per tag, a suggested on-delay and deadband

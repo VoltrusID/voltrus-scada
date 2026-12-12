@@ -12,6 +12,8 @@
 
 import type { ConnectionInstance, WidgetInstance } from '../scada2/widgets/types'
 import type { ScadaLayoutState } from '../scada2/engine/widgetState'
+import { pointsOf, scalePoints, scalesPoints } from '../scada2/parts.ts'
+import { isScreenRow, screenRow, screenSettings, SCREEN_ROW_ID, type ScreenSettings } from '../scada2/screen.ts'
 
 export type Doc = ScadaLayoutState
 
@@ -78,6 +80,11 @@ function patchWidget(w: WidgetInstance, p: Patch): WidgetInstance {
       if (v === undefined) { if (k in config) { delete config[k]; changed = true } } else if (!sameValue(config[k], v)) { config[k] = v; changed = true }
     }
     next.config = config
+  }
+  // A shape drawn from points keeps its drawing inside the box: a resize scales the points
+  // (unless the patch brings its own).
+  if (changed && scalesPoints(w) && !(p.config && 'points' in p.config) && (next.width !== w.width || next.height !== w.height)) {
+    next.config = { ...next.config, points: scalePoints(pointsOf(w.config), w, next) }
   }
   return changed ? next : w
 }
@@ -222,8 +229,27 @@ export const intersects = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x +
 
 /** Widgets a marquee touches (locked ones are skipped). */
 export function marqueeSelect(doc: Doc, box: Box): string[] {
-  return expandToGroups(doc, doc.widgets.filter(w => !isLocked(w) && intersects(w, box)).map(w => w.id))
+  return expandToGroups(doc, doc.widgets.filter(w => !isScreenRow(w) && !isLocked(w) && intersects(w, box)).map(w => w.id))
 }
+
+// ── Screen settings (the `__screen` row, scada2/screen.ts) ──
+
+/**
+ * The edit that sets the screen's settings: a patch of its row, or adding the
+ * row when the screen has none yet (it is never drawn, so its place in the
+ * stacking order does not matter). One undoable step like any other edit.
+ */
+export function screenEdit(doc: Doc, next: Partial<ScreenSettings>): Edit | null {
+  const cur = screenSettings(doc.widgets)
+  const row = screenRow({ ...cur, ...next })
+  const existing = doc.widgets.find(isScreenRow)
+  if (!existing) return { type: 'add', widgets: [row] }
+  const config: Record<string, any> = {}
+  for (const k of new Set([...Object.keys(existing.config ?? {}), ...Object.keys(row.config)])) config[k] = row.config[k]
+  return { type: 'patch', patches: { [existing.id]: { x: row.x, y: row.y, width: row.width, height: row.height, config } } }
+}
+
+export { SCREEN_ROW_ID }
 
 const pick = (doc: Doc, ids: string[]) => doc.widgets.filter(w => ids.includes(w.id))
 

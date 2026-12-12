@@ -1,0 +1,812 @@
+# A made-up tank, pump and valve drawn from screen parts (docs/screen-format.md).
+# Import: voltrus project import examples/screen-parts/tank-pump.yaml (merge).
+format: voltrus-project/1
+images:
+- {id: c343a81a9e08b1ba27ac5bd1891404d6e4fd8e6b71feea7d757053b3a49d064e, name: drop.png, mime: image/png, data: iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA7UlEQVR42u2asQ3DMAwEtVH2cOU2Q3g8jxbDnQOkShEjlvT/FGkKYH/3bCRSpeQpZZqfR0u5BTcXOQN5bfulMhPpga6RkcD3gv8TcQNOFVHDQyWs4GESlvC/JNzBN0sg4R/L+impBDJ5lMC3hDx9aRcY6cu6wExf0gVm+vQuKNKndiGMABseLQEVuAqPkIAL1ML3SqQAAr5HIgVQ8K0SKZACLIFaCQsB+F3IKv3TG6kXAeiDxjx9qy7AH/bKLtBGK+yLHXWsMtpUbojp3K3no7DptMvxuvsFR4gVU4glX5g1a4hFd5ivBmE+e4xw3u4Y0ZzfuxgEAAAAAElFTkSuQmCC}
+tags:
+- key: t100_level
+  device: internal
+  name: Tank T-100 level
+  unit: '%'
+  min: 0.0
+  max: 100.0
+  source_type: internal
+  alarm: {warn: 85.0, crit: 95.0}
+  write: {writable: true, min: 0.0, max: 100.0}
+- key: p100_run
+  device: internal
+  name: Pump P-100 run
+  unit: ''
+  min: 0.0
+  max: 1.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 1.0}
+- key: p100_fault
+  device: internal
+  name: Pump P-100 fault
+  unit: ''
+  min: 0.0
+  max: 1.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 1.0}
+- key: v100_pos
+  device: internal
+  name: Valve V-100 position
+  unit: '%'
+  min: 0.0
+  max: 100.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 100.0}
+- key: v100_sp
+  device: internal
+  name: Valve V-100 setpoint
+  unit: '%'
+  min: 0.0
+  max: 100.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 100.0}
+- key: ft100_flow
+  device: internal
+  name: Flow FT-100
+  unit: m³/h
+  min: 0.0
+  max: 200.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 200.0}
+- key: mixer_angle
+  device: internal
+  name: Mixer M-100 blade angle
+  unit: °
+  min: 0.0
+  max: 360.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 360.0}
+- key: local_mode
+  device: internal
+  name: Pump P-100 local mode
+  unit: ''
+  min: 0.0
+  max: 1.0
+  source_type: internal
+  write: {writable: true, min: 0.0, max: 1.0}
+screens:
+- id: tank_area
+  name: Tank area
+  scada:
+    equipment:
+    - equipment_id: __screen
+      equipment_type: screen
+      x: 0
+      y: 0
+      width: 1280
+      height: 720
+      config: {kind: replace, z: 0}
+    - equipment_id: title
+      equipment_type: text
+      x: 40
+      y: 24
+      width: 700
+      height: 40
+      config: {text: Water transfer · Tank T-100, fontSize: 26, fontWeight: bold, color: '#1f2328', z: 1}
+    - equipment_id: subtitle
+      equipment_type: text
+      x: 40
+      y: 62
+      width: 700
+      height: 24
+      config: {text: Demo plant drawn from screen parts (made-up equipment), fontSize: 14, color: '#5b636e', z: 2}
+    - equipment_id: logo
+      equipment_type: image
+      x: 1192
+      y: 24
+      width: 48
+      height: 48
+      config: {image: c343a81a9e08b1ba27ac5bd1891404d6e4fd8e6b71feea7d757053b3a49d064e, fit: contain, z: 3}
+    - equipment_id: area
+      equipment_type: shape
+      x: 30
+      y: 100
+      width: 1220
+      height: 580
+      config: {shape: round_rect, radius: 6, fill: '#e9ecef', stroke: '#c4c9cf', strokeWidth: 1, z: 4}
+    - equipment_id: tank
+      equipment_type: shape
+      x: 120
+      y: 170
+      width: 200
+      height: 340
+      config:
+        label: T-100
+        shape: round_rect
+        radius: 18
+        fill: '#3f78bd'
+        fillBackground: '#f5f6f8'
+        stroke: '#4a5059'
+        strokeWidth: 3
+        fillPercent: 100
+        bindings:
+          fillPercent: {kind: tag, tag: internal/t100_level}
+        z: 5
+    - equipment_id: tick25
+      equipment_type: shape
+      x: 300
+      y: 424.0
+      width: 20
+      height: 2
+      config:
+        shape: line
+        points:
+        - [0, 1]
+        - [20, 1]
+        stroke: '#4a5059'
+        strokeWidth: 2
+        z: 6
+    - equipment_id: tick25_t
+      equipment_type: text
+      x: 326
+      y: 415.0
+      width: 40
+      height: 20
+      config: {text: 25 %, fontSize: 12, color: '#5b636e', z: 7}
+    - equipment_id: tick50
+      equipment_type: shape
+      x: 300
+      y: 339.0
+      width: 20
+      height: 2
+      config:
+        shape: line
+        points:
+        - [0, 1]
+        - [20, 1]
+        stroke: '#4a5059'
+        strokeWidth: 2
+        z: 8
+    - equipment_id: tick50_t
+      equipment_type: text
+      x: 326
+      y: 330.0
+      width: 40
+      height: 20
+      config: {text: 50 %, fontSize: 12, color: '#5b636e', z: 9}
+    - equipment_id: tick75
+      equipment_type: shape
+      x: 300
+      y: 254.0
+      width: 20
+      height: 2
+      config:
+        shape: line
+        points:
+        - [0, 1]
+        - [20, 1]
+        stroke: '#4a5059'
+        strokeWidth: 2
+        z: 10
+    - equipment_id: tick75_t
+      equipment_type: text
+      x: 326
+      y: 245.0
+      width: 40
+      height: 20
+      config: {text: 75 %, fontSize: 12, color: '#5b636e', z: 11}
+    - equipment_id: tank_name
+      equipment_type: text
+      x: 120
+      y: 520
+      width: 200
+      height: 26
+      config: {text: T-100, align: center, fontWeight: bold, fontSize: 18, color: '#1f2328', z: 12}
+    - equipment_id: tank_level
+      equipment_type: text
+      x: 120
+      y: 546
+      width: 200
+      height: 26
+      config:
+        text: —
+        value: ''
+        format: '%.1f %%'
+        align: center
+        fontSize: 16
+        fontFamily: monospace
+        bindings:
+          value: {kind: tag, tag: internal/t100_level}
+        color: '#1f2328'
+        z: 13
+    - equipment_id: tank_high
+      equipment_type: text
+      x: 140
+      y: 136
+      width: 160
+      height: 26
+      config:
+        text: HIGH LEVEL
+        align: center
+        fontWeight: bold
+        fontSize: 14
+        color: '#ffffff'
+        background: '#c62828'
+        blinkColor: '#ffffff'
+        blinkSpeed: medium
+        bindings:
+          visible: {kind: expr, expr: '{internal/t100_level} > 85'}
+          blink: {kind: expr, expr: '{internal/t100_level} > 85'}
+        z: 14
+    - equipment_id: suction
+      equipment_type: shape
+      x: 320
+      y: 470
+      width: 180
+      height: 20
+      config:
+        shape: polyline
+        points:
+        - [0, 10]
+        - [180, 10]
+        stroke: '#8d939b'
+        strokeWidth: 10
+        z: 15
+    - equipment_id: discharge
+      equipment_type: shape
+      x: 590
+      y: 330
+      width: 520
+      height: 160
+      config:
+        shape: polyline
+        points:
+        - [0, 150]
+        - [60, 150]
+        - [60, 10]
+        - [520, 10]
+        stroke: '#8d939b'
+        strokeWidth: 10
+        z: 16
+    - equipment_id: flow_dash
+      equipment_type: shape
+      x: 590
+      y: 330
+      width: 520
+      height: 160
+      config:
+        shape: polyline
+        points:
+        - [0, 150]
+        - [60, 150]
+        - [60, 10]
+        - [520, 10]
+        stroke: '#3f78bd'
+        strokeWidth: 4
+        dash: dash
+        bindings:
+          visible: {kind: expr, expr: '{internal/p100_run} > 0 && {internal/v100_pos} > 0'}
+        z: 17
+    - equipment_id: pump_body
+      equipment_type: shape
+      x: 500
+      y: 430
+      width: 100
+      height: 100
+      config:
+        group: g_pump
+        label: Pump P-100
+        actions:
+        - {do: open, screen: pump_p100, as: popup}
+        shape: ellipse
+        strokeWidth: 3
+        stroke: '#4a5059'
+        fill: '#ffffff'
+        blinkStroke: '#c62828'
+        blinkFill: '#f6c9c9'
+        bindings:
+          fill:
+            kind: map
+            expr: '{internal/p100_run}'
+            cases:
+            - {op: '>=', v: 1, out: '#4a5059'}
+            else: '#ffffff'
+          blink: {kind: tag, tag: internal/p100_fault}
+        z: 18
+    - equipment_id: pump_arrow
+      equipment_type: shape
+      x: 525
+      y: 455
+      width: 50
+      height: 50
+      config:
+        group: g_pump
+        label: Pump P-100
+        actions:
+        - {do: open, screen: pump_p100, as: popup}
+        shape: polygon
+        points:
+        - [0, 0]
+        - [50, 25]
+        - [0, 50]
+        strokeWidth: 2
+        stroke: '#4a5059'
+        fill: '#ffffff'
+        bindings:
+          fill:
+            kind: map
+            expr: '{internal/p100_run}'
+            cases:
+            - {op: '>=', v: 1, out: '#ffffff'}
+            else: '#d5d9de'
+        z: 19
+    - equipment_id: pump_name
+      equipment_type: text
+      x: 470
+      y: 540
+      width: 160
+      height: 24
+      config: {text: P-100, align: center, fontWeight: bold, fontSize: 16, color: '#1f2328', z: 20}
+    - equipment_id: pump_state
+      equipment_type: text
+      x: 470
+      y: 562
+      width: 160
+      height: 22
+      config:
+        text: STOPPED
+        align: center
+        fontSize: 13
+        color: '#5b636e'
+        bindings:
+          text:
+            kind: map
+            expr: '{internal/p100_fault} * 2 + {internal/p100_run}'
+            cases:
+            - {op: '>=', v: 2, out: FAULT}
+            - {op: ==, v: 1, out: RUNNING}
+            else: STOPPED
+          color:
+            kind: map
+            expr: '{internal/p100_fault}'
+            cases:
+            - {op: '>=', v: 1, out: '#c62828'}
+            else: '#5b636e'
+        z: 21
+    - equipment_id: valve_l
+      equipment_type: shape
+      x: 820
+      y: 310
+      width: 40
+      height: 40
+      config:
+        group: g_valve
+        label: Valve V-100
+        stroke: '#4a5059'
+        strokeWidth: 3
+        fill: '#ffffff'
+        bindings:
+          fill:
+            kind: map
+            expr: '{internal/v100_pos}'
+            cases:
+            - {op: '>', v: 0, out: '#4a5059'}
+            else: '#ffffff'
+        shape: polygon
+        points:
+        - [0, 0]
+        - [40, 20]
+        - [0, 40]
+        z: 22
+    - equipment_id: valve_r
+      equipment_type: shape
+      x: 860
+      y: 310
+      width: 40
+      height: 40
+      config:
+        group: g_valve
+        label: Valve V-100
+        stroke: '#4a5059'
+        strokeWidth: 3
+        fill: '#ffffff'
+        bindings:
+          fill:
+            kind: map
+            expr: '{internal/v100_pos}'
+            cases:
+            - {op: '>', v: 0, out: '#4a5059'}
+            else: '#ffffff'
+        shape: polygon
+        points:
+        - [40, 0]
+        - [0, 20]
+        - [40, 40]
+        z: 23
+    - equipment_id: valve_stem
+      equipment_type: shape
+      x: 857
+      y: 270
+      width: 6
+      height: 40
+      config:
+        group: g_valve
+        label: Valve V-100
+        stroke: '#4a5059'
+        strokeWidth: 3
+        fill: '#ffffff'
+        bindings:
+          fill:
+            kind: map
+            expr: '{internal/v100_pos}'
+            cases:
+            - {op: '>', v: 0, out: '#4a5059'}
+            else: '#ffffff'
+        shape: line
+        points:
+        - [3, 0]
+        - [3, 40]
+        z: 24
+    - equipment_id: valve_act
+      equipment_type: shape
+      x: 835
+      y: 250
+      width: 50
+      height: 24
+      config:
+        group: g_valve
+        label: Valve V-100
+        stroke: '#4a5059'
+        strokeWidth: 3
+        fill: '#ffffff'
+        bindings:
+          fill:
+            kind: map
+            expr: '{internal/v100_pos}'
+            cases:
+            - {op: '>', v: 0, out: '#4a5059'}
+            else: '#ffffff'
+        shape: round_rect
+        radius: 4
+        z: 25
+    - equipment_id: valve_name
+      equipment_type: text
+      x: 790
+      y: 360
+      width: 140
+      height: 24
+      config: {text: V-100, align: center, fontWeight: bold, fontSize: 16, color: '#1f2328', z: 26}
+    - equipment_id: valve_bar_bg
+      equipment_type: shape
+      x: 800
+      y: 390
+      width: 120
+      height: 12
+      config: {shape: rect, fill: '#ffffff', stroke: '#4a5059', strokeWidth: 1, z: 27}
+    - equipment_id: valve_bar
+      equipment_type: shape
+      x: 800
+      y: 390
+      width: 120
+      height: 12
+      config:
+        shape: rect
+        fill: '#3f78bd'
+        stroke: none
+        originX: 0
+        bindings:
+          scaleX: {kind: expr, expr: 'clamp({internal/v100_pos} / 100, 0, 1)'}
+        z: 28
+    - equipment_id: valve_pos
+      equipment_type: text
+      x: 800
+      y: 404
+      width: 120
+      height: 22
+      config:
+        text: —
+        value: ''
+        format: open %.0f %%
+        align: center
+        fontSize: 13
+        bindings:
+          value: {kind: tag, tag: internal/v100_pos}
+        color: '#1f2328'
+        z: 29
+    - equipment_id: sp_label
+      equipment_type: text
+      x: 780
+      y: 470
+      width: 180
+      height: 24
+      config: {text: Valve setpoint, fontSize: 14, color: '#5b636e', z: 30}
+    - equipment_id: sp_value
+      equipment_type: shape
+      x: 780
+      y: 496
+      width: 120
+      height: 34
+      config:
+        shape: round_rect
+        radius: 4
+        fill: '#ffffff'
+        stroke: '#4a5059'
+        strokeWidth: 1
+        label: Valve setpoint
+        actions:
+        - {do: input, tag: internal/v100_sp, min: 0, max: 100, decimals: 0, prompt: V-100 setpoint (0-100 %)}
+        z: 31
+    - equipment_id: sp_text
+      equipment_type: text
+      x: 780
+      y: 496
+      width: 120
+      height: 34
+      config:
+        text: —
+        value: ''
+        format: '%.0f %%'
+        align: center
+        fontSize: 18
+        fontFamily: monospace
+        bindings:
+          value: {kind: tag, tag: internal/v100_sp}
+        color: '#1f2328'
+        z: 32
+    - equipment_id: sp_track
+      equipment_type: shape
+      x: 920
+      y: 506
+      width: 200
+      height: 14
+      config: {shape: round_rect, radius: 7, fill: '#ffffff', stroke: '#4a5059', strokeWidth: 1, z: 33}
+    - equipment_id: sp_knob
+      equipment_type: shape
+      x: 912
+      y: 498
+      width: 30
+      height: 30
+      config:
+        shape: ellipse
+        fill: '#4a5059'
+        stroke: '#ffffff'
+        strokeWidth: 2
+        label: Setpoint slider
+        slider: {tag: internal/v100_sp, axis: x, min: 0, max: 100, travel: 184}
+        z: 34
+    - equipment_id: ft_bubble
+      equipment_type: shape
+      x: 1010
+      y: 240
+      width: 60
+      height: 60
+      config: {shape: ellipse, fill: '#ffffff', stroke: '#4a5059', strokeWidth: 2, z: 35}
+    - equipment_id: ft_tag
+      equipment_type: text
+      x: 1010
+      y: 240
+      width: 60
+      height: 60
+      config: {text: 'FT
+
+          100', align: center, fontSize: 13, fontWeight: bold, wrap: true, color: '#1f2328', z: 36}
+    - equipment_id: ft_value
+      equipment_type: text
+      x: 960
+      y: 300
+      width: 160
+      height: 26
+      config:
+        text: —
+        value: ''
+        format: '%.1f m³/h'
+        align: center
+        fontSize: 16
+        fontFamily: monospace
+        bindings:
+          value: {kind: tag, tag: internal/ft100_flow}
+        color: '#1f2328'
+        z: 37
+    - equipment_id: outlet
+      equipment_type: text
+      x: 1110
+      y: 330
+      width: 120
+      height: 24
+      config: {text: to process ▸, fontSize: 13, color: '#5b636e', z: 38}
+    - equipment_id: mix_hub
+      equipment_type: shape
+      x: 205
+      y: 330
+      width: 30
+      height: 30
+      config: {shape: ellipse, fill: '#4a5059', stroke: none, z: 39}
+    - equipment_id: mix_blade
+      equipment_type: shape
+      x: 160
+      y: 337
+      width: 120
+      height: 16
+      config:
+        shape: round_rect
+        radius: 6
+        fill: '#ffffff'
+        stroke: '#4a5059'
+        strokeWidth: 2
+        bindings:
+          rotateBy: {kind: tag, tag: internal/mixer_angle}
+        z: 40
+    - equipment_id: mode
+      equipment_type: text
+      x: 470
+      y: 600
+      width: 160
+      height: 22
+      config:
+        text: REMOTE
+        align: center
+        fontSize: 12
+        color: '#ffffff'
+        background: '#5b636e'
+        bindings:
+          text:
+            kind: map
+            expr: '{internal/local_mode}'
+            cases:
+            - {op: '>=', v: 1, out: LOCAL}
+            else: REMOTE
+        z: 41
+- id: pump_p100
+  name: Pump P-100
+  scada:
+    equipment:
+    - equipment_id: __screen
+      equipment_type: screen
+      x: 470
+      y: 200
+      width: 360
+      height: 230
+      config: {kind: popup, modal: true, title: Pump P-100, z: 0}
+    - equipment_id: st
+      equipment_type: text
+      x: 20
+      y: 14
+      width: 320
+      height: 28
+      config:
+        text: STOPPED
+        fontSize: 20
+        fontWeight: bold
+        bindings:
+          text:
+            kind: map
+            expr: '{internal/p100_fault} * 2 + {internal/p100_run}'
+            cases:
+            - {op: '>=', v: 2, out: FAULT}
+            - {op: ==, v: 1, out: RUNNING}
+            else: STOPPED
+          color:
+            kind: map
+            expr: '{internal/p100_fault}'
+            cases:
+            - {op: '>=', v: 1, out: '#c62828'}
+            else: '#1f2328'
+        color: '#1f2328'
+        z: 1
+    - equipment_id: flow
+      equipment_type: text
+      x: 20
+      y: 46
+      width: 320
+      height: 24
+      config:
+        text: —
+        value: ''
+        format: Flow %.1f m³/h
+        fontSize: 15
+        fontFamily: monospace
+        bindings:
+          value: {kind: tag, tag: internal/ft100_flow}
+        color: '#1f2328'
+        z: 2
+    - equipment_id: start_btn
+      equipment_type: shape
+      x: 20
+      y: 90
+      width: 150
+      height: 48
+      config:
+        group: g_start
+        label: Start P-100
+        shape: round_rect
+        radius: 6
+        fill: '#ffffff'
+        stroke: '#4a5059'
+        strokeWidth: 2
+        actions:
+        - {do: write, tag: internal/p100_run, mode: set, confirm: true}
+        bindings:
+          disabled: &id001 {kind: expr, expr: '{internal/local_mode} > 0'}
+          opacity: {kind: expr, expr: '{internal/local_mode} > 0 ? 0.45 : 1'}
+        z: 3
+    - equipment_id: start_txt
+      equipment_type: text
+      x: 20
+      y: 90
+      width: 150
+      height: 48
+      config:
+        group: g_start
+        text: START
+        align: center
+        fontWeight: bold
+        fontSize: 18
+        bindings:
+          opacity: {kind: expr, expr: '{internal/local_mode} > 0 ? 0.45 : 1'}
+        color: '#1f2328'
+        z: 4
+    - equipment_id: stop_btn
+      equipment_type: shape
+      x: 190
+      y: 90
+      width: 150
+      height: 48
+      config:
+        group: g_stop
+        label: Stop P-100
+        shape: round_rect
+        radius: 6
+        fill: '#ffffff'
+        stroke: '#4a5059'
+        strokeWidth: 2
+        actions:
+        - {do: write, tag: internal/p100_run, mode: reset, confirm: true}
+        bindings:
+          disabled: *id001
+          opacity: {kind: expr, expr: '{internal/local_mode} > 0 ? 0.45 : 1'}
+        z: 5
+    - equipment_id: stop_txt
+      equipment_type: text
+      x: 190
+      y: 90
+      width: 150
+      height: 48
+      config:
+        group: g_stop
+        text: STOP
+        align: center
+        fontWeight: bold
+        fontSize: 18
+        bindings:
+          opacity: {kind: expr, expr: '{internal/local_mode} > 0 ? 0.45 : 1'}
+        color: '#1f2328'
+        z: 6
+    - equipment_id: reset_btn
+      equipment_type: text
+      x: 20
+      y: 150
+      width: 150
+      height: 34
+      config:
+        text: Reset fault
+        align: center
+        fontSize: 14
+        background: '#ffffff'
+        label: Reset fault
+        actions:
+        - {do: write, tag: internal/p100_fault, mode: reset}
+        bindings:
+          visible: {kind: tag, tag: internal/p100_fault}
+        color: '#1f2328'
+        z: 7
+    - equipment_id: close
+      equipment_type: text
+      x: 190
+      y: 150
+      width: 150
+      height: 34
+      config:
+        text: Close
+        align: center
+        fontSize: 14
+        background: '#d5d9de'
+        label: Close
+        actions:
+        - {do: close}
+        color: '#1f2328'
+        z: 8

@@ -202,8 +202,9 @@ usual permissions and confirmations.
 
 Not in phase 1: nested groups, rotation handles (rotation is a property), multi
 resize, copy between screens through the system clipboard, connection waypoint
-editing (the old editor does not have it either), screen size other than
-1920×1080, templates (UDT-like parameterised symbols).
+editing (the old editor does not have it either), templates (UDT-like
+parameterised symbols). The screen size became a setting in v0.68.0 (screen
+parts, below).
 
 ## Phase 2: ISA-101 library and equipment types (built)
 
@@ -332,8 +333,8 @@ WTP showcase seeded by `scenarios/wtp-hmi/seed.py`, taken by the smoke run.
 
 ### Still open
 
-* Lines as real polylines (`line` widget with `config.points`, snapping to
-  anchors) replacing the stretched pipe symbols.
+* Snapping lines to symbol anchors (free polylines exist since v0.68.0, as
+  `shape` parts; see screen parts below).
 * Analog indicators from the HP-HMI guidance (moving analog indicator, deviation
   bar, sparkline).
 * The console reading `symbols/*.json`.
@@ -776,6 +777,56 @@ WTP showcase, taken by `scripts/smoke-mobile.sh` (phone: 390×844 at 2×).
   connection returns; the live stream resumes.
 * Web Push for alarms: removed in #36 in favour of the phone app.
 
+## Screen parts, popups, actions and animation (built, v0.68.0)
+
+Free drawing for screens that are not made of ISA-101 symbols (converted
+screens, building and utility graphics, simple panels). The stored format is
+[screen-format.md](screen-format.md); this is what the Designer does with it.
+
+* **Palette › Drawing:** rectangle, rounded rectangle, ellipse, line,
+  polyline, polygon, text and image. Drag one onto the stage or double-click it.
+* **Shapes:** line colour, width and style (solid, dash, dot, dash-dot,
+  dash-dot-dot), fill (or none), corner radius, rotation. A selected line,
+  polyline or polygon shows a handle on every point: drag one to move that
+  point (snaps to whole pixels; Alt: tenths). The Points field takes
+  `x,y x,y …` to add or remove points. Resizing scales the points.
+* **Text:** font family, size, weight, italic, underline, horizontal and
+  vertical alignment, wrap, colour, background; **Value display** binds
+  `value` and shows it through a printf-style `format` (`%.1f m³/h`).
+* **Images:** *Upload* puts a PNG, JPEG, GIF, BMP or WebP into the project's
+  image library (stored once per content); the picker lists the library;
+  scaling stretch, fit, fill or original size; smoothing off for hard pixels.
+* **Animation** (every component, collapsed until used): blink (flash, or
+  alternate colours on shapes and text), blink speed, disabled, move X/Y,
+  width/height factor, rotate by, and the origin they anchor on. Each can be
+  bound like any property: discrete and analog colour thresholds are maps on
+  `fill`, `stroke` or `color`, visibility is `visible`, percent fill is
+  `fillPercent` with a direction and an unfilled colour.
+* **Click actions** (every component): open, close or toggle a screen (as its
+  own kind, replace, overlay or popup, optionally at a position), write (set,
+  reset, toggle, momentary, a value; optionally confirmed), enter a number
+  within limits, run a script (optionally with a text prompt). Each action
+  lists its problems (unknown tag, screen or script). Writes need the operate
+  permission at runtime and go through the write policy.
+* **Slider** (drawing parts): drag along x or y at runtime; the position
+  follows the tag, the release writes it.
+* **Screen settings** (nothing selected): kind (replace, overlay, popup),
+  design size (presets 1920 × 1080 down to 400 × 300, or any 40-7680 px),
+  runtime scaling (fit, stretch, none), popup position, title bar and title,
+  modal, close on a click outside, background. Every change is one undo step
+  and is saved, versioned and published with the screen. The stage, rulers,
+  snapping and the stage edge follow the design size.
+* **Preview** runs actions and opens overlay and popup screens (their
+  published copy); replace screens and scripts are announced, not run, so the
+  preview stays on the screen being edited.
+
+Every part keeps the existing tools: grouping, z-order, lock, align,
+distribute, copy and paste, undo, history, collaboration, phone layout (parts
+are decoration there; a text with a bound text or value reads as a note).
+
+![A tank, pump and valve drawn from parts](images/screen-parts/01-design.webp)
+![Runtime with live values, blinking fault and a popup](images/screen-parts/02-runtime-popup.webp)
+
 ## Migration from the scada2 editor
 
 1. Phase 1 (this branch): Designer beside the old editor. Both read and write the
@@ -823,6 +874,16 @@ WTP showcase, taken by `scripts/smoke-mobile.sh` (phone: 390×844 at 2×).
   the base revision, 409 → overwrite and → load theirs, save made elsewhere while
   editing, the leave guard (Close, screen switch, router navigation), keyboard
   (Ctrl+0, Ctrl+2, Ctrl+P, F5; app shortcuts off), who may open `/designer`.
+* `client/tests/screenParts.test.ts`: value formats, points, presets, point
+  scaling on resize, screen settings row (defaults, round trip, undo, never a
+  part), save/load of parts, runtime scaling, actions (parsing, write values,
+  number entry limits, problems, ref rename), slider maths, animation
+  transform and blink; `client/tests/flow/screenParts.test.tsx`: parts drawn
+  from config and bindings, design size, a popup opened by a click whose
+  parts write, confirm and close it, number entry limits, a viewer and a
+  disabled part writing nothing. Server: `screen_parts::tests`,
+  `screen_images::tests`, `api::tests::screen_parts` (image library, refusal
+  of malformed parts, script actions, rename of action refs).
 * `client/tests/flow/widgetShell.test.tsx`: bound visible/opacity/label at
   runtime, a throwing binding keeps the fixed value, a throwing widget shows a
   placeholder while its neighbour draws.

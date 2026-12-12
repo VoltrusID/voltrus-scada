@@ -894,6 +894,25 @@ static ASSETS: Plain = Plain {
     hook: None,
 };
 
+// ── Images (the screens' image library, docs/screen-format.md#images) ──
+
+const IMAGE: &[Field] = &[
+    Field::r("id", Text),
+    Field::d("name", Text, S("")),
+    Field::r("mime", Text).one_of(crate::screen_images::MIMES),
+    Field::r("data", Text),
+];
+
+static IMAGES: Plain = Plain {
+    table: "screen_images",
+    pk: Pk::Text,
+    stamp: Stamp::Secs,
+    created: Some("created_at"),
+    updated: Some("updated_at"),
+    children: &[],
+    hook: None,
+};
+
 // ── Faceplates ──
 
 pub const FACEPLATE_KINDS: &[&str] = &["pump", "motor", "valve", "analog"];
@@ -1196,6 +1215,16 @@ pub static SECTIONS: &[Section] = &[
         key: &["name"],
         unique: true,
         kind: Kind::Plain(&SCRIPTS),
+    },
+    Section {
+        name: "images",
+        label: "image",
+        path: "images",
+        layout: Layout::File,
+        fields: IMAGE,
+        key: &["id"],
+        unique: true,
+        kind: Kind::Plain(&IMAGES),
     },
     Section {
         name: "faceplates",

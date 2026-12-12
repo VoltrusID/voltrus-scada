@@ -259,6 +259,31 @@ pub async fn save_twin_camera(
     Ok(Json(json!({"ok": true})))
 }
 
+/// Refuse rows whose screen parts, settings row, actions or slider are
+/// malformed (docs/screen-format.md), naming each problem.
+fn check_parts(items: &[ScadaEquipment]) -> Result<(), AppError> {
+    let mut problems = Vec::new();
+    for e in items {
+        let config: serde_json::Value = serde_json::from_str(&e.config).unwrap_or_default();
+        for p in crate::screen_parts::check_widget(
+            &e.equipment_id,
+            &e.equipment_type,
+            &config,
+            (e.width, e.height),
+        ) {
+            problems.push(format!("{}: {}: {}", e.equipment_id, p.path, p.message));
+        }
+    }
+    if problems.is_empty() {
+        return Ok(());
+    }
+    problems.truncate(20);
+    Err(AppError::bad_request(format!(
+        "Invalid screen parts: {}",
+        problems.join("; ")
+    )))
+}
+
 fn parse_equipment(screen_id: &str, arr: &[serde_json::Value]) -> Vec<ScadaEquipment> {
     arr.iter()
         .map(|item| ScadaEquipment {
@@ -535,6 +560,7 @@ pub async fn save_scada_equipment(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, AppError> {
     let items = parse_equipment(&id, items_array(&body, "items")?);
+    check_parts(&items)?;
     let base = layout_base(&body)?;
     let actor = super::design_history::request_actor(&auth, api_key.is_some(), &headers, "save");
     let outcome = save_locked(&state, &id, Some(items), None, base, &actor).await?;
@@ -650,6 +676,7 @@ pub async fn save_scada_layout(
     Json(body): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, AppError> {
     let equipment = parse_equipment(&id, items_array(&body, "equipment")?);
+    check_parts(&equipment)?;
     let connections = parse_connections(&id, items_array(&body, "connections")?);
     let base = layout_base(&body)?;
     let actor = super::design_history::request_actor(&auth, api_key.is_some(), &headers, "save");

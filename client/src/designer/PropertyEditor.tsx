@@ -15,6 +15,10 @@ import { escapeRef, FUNCTIONS } from './expr'
 import { propertiesOf } from './props'
 import { bindPrimaryPatch, boundsOf, groupOf, isLocked, type Doc, type Patch } from './model'
 import { D, GridSection, Icon, PropRow, SmallBtn, input, mono } from './ui'
+import type { Screen } from '../types'
+import { isScreenRow, screenSettings, stageWidgets, type ScreenSettings } from '../scada2/screen'
+import { isPart } from '../scada2/parts'
+import { ActionsSection, ImageField, PointsField, ScreenSettingsSection, SliderSection } from './partEditors'
 
 interface Props {
   doc: Doc
@@ -25,30 +29,39 @@ interface Props {
   arrange: React.ReactNode
   /** The equipment instance section of a symbol bound to one (Designer.tsx). */
   equipment?: (w: WidgetInstance) => React.ReactNode
+  /** Every screen (targets of click actions). */
+  screens?: Screen[]
+  /** The screen being edited. */
+  screenId?: string
+  /** Change the screen's settings (kind, size, popup options). */
+  onScreen?: (next: Partial<ScreenSettings>, coalesce?: string) => void
 }
 
 /** Property editor: the selected component's properties, each fixed or bound to a tag, an expression or a map. */
-export function PropertyEditor({ doc, selection, sensors, screenName, onPatch, arrange, equipment }: Props) {
-  const ws = doc.widgets.filter(w => selection.includes(w.id))
-  if (ws.length === 0) return <ScreenProps doc={doc} sensors={sensors} screenName={screenName} />
+export function PropertyEditor({ doc, selection, sensors, screenName, onPatch, arrange, equipment, screens = [], screenId = '', onScreen }: Props) {
+  const ws = doc.widgets.filter(w => selection.includes(w.id) && !isScreenRow(w))
+  if (ws.length === 0) return <ScreenProps doc={doc} sensors={sensors} screenName={screenName} onScreen={onScreen} />
   if (ws.length > 1) return <MultiProps ws={ws} onPatch={onPatch} arrange={arrange} />
-  return <WidgetProps key={ws[0].id} w={ws[0]} sensors={sensors} onPatch={onPatch} equipment={equipment?.(ws[0])} />
+  return <WidgetProps key={ws[0].id} w={ws[0]} sensors={sensors} onPatch={onPatch} equipment={equipment?.(ws[0])} screens={screens} screenId={screenId} />
 }
 
-function ScreenProps({ doc, sensors, screenName }: { doc: Doc; sensors: SensorConfig[]; screenName: string }) {
-  const tags = new Set(doc.widgets.flatMap(w => w.sensorIds ?? []))
-  const bound = doc.widgets.filter(w => Object.keys(bindingsOf(w.config)).length > 0).length
+function ScreenProps({ doc, sensors, screenName, onScreen }: { doc: Doc; sensors: SensorConfig[]; screenName: string; onScreen?: Props['onScreen'] }) {
+  const parts = stageWidgets(doc.widgets)
+  const tags = new Set(parts.flatMap(w => w.sensorIds ?? []))
+  const bound = parts.filter(w => Object.keys(bindingsOf(w.config)).length > 0).length
+  const settings = screenSettings(doc.widgets)
   return (
     <div data-testid="designer-props-screen">
       <GridSection title="Screen">
         <PropRow label="Name"><span style={{ fontSize: D.font }}>{screenName}</span></PropRow>
-        <PropRow label="Size"><span style={mono}>1920 × 1080</span></PropRow>
-        <PropRow label="Components"><span style={mono}>{doc.widgets.length}</span></PropRow>
+        <PropRow label="Size"><span style={mono}>{settings.width} × {settings.height}</span></PropRow>
+        <PropRow label="Components"><span style={mono}>{parts.length}</span></PropRow>
         <PropRow label="Connections"><span style={mono}>{doc.connections.length}</span></PropRow>
         <PropRow label="Tags shown"><span style={mono}>{tags.size} of {sensors.length}</span></PropRow>
         <PropRow label="With bindings"><span style={mono}>{bound}</span></PropRow>
       </GridSection>
-      <GridSection title="Keyboard">
+      {onScreen && <ScreenSettingsSection s={settings} onChange={onScreen} />}
+      <GridSection title="Keyboard" defaultOpen={false}>
         {SHORTCUTS.map(([k, v]) => <PropRow key={k} label={v}><span style={{ ...mono, color: 'var(--text-muted)' }}>{k}</span></PropRow>)}
       </GridSection>
     </div>
@@ -80,7 +93,7 @@ function MultiProps({ ws, onPatch, arrange }: { ws: WidgetInstance[]; onPatch: P
   )
 }
 
-function WidgetProps({ w, sensors, onPatch, equipment }: { w: WidgetInstance; sensors: SensorConfig[]; onPatch: Props['onPatch']; equipment?: React.ReactNode }) {
+function WidgetProps({ w, sensors, onPatch, equipment, screens, screenId }: { w: WidgetInstance; sensors: SensorConfig[]; onPatch: Props['onPatch']; equipment?: React.ReactNode; screens: Screen[]; screenId: string }) {
   const values = useTrackedCurrentValues()
   const index = sharedRefIndex(sensors)
   const read = useMemo(() => liveReader(index, values), [index, values])
@@ -90,6 +103,14 @@ function WidgetProps({ w, sensors, onPatch, equipment }: { w: WidgetInstance; se
   const addon = !manifest && isAddonWidgetType(w.type)
   const AddonEditor = addon ? getScreenWidget(w.type, 'scada')?.configEditor : undefined
   const props = propertiesOf(w)
+  // Properties by section, in first-seen order; schema fields without one are "Properties".
+  const sections: [string, typeof props][] = []
+  for (const f of props) {
+    const t = f.section ?? 'Properties'
+    const sec = sections.find(x => x[0] === t)
+    if (sec) sec[1].push(f)
+    else sections.push([t, [f]])
+  }
   const bs = bindingsOf(w.config)
   const config = resolved?.config ?? w.config ?? {}
   const multi = (manifest?.maxBindings ?? 1) > 1
@@ -153,16 +174,17 @@ function WidgetProps({ w, sensors, onPatch, equipment }: { w: WidgetInstance; se
         </GridSection>
       )}
 
-      <GridSection title="Properties">
-        {props.map(f => {
+      {sections.map(([title, fields]) => (
+        <GridSection key={title} title={title} defaultOpen={title !== 'Animation' || fields.some(f => bs[f.key] || (w.config?.[f.key] !== undefined && f.key !== 'blinkSpeed'))}>
+          {fields.map(f => {
           const b = bs[f.key]
           const open = editing === f.key
           // Tag-picker fields hold a tag id: pick the tag itself, there is nothing to bind.
-          const bindable = f.type !== 'tag'
+          const bindable = f.type !== 'tag' && f.type !== 'points'
           const live = b ? evaluateBinding(b, read, f.type as PropType) : undefined
           return (
             <React.Fragment key={f.key}>
-              <PropRow label={f.label} bound={!!b} testId={`designer-prop-${f.key}`} title={b ? `Bound: ${describeBinding(b)}` : undefined}
+              <PropRow label={f.label} bound={!!b} testId={`designer-prop-${f.key}`} title={b ? `Bound: ${describeBinding(b)}` : f.hint}
                 trailing={!bindable ? undefined :
                   <button type="button" title={b ? 'Edit binding' : 'Bind to a tag or expression'} aria-label={`Bind ${f.label}`} data-testid={`designer-bind-${f.key}`}
                     onClick={() => setEditing(open ? null : f.key)}
@@ -189,7 +211,11 @@ function WidgetProps({ w, sensors, onPatch, equipment }: { w: WidgetInstance; se
             </React.Fragment>
           )
         })}
-      </GridSection>
+        </GridSection>
+      ))}
+
+      {!isScreenRow(w) && <ActionsSection w={w} sensors={sensors} screens={screens} screenId={screenId} onPatch={onPatch} />}
+      {!isScreenRow(w) && isPart(w) && <SliderSection w={w} sensors={sensors} onPatch={onPatch} />}
 
       {!addon && (resolved || w.sensorId != null) && (
         <div style={{ borderTop: `1px solid ${D.line}` }}>
@@ -205,6 +231,15 @@ function WidgetProps({ w, sensors, onPatch, equipment }: { w: WidgetInstance; se
 /** Fixed (unbound) value editor, compact for the grid. */
 function FixedValue({ field, value, sensors, onChange }: { field: ConfigFieldDef; value: any; sensors: SensorConfig[]; onChange: (v: any) => void }) {
   switch (field.type) {
+    case 'points':
+      return <PointsField value={value} onChange={onChange} />
+    case 'image':
+      return <ImageField value={value} onChange={onChange} />
+    case 'multiline':
+      return <textarea value={value ?? ''} rows={2} style={{ ...input, height: 'auto', padding: '3px 6px', resize: 'vertical' }} onChange={e => onChange(e.target.value)} aria-label={field.label} />
+    case 'any':
+      return <input type="text" value={value == null ? '' : String(value)} style={input} aria-label={field.label}
+        onChange={e => { const t = e.target.value; onChange(t.trim() !== '' && Number.isFinite(Number(t)) ? Number(t) : t) }} />
     case 'boolean':
       return <input type="checkbox" checked={!!value} onChange={e => onChange(e.target.checked)} aria-label={field.label} />
     case 'tag':

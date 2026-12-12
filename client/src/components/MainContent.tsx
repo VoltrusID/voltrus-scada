@@ -48,6 +48,8 @@ interface Props {
   onOpenDesigner?: () => void
   /** Open Data → Phone app (the phone view's alarm hint). */
   onPairPhone?: () => void
+  /** A screen's click action opens a replace screen. */
+  onNavigateScreen?: (id: string) => void
   screenName?: string
   dashboardWidgets?: DashboardWidget[]
   onDashboardWidgetsChange?: (widgets: DashboardWidget[]) => void
@@ -61,7 +63,7 @@ export function MainContent({
   twinLayouts, twinCamera, twinConnections, sensors,
   saveScadaEquipmentMut, saveScadaConnectionsMut, saveTwinLayoutMut,
   saveTwinConnectionsMut, updateSensorMut, fetchOk, isAdmin,
-  scadaToolbarSlotSetter, screenName, dashboardWidgets, onDashboardWidgetsChange, onOpenDesigner, onPairPhone,
+  scadaToolbarSlotSetter, screenName, dashboardWidgets, onDashboardWidgetsChange, onOpenDesigner, onPairPhone, onNavigateScreen,
 }: Props) {
   const queryClient = useQueryClient()
 
@@ -140,6 +142,8 @@ export function MainContent({
           onOpenDesigner={onOpenDesigner}
           screenName={screenName}
           onPairPhone={onPairPhone}
+          allSensors={sensors}
+          onNavigateScreen={onNavigateScreen}
         />
       </Suspense>
     )

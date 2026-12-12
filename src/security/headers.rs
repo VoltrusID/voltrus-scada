@@ -104,8 +104,11 @@ pub async fn security_headers_middleware(req: Request, next: Next) -> Response {
         header::HeaderValue::from_static("max-age=31536000; includeSubDomains; preload"),
     );
 
-    // Cache control
-    if is_api {
+    // Cache control. Library images are content-addressed (the id is the
+    // hash of the bytes) and say themselves that they never change.
+    let immutable_image =
+        path.starts_with("/api/v1/images/") && headers.contains_key(header::CACHE_CONTROL);
+    if is_api && !immutable_image {
         headers.insert(
             "Cache-Control",
             header::HeaderValue::from_static("no-store, private, max-age=0, must-revalidate"),

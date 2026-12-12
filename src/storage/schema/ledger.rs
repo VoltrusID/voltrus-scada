@@ -32,10 +32,22 @@ pub struct Migration {
 /// entry that shipped. Within a release a migration must be expand-only (add
 /// tables, columns or indexes), because during a rolling upgrade of a pair the
 /// previous release still reads and writes the same rows.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    name: "0001_s7_tag_scaling",
-    apply: add_s7_tag_scaling,
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        name: "0001_s7_tag_scaling",
+        apply: add_s7_tag_scaling,
+    },
+    Migration {
+        name: "0002_screen_images",
+        apply: add_screen_images,
+    },
+];
+
+/// `screen_images`: the project's image library that image parts show by id
+/// (docs/screen-format.md#images).
+fn add_screen_images(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(crate::screen_images::TABLE_DDL)
+}
 
 /// `s7_tags.scaling`: the linear raw -> engineering scaling of an analog tag
 /// as JSON, NULL for a tag read as is (docs/import-intouch.md#scaling).

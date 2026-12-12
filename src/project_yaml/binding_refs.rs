@@ -149,12 +149,14 @@ pub fn config_binding_refs(config: &Value) -> Vec<(String, Result<Vec<String>, S
     }
 }
 
-/// Rewrite the refs of every binding in a widget config. True when changed.
+/// Rewrite the refs of every binding in a widget config, and of its click
+/// actions and slider (docs/screen-format.md). True when changed.
 pub fn rewrite_config(config: &mut Value, f: &dyn Fn(&str) -> Option<String>) -> bool {
+    let actions = crate::screen_parts::rewrite_action_refs(config, f);
     let Some(Value::Object(m)) = config.get_mut(BINDINGS) else {
-        return false;
+        return actions;
     };
-    let mut changed = false;
+    let mut changed = actions;
     for b in m.values_mut() {
         let Some(b) = b.as_object_mut() else { continue };
         match b.get("kind").and_then(Value::as_str) {
@@ -216,7 +218,7 @@ pub fn rewrite_after_rename(
     for table in ["scada_equipment", "scada_equipment_published"] {
         let rows: Vec<(String, String, String)> = {
             let Ok(mut stmt) = conn.prepare(&format!(
-                "SELECT screen_id, equipment_id, config FROM {table} WHERE config LIKE '%\"bindings\"%'"
+                "SELECT screen_id, equipment_id, config FROM {table} WHERE config LIKE '%\"bindings\"%' OR config LIKE '%\"actions\"%' OR config LIKE '%\"slider\"%'"
             )) else {
                 continue;
             };
@@ -254,7 +256,7 @@ pub fn rewrite_after_rename(
     }
     let versions: Vec<(i64, String)> = {
         let mut stmt = conn
-            .prepare("SELECT id, snapshot FROM design_versions WHERE snapshot LIKE '%bindings%'")?;
+            .prepare("SELECT id, snapshot FROM design_versions WHERE snapshot LIKE '%bindings%' OR snapshot LIKE '%actions%' OR snapshot LIKE '%slider%'")?;
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?
     };
