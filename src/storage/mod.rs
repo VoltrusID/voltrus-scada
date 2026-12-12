@@ -88,7 +88,7 @@ mod voltrus_plc_storage;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::models::DataPoint;
 
@@ -274,7 +274,18 @@ impl Storage {
     }
 
     pub async fn insert_batch(&self, records: &[(String, i64, String, f64)]) -> Result<()> {
-        if records.is_empty() {
+        self.insert_batch_marked(records, None).await
+    }
+
+    /// [`Storage::insert_batch`] that also records `mark` (the historian
+    /// spool's last batch in `records`) in the same transaction, so after a
+    /// crash the spool knows exactly which of its batches the database has.
+    pub async fn insert_batch_marked(
+        &self,
+        records: &[(String, i64, String, f64)],
+        mark: Option<crate::journal::Mark>,
+    ) -> Result<()> {
+        if records.is_empty() && mark.is_none() {
             return Ok(());
         }
 
@@ -291,6 +302,7 @@ impl Storage {
 
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap_or_else(|e| { tracing::error!("Storage mutex poisoned: {e}"); e.into_inner() });
+            with_write_timeout(&conn, true, || {
             let tx = conn.unchecked_transaction().context("Begin tx failed")?;
             {
                 // One compiled statement for the whole batch: compiling the
@@ -311,7 +323,48 @@ impl Storage {
                         .context("Insert failed")?;
                 }
             }
+            if let Some(mark) = &mark {
+                set_spool_mark(&tx, mark)?;
+            }
             tx.commit().context("Commit failed")
+            })
+        })
+        .await
+        .context("Task join failed")?
+    }
+
+    /// The last spool batch the database stored for spool `spool_id` (0: none).
+    pub async fn spool_mark(&self, spool_id: &str) -> Result<u64> {
+        let conn = self.conn.clone();
+        let spool_id = spool_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().unwrap_or_else(|e| e.into_inner());
+            let seq: Option<i64> = conn
+                .query_row(
+                    "SELECT seq FROM spool_marks WHERE spool_id = ?1",
+                    [&spool_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .context("Read spool mark failed")?;
+            Ok(seq.unwrap_or(0).max(0) as u64)
+        })
+        .await
+        .context("Task join failed")?
+    }
+
+    /// Raw (not yet packed) history rows of one tag; for tests and checks.
+    pub async fn count_telemetry_rows(&self, device_id: &str, metric: &str) -> Result<i64> {
+        let conn = self.conn.clone();
+        let (device_id, metric) = (device_id.to_string(), metric.to_string());
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().unwrap_or_else(|e| e.into_inner());
+            conn.query_row(
+                "SELECT COUNT(*) FROM telemetry WHERE device_id = ?1 AND metric = ?2",
+                [&device_id, &metric],
+                |r| r.get(0),
+            )
+            .context("Count telemetry failed")
         })
         .await
         .context("Task join failed")?
@@ -379,4 +432,67 @@ impl Storage {
         .await
         .context("Task join failed")?
     }
+}
+
+/// Record a spool mark inside the caller's transaction.
+pub(crate) fn set_spool_mark(conn: &Connection, mark: &crate::journal::Mark) -> Result<()> {
+    conn.execute(
+        "INSERT INTO spool_marks (spool_id, seq) VALUES (?1, ?2)
+         ON CONFLICT(spool_id) DO UPDATE SET seq = MAX(seq, excluded.seq)",
+        rusqlite::params![mark.spool_id, mark.seq as i64],
+    )
+    .context("Write spool mark failed")?;
+    Ok(())
+}
+
+/// Set while the historian's writes fail (the file locked by another process,
+/// disk full): alarm writes then give up after [`QUEUED_BUSY_MS`] too.
+static WRITES_FAILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Busy timeout of the writes whose data waits in a spool when they fail (the
+/// historian, new alarms): waiting longer would only hold up the persistence
+/// pass, which then misses the readings in between.
+const QUEUED_BUSY_MS: u32 = 300;
+const BUSY_MS: u32 = 5000;
+
+pub fn set_writes_failing(failing: bool) {
+    WRITES_FAILING.store(failing, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Run `f` with the short busy timeout when its data is queued on failure
+/// (`queued`) or while writes are failing anyway.
+pub(crate) fn with_write_timeout<T>(conn: &Connection, queued: bool, f: impl FnOnce() -> T) -> T {
+    if !queued && !WRITES_FAILING.load(std::sync::atomic::Ordering::Relaxed) {
+        return f();
+    }
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(QUEUED_BUSY_MS as u64));
+    let out = f();
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(BUSY_MS as u64));
+    out
+}
+
+/// Run `f` in one transaction whose commit is flushed to the disk before it
+/// returns (`synchronous=FULL` for this commit only). Alarm and event state
+/// changes go through here: they are committed, durably, before anyone is told.
+pub(crate) fn durable_tx<T>(
+    conn: &Connection,
+    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    durable_tx_queued(conn, false, f)
+}
+
+/// [`durable_tx`] for data that waits in a spool when the write fails.
+pub(crate) fn durable_tx_queued<T>(
+    conn: &Connection,
+    queued: bool,
+    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    let _ = conn.execute_batch("PRAGMA synchronous=FULL;");
+    let result = with_write_timeout(conn, queued, || {
+        let tx = conn.unchecked_transaction().context("Begin tx failed")?;
+        let out = f(&tx)?;
+        tx.commit().context("Commit failed")?;
+        Ok(out)
+    });
+    let _ = conn.execute_batch("PRAGMA synchronous=NORMAL;");
+    result
 }

@@ -19,13 +19,24 @@ fn quality_from_str(s: &str) -> Quality {
 impl Storage {
     /// Store events in one transaction.
     pub async fn insert_events(&self, events: Vec<EventRecord>) -> anyhow::Result<()> {
-        if events.is_empty() {
+        self.insert_events_marked(events, None).await
+    }
+
+    /// [`Storage::insert_events`] that also records the event spool's `mark`
+    /// in the same transaction (see `crate::journal`).
+    pub async fn insert_events_marked(
+        &self,
+        events: Vec<EventRecord>,
+        mark: Option<crate::journal::Mark>,
+    ) -> anyhow::Result<()> {
+        if events.is_empty() && mark.is_none() {
             return Ok(());
         }
         let conn = self.conn.clone();
         tokio::task::spawn_blocking(move || {
-            let mut conn = conn.lock().unwrap();
-            let tx = conn.transaction()?;
+            let conn = conn.lock().unwrap_or_else(|e| e.into_inner());
+            super::with_write_timeout(&conn, mark.is_some(), || {
+            let tx = conn.unchecked_transaction()?;
             {
                 let mut stmt = tx.prepare_cached(
                     "INSERT INTO events (device_id, metric, source_ts_ms, recv_ts_ms, value, quality, quality_detail, cause, flags)
@@ -45,7 +56,11 @@ impl Storage {
                     ])?;
                 }
             }
+            if let Some(mark) = &mark {
+                super::set_spool_mark(&tx, mark)?;
+            }
             tx.commit().context("Commit events failed")
+            })
         })
         .await
         .context("Task join failed")?

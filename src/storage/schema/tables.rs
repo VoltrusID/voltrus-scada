@@ -450,6 +450,13 @@ pub(super) fn create_tables(conn: &Connection) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_sim_profiles_name ON sim_profiles(name);
 
+        -- The last batch of each spool (crate::spool) the database stored, written
+        -- in the same transaction as the batch. Keyed by the spool's random id.
+        CREATE TABLE IF NOT EXISTS spool_marks (
+            spool_id TEXT PRIMARY KEY,
+            seq INTEGER NOT NULL
+        );
+
         -- The last value written to each internal tag (crate::internal_tags),
         -- loaded into the cache at start and on a takeover.
         CREATE TABLE IF NOT EXISTS internal_tag_values (

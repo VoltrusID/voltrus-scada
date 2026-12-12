@@ -8,7 +8,7 @@ resolver = "2"
 # and the macOS bundle show the release a user downloaded. A release bumps it
 # here once; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.59.0"
+version = "0.60.0"
 
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]
@@ -108,6 +108,12 @@ password-hash = "=0.5.0"
 rand = "=0.9.4"
 dashmap = "=6.2.1"
 flate2 = "=1.1.9"
+# Frame checksums of the store-and-forward spools (src/spool.rs); already in the tree via flate2.
+crc32fast = "=1.5.0"
+# TLS to an external MQTT broker (src/mqtt_publisher); the versions reqwest already uses.
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "=1.0.12"
+rustls-pemfile = "=2.2.0"
 tar = "=0.4"
 sysinfo = "=0.34.2"
 time = { version = "=0.3.47", features = ["local-offset"] }

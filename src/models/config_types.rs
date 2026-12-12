@@ -20,6 +20,18 @@ pub struct AppConfig {
     /// soon as it accepts them again (store-and-forward). Oldest go first when full.
     #[serde(default = "default_history_buffer_max_rows")]
     pub history_buffer_max_rows: usize,
+    /// Mirror the historian's queue in `<db_path>.historian.spool`, so samples
+    /// survive a crash of the process (default on).
+    #[serde(default = "default_true_spool")]
+    pub historian_spool: bool,
+    /// Flush every spool append to the disk (`fdatasync`), so a power cut keeps
+    /// it too (default on; one sync per persistence pass).
+    #[serde(default = "default_true_spool")]
+    pub historian_spool_sync: bool,
+    /// Publish tag values to an external MQTT broker with store-and-forward
+    /// (see `crate::mqtt_publisher`).
+    #[serde(default)]
+    pub mqtt_publisher: Option<crate::mqtt_publisher::MqttPublisherConfig>,
     /// On a stop, how long the server keeps serving after the readiness probe
     /// turned 503, so a load balancer or Kubernetes Service stops routing here
     /// first. 0 (default) for a single machine; the Helm chart sets 5000.
@@ -603,6 +615,10 @@ fn default_db_path() -> String {
 }
 fn default_persist_interval() -> u64 {
     5
+}
+
+fn default_true_spool() -> bool {
+    true
 }
 
 fn default_history_buffer_max_rows() -> usize {

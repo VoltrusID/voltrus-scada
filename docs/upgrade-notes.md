@@ -4,6 +4,46 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.60.0
+
+Nothing needs action. New: nothing is lost across crashes and outages, and an
+MQTT publisher with store-and-forward. Measured in
+[benchmarks/lose-nothing.md](benchmarks/lose-nothing.md).
+
+* **Crash-safe historian.** Each persistence pass appends its samples to a
+  spool next to the database (`<db_path>.historian.spool`) before writing
+  them; the database records the spool position in the same transaction. Samples
+  queued while the database refuses writes now survive `kill -9`, a crash or a
+  power cut and are written once at the next start (`history_buffer.restored_rows`
+  in `/api/v1/health/ready`). A crash loses at most the pass in progress. Before,
+  the queue was in memory and a crash lost all of it.
+  `historian_spool: false` restores the old behaviour; `historian_spool_sync`
+  (default on) syncs each append ([historian.md](historian.md#store-and-forward-and-crashes)).
+* **Events** (IEC 104 / DNP3 sequence of events) go through the same kind of
+  spool (`<db_path>.events.spool`). Before, a batch the database refused was
+  dropped.
+* **Alarms are stored before anyone hears of them.** Raise, acknowledge,
+  resolve and shelve each commit the alarm, audit and journal rows in one
+  transaction flushed to the disk before the WebSocket message, notifications
+  or API answer. An alarm the database refuses waits with its original time in
+  `<db_path>.alarms.spool` and is stored and announced when the database is
+  back, also after a restart ([alarms.md](alarms.md#alarms-and-database-outages)).
+* While the historian's writes fail, the writes whose data waits in a spool
+  give up after 300 ms instead of the 5 s busy timeout, so the persistence pass
+  keeps sampling.
+* **MQTT publisher** (`mqtt_publisher:` in `config.yaml`): tag values to an
+  external broker, one topic per tag (`<prefix>/<path or key>`, payload
+  `{v,q,s,ts}`), report by exception, retained, QoS 0 or 1, TLS, optional
+  heartbeat. Messages wait on disk (`<db_path>.mqtt.spool`) while the broker is
+  away and are sent in order when it is back, also after a restart
+  ([mqtt-publisher.md](mqtt-publisher.md)). It reads the tag snapshot the live
+  path already builds; it does not sit in front of the screen.
+* New files next to the database: `*.historian.spool`, `*.events.spool`,
+  `*.alarms.spool`, and with the publisher `*.mqtt.spool` and `*.mqtt.ack`.
+  They stay under 256 KiB when nothing waits. Back them up with the database or
+  leave them out; a missing spool only means nothing was waiting.
+* New table `spool_marks` (created at start).
+
 ## v0.59.0
 
 Nothing needs action. New: custom web pages
