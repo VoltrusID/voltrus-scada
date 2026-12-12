@@ -4,6 +4,24 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.64.0
+
+Nothing needs action. Driver isolation stays **opt-in**
+([driver-isolation.md](driver-isolation.md)); it now covers telecontrol:
+
+* `driver_isolation.protocols` accepts `dnp3` and `iec104`. Polling, events
+  (sequence of events, forwarded to the server's event store), controls and
+  commands, and the DNP3 integrity poll of the API then run in that protocol's
+  driver process.
+* The node's role in a redundant pair reaches the driver process within 100 ms:
+  an IEC 104 driver on a passive node holds a stopped connection (STOPDT), and
+  controls are refused on a passive node.
+* Measured (`tests/driver_isolation_telecontrol.rs`, `tests/driver_isolation_iec104_latency.rs`):
+  - a `kill -9` of the IEC 104 or the DNP3 driver brought values back 508 ms after
+    the device went offline;
+  - an IEC 104 spontaneous change reaches the server's cache in 1.27 ms (median
+    of 50) with the driver in the server and 1.41 ms through a driver process.
+
 ## v0.63.1
 
 Nothing needs action. Fixed: S7 writes failed with "S7 Write Var response too

@@ -502,7 +502,24 @@ pub async fn trigger_integrity(
     device.ok_or_else(|| AppError::not_found("Device not found"))?;
 
     // Through the poller's own session: outstations often take one master.
-    match crate::dnp3::commands::integrity_via_poller(&format!("dnp3_{id}")).await {
+    // With DNP3 isolated, that session lives in the driver process.
+    let key = format!("dnp3_{id}");
+    let outcome = match crate::driver_host::host_for("dnp3") {
+        Some(host) => {
+            let r = host
+                .write(crate::driver_host::WriteOp::Dnp3Integrity { device_key: key })
+                .await;
+            match (r.success, r.device_response.as_deref()) {
+                (true, Some(n)) => Some(Ok(n.parse::<usize>().unwrap_or(0))),
+                (false, Some("not connected")) => None,
+                _ => Some(Err(r
+                    .error
+                    .unwrap_or_else(|| "integrity poll failed".into()))),
+            }
+        }
+        None => crate::dnp3::commands::integrity_via_poller(&key).await,
+    };
+    match outcome {
         Some(Ok(points)) => Ok(Json(json!({
             "ok": true,
             "message": format!("Integrity poll done: {points} points"),

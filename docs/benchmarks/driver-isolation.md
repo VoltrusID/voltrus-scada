@@ -64,3 +64,18 @@ The live path is the same code in both, and the numbers agree within the spread 
 | Write round trip to a test device on this host, median of 20 | 91 µs in the server process, 221 µs through the driver process |
 | Write while the driver process hangs (SIGSTOP) | Fails after 10.9 s (hang timeout, then the kill); the server's 10 ms ticker was at most 1 ms late meanwhile |
 | After the restart | The next write succeeds |
+
+## v0.64.0: IEC 104 and DNP3
+
+[`tests/driver_isolation_iec104_latency.rs`](../../tests/driver_isolation_iec104_latency.rs),
+release test build: a spontaneous change of a float on an in-process IEC 104 outstation, timed until
+the server's cache shows it, 50 changes each.
+
+| Driver | Median |
+|---|---|
+| In the server process | 1268 µs |
+| In a driver process | 1409 µs |
+
+[`tests/driver_isolation_telecontrol.rs`](../../tests/driver_isolation_telecontrol.rs): after a
+`kill -9` of the IEC 104 driver and of the DNP3 driver, values were back 508 ms after the device
+went offline, for each.

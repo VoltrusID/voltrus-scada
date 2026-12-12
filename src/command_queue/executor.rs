@@ -1,6 +1,4 @@
 use super::*;
-#[cfg(feature = "dnp3")]
-use crate::dnp3::master::Dnp3MasterSession;
 use crate::models::WriteResult;
 
 impl CommandQueue {
@@ -291,63 +289,28 @@ impl CommandQueue {
             }
         };
 
-        let (control, mode) =
-            match crate::dnp3::commands::parse_write_target(&ds.source_config, value) {
-                Ok(t) => t,
-                Err(e) => {
-                    return WriteResult {
-                        success: false,
-                        device_response: None,
-                        error: Some(e.to_string()),
-                        latency_ms: 0,
-                    };
-                }
-            };
-
-        // The poller's own session first: outstations often take one master.
-        let key = format!("dnp3_{}", cmd.device_id);
-        if let Some(r) = crate::dnp3::commands::operate_via_poller(&key, control, mode).await {
-            return r;
-        }
-
-        let device = match self.storage.get_dnp3_device(cmd.device_id).await {
-            Ok(Some(d)) => d,
-            _ => {
-                return WriteResult {
-                    success: false,
-                    device_response: None,
-                    error: Some(format!("DNP3 device {} not found", cmd.device_id)),
-                    latency_ms: 0,
-                };
-            }
+        // The device's address, for a session of its own when no poller is connected.
+        let endpoint = match self.storage.get_dnp3_device(cmd.device_id).await {
+            Ok(Some(d)) => Some(crate::dnp3::commands::Endpoint {
+                ip: d.ip,
+                port: d.port,
+                master_address: d.master_address,
+                outstation_address: d.outstation_address,
+            }),
+            _ => None,
         };
-
-        match Dnp3MasterSession::connect(
-            &device.ip,
-            device.port,
-            device.master_address,
-            device.outstation_address,
-        )
-        .await
-        {
-            Ok(mut session) => {
-                session
-                    .operate(control, mode)
-                    .await
-                    .unwrap_or_else(|e| WriteResult {
-                        success: false,
-                        device_response: None,
-                        error: Some(format!("DNP3 write failed: {e}")),
-                        latency_ms: 0,
-                    })
-            }
-            Err(e) => WriteResult {
-                success: false,
-                device_response: None,
-                error: Some(format!("DNP3 connect failed: {e}")),
-                latency_ms: 0,
-            },
+        let device_key = format!("dnp3_{}", cmd.device_id);
+        if let Some(host) = crate::driver_host::host_for("dnp3") {
+            return host
+                .write(crate::driver_host::WriteOp::Dnp3 {
+                    device_key,
+                    source_config: ds.source_config,
+                    value,
+                    endpoint,
+                })
+                .await;
         }
+        crate::dnp3::commands::write_value(&device_key, &ds.source_config, value, endpoint).await
     }
 }
 
@@ -363,12 +326,17 @@ impl CommandQueue {
             Ok(ds) => ds,
             Err(r) => return r,
         };
-        crate::iec104::commands::execute(
-            &format!("iec104_{}", cmd.device_id),
-            &ds.source_config,
-            value,
-        )
-        .await
+        let cache_id = format!("iec104_{}", cmd.device_id);
+        if let Some(host) = crate::driver_host::host_for("iec104") {
+            return host
+                .write(crate::driver_host::WriteOp::Iec104 {
+                    cache_id,
+                    source_config: ds.source_config,
+                    value,
+                })
+                .await;
+        }
+        crate::iec104::commands::execute(&cache_id, &ds.source_config, value).await
     }
 }
 

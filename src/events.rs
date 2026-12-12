@@ -78,6 +78,12 @@ pub fn spool_path(db_path: &str) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(format!("{db_path}.events.spool")))
 }
 
+/// Route [`record`] to `tx` instead of a writer: a driver process
+/// (`crate::driver_host`) forwards its events to the server this way.
+pub fn forward_to(tx: mpsc::Sender<EventRecord>) {
+    *SINK.write().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+}
+
 /// Start the writer for `storage` and route [`record`] to it. Replaces an earlier writer.
 ///
 /// Each batch is appended to a spool next to the database before it is

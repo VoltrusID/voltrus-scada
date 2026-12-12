@@ -13,7 +13,7 @@ soak test with real devices.
 
 ```yaml
 driver_isolation:
-  protocols: [modbus, opcua, s7, ethernet_ip]   # default: none (all drivers in the server process)
+  protocols: [modbus, opcua, s7, ethernet_ip, dnp3, iec104]   # default: none (all drivers in the server process)
   # executable: /opt/voltrus/voltrus   # default: this server's own executable
 ```
 
@@ -38,7 +38,7 @@ driver_isolation:
 - `GET /api/v1/health/ready` lists the processes and the restarts since start:
   `"driver_processes": {"running": [{"protocol": "modbus", "pid": 4242}], "restarts": 0}`.
 
-## What is isolated, what is not (0.63)
+## What is isolated, what is not (0.64)
 
 | | Isolated | In the server |
 |---|---|---|
@@ -46,14 +46,28 @@ driver_isolation:
 | OPC UA polling (subscriptions and reads) | yes, when listed | |
 | S7 polling | yes, when listed (since 0.62) | |
 | EtherNet/IP polling | yes, when listed (since 0.62) | |
-| DNP3, IEC 104, BACnet, Voltrus PLC, MQTT | | all |
+| DNP3 (polling, events, controls, integrity poll) | yes, when listed (since 0.64) | |
+| IEC 104 (data, events, commands) | yes, when listed (since 0.64) | |
+| BACnet, Voltrus PLC, MQTT | | all |
 | Writes to devices (command queue) of an isolated protocol | yes, since 0.63: they run in the same driver process as its polling | |
-| Writes of the other protocols (DNP3, IEC 104, BACnet, MQTT, internal tags) | | all |
+| Writes of the other protocols (BACnet, MQTT, internal tags) | | all |
 | Per-device traffic view | not recorded for isolated devices | |
 
 A panic inside one device's poller (not a crash of the process) stops only
 that device's task, isolated or not; isolation is about faults that take the
 process down or stall it.
+
+## Telecontrol (DNP3, IEC 104)
+
+- Sequence-of-events records the drivers make go to the server's event store,
+  in batches, as when they run in-process.
+- The node's role in a redundant pair is passed to the driver process at its
+  start and within 100 ms of every change. An IEC 104 driver on a passive node
+  holds a stopped connection (STOPDT) and starts data transfer when its node
+  becomes active. Controls are refused on a passive node, in the server before
+  they reach the driver.
+- The DNP3 integrity poll of the API (`POST /api/v1/dnp3/devices/{id}/integrity`)
+  runs on the driver process's session.
 
 ## Writes
 
