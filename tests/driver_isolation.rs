@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use voltrus::cache::DeviceCache;
-use voltrus::driver_host::{DriverIsolationConfig, processes, restarts};
+use voltrus::driver_host::{DriverIsolationConfig, processes, restarts_of};
 use voltrus::poller_manager::PollerManager;
 use voltrus::storage::Storage;
 
@@ -103,6 +103,7 @@ async fn a_crashed_or_hung_driver_process_is_restarted_and_the_server_keeps_runn
     ))
     .unwrap();
     pm.start(config).await;
+    let restarts_before = restarts_of("modbus");
 
     let reads = async |want: f64| {
         cache.get_device_metric("plc", "v").await == Some(want)
@@ -132,7 +133,7 @@ async fn a_crashed_or_hung_driver_process_is_restarted_and_the_server_keeps_runn
     })
     .await;
     assert_ne!(child_pid(), pid, "a new process");
-    assert_eq!(restarts(), 1);
+    assert_eq!(restarts_of("modbus") - restarts_before, 1);
     println!(
         "MEASURED kill -9 of the driver: values again {} ms after the device went offline",
         back.as_millis()
@@ -150,7 +151,7 @@ async fn a_crashed_or_hung_driver_process_is_restarted_and_the_server_keeps_runn
     )
     .await;
     assert_ne!(child_pid(), pid);
-    assert_eq!(restarts(), 2);
+    assert_eq!(restarts_of("modbus") - restarts_before, 2);
     println!(
         "MEASURED hung driver (SIGSTOP): values again after {} ms",
         t.elapsed().as_millis()
@@ -170,4 +171,78 @@ async fn a_crashed_or_hung_driver_process_is_restarted_and_the_server_keeps_runn
         !cache.is_device_online("plc").await,
         "stays offline once stopped"
     );
+}
+
+/// S7 polling in the child against the repository's S7 simulator (`s7-sim`):
+/// a value comes through, and a `kill -9` of the child is survived.
+#[cfg(feature = "s7")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s7_polling_runs_in_the_child_and_survives_its_crash() {
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let mut sim = std::process::Command::new(env!("CARGO_BIN_EXE_s7-sim"))
+        .args(["--port", &port.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let cache = DeviceCache::new();
+    let pm = PollerManager::new(
+        cache.clone(),
+        Storage::new_in_memory().unwrap(),
+        voltrus::network::NetworkManager::new(Vec::new()),
+    )
+    .with_driver_isolation(&DriverIsolationConfig {
+        protocols: vec!["s7".into()],
+        executable: Some(env!("CARGO_BIN_EXE_voltrus").into()),
+    });
+    let config: voltrus::s7::S7DeviceConfig = serde_json::from_value(serde_json::json!({
+        "id": "s7plc", "url": format!("127.0.0.1:{port}"), "rack": 0, "slot": 1, "interval_ms": 200,
+        "tags": [{"area": "d_b", "db_number": 1, "offset": 0, "bit_offset": 0,
+                  "data_type": "real", "length": 1, "name": "v"}]
+    }))
+    .unwrap();
+    pm.start_s7(config).await;
+    let reads = async || {
+        cache.is_device_online("s7plc").await
+            && cache
+                .get_device_metric("s7plc", "v")
+                .await
+                .is_some_and(|v| v > 100.0)
+    };
+    let first = wait_for("an S7 value", Duration::from_secs(20), async || {
+        reads().await
+    })
+    .await;
+    println!(
+        "MEASURED first S7 value through the child after {} ms",
+        first.as_millis()
+    );
+    let pid = processes()
+        .into_iter()
+        .find(|(p, _)| *p == "s7")
+        .map(|(_, pid)| pid)
+        .expect("an s7 driver process");
+    signal(pid, "-KILL");
+    wait_for(
+        "the S7 device to go offline",
+        Duration::from_secs(5),
+        async || !cache.is_device_online("s7plc").await,
+    )
+    .await;
+    let back = wait_for(
+        "S7 polling to resume",
+        Duration::from_secs(20),
+        async || reads().await,
+    )
+    .await;
+    println!(
+        "MEASURED kill -9 of the S7 driver: values again {} ms after the device went offline",
+        back.as_millis()
+    );
+    pm.stop("s7plc").await;
+    sim.kill().ok();
+    sim.wait().ok();
 }

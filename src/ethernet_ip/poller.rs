@@ -14,7 +14,7 @@ use super::types::*;
 // ── Poller ──
 
 /// Runtime config for an EtherNet/IP device poller.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EnipDeviceRuntimeConfig {
     pub id: String,
     pub url: String,
@@ -24,7 +24,7 @@ pub struct EnipDeviceRuntimeConfig {
 }
 
 /// Tag configuration for the poller.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct EnipTagConfig {
     pub tag_name: String,
     pub name: String,

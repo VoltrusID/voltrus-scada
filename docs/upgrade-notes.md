@@ -4,6 +4,20 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.62.0
+
+Nothing needs action. Driver isolation ([driver-isolation.md](driver-isolation.md))
+covers two more protocols:
+
+* `driver_isolation.protocols` accepts `s7` and `ethernet_ip`. Their devices
+  are then polled in a supervised child process, like `modbus` and `opcua`.
+  Still off by default.
+* `tests/driver_isolation.rs` now also runs S7 polling in the child against the
+  repository's S7 simulator. A `kill -9` of the S7 driver process brought
+  values back 506 and 510 ms after the device went offline (2 runs).
+* Writes to devices, DNP3, IEC 104, BACnet, Voltrus PLC and MQTT still run in
+  the server process.
+
 ## v0.61.0
 
 Nothing needs action. New: driver isolation, off by default
