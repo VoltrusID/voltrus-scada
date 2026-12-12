@@ -7,6 +7,10 @@ devices of a protocol are polled by a child process that the server supervises
 and restarts, the way a process monitor watches the driver processes of a
 classic SCADA system.
 
+Driver isolation is **opt-in**: it is off unless `driver_isolation.protocols`
+lists a protocol. It becomes a default for new installs only after a longer
+soak test with real devices.
+
 ```yaml
 driver_isolation:
   protocols: [modbus, opcua, s7, ethernet_ip]   # default: none (all drivers in the server process)
@@ -34,7 +38,7 @@ driver_isolation:
 - `GET /api/v1/health/ready` lists the processes and the restarts since start:
   `"driver_processes": {"running": [{"protocol": "modbus", "pid": 4242}], "restarts": 0}`.
 
-## What is isolated, what is not (0.62)
+## What is isolated, what is not (0.63)
 
 | | Isolated | In the server |
 |---|---|---|
@@ -43,12 +47,28 @@ driver_isolation:
 | S7 polling | yes, when listed (since 0.62) | |
 | EtherNet/IP polling | yes, when listed (since 0.62) | |
 | DNP3, IEC 104, BACnet, Voltrus PLC, MQTT | | all |
-| Writes to devices (command queue) | | all protocols |
+| Writes to devices (command queue) of an isolated protocol | yes, since 0.63: they run in the same driver process as its polling | |
+| Writes of the other protocols (DNP3, IEC 104, BACnet, MQTT, internal tags) | | all |
 | Per-device traffic view | not recorded for isolated devices | |
 
 A panic inside one device's poller (not a crash of the process) stops only
 that device's task, isolated or not; isolation is about faults that take the
 process down or stall it.
+
+## Writes
+
+Since 0.63 a write (command queue, faceplates, scripts, the tag API) to a device
+of an isolated protocol is carried out by that protocol's driver process:
+
+- The server sends the write with everything the driver needs (device, register
+  or tag, value) and waits for the answer. Write policy, audit trail, read-back
+  and the command queue's 30 s write timeout stay in the server.
+- A driver process that dies with a write in flight fails that write at once.
+  One that hangs fails it when the server kills it (10 s without a heartbeat).
+  The server keeps running meanwhile.
+- OPC UA writes use the driver process's own session. Before 0.63, a write to an
+  isolated OPC UA device failed with "device not connected", because the server
+  had no session of its own.
 
 ## Cost
 

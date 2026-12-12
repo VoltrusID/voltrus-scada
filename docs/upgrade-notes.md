@@ -4,6 +4,23 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.63.0
+
+Nothing needs action. Driver isolation stays **opt-in** (off unless
+`driver_isolation.protocols` lists a protocol;
+[driver-isolation.md](driver-isolation.md)).
+
+* Writes to devices of an isolated protocol (Modbus, OPC UA, S7, EtherNet/IP)
+  now run in that protocol's driver process. Write policy, audit trail,
+  read-back and the write timeout stay in the server.
+* A write in flight when its driver process dies fails at once. When the driver
+  process hangs, the write fails once the process is killed (measured: 10.9 s,
+  with the server's own timing undisturbed, at most 1 ms late on a 10 ms tick).
+* Fixed: with OPC UA isolated (0.61, 0.62), OPC UA writes failed with "device
+  not connected"; they now use the driver process's session.
+* Measured write round trip (test device on this host, median of 20): 91 µs in
+  the server process, 221 µs through the driver process.
+
 ## v0.62.0
 
 Nothing needs action. Driver isolation ([driver-isolation.md](driver-isolation.md))

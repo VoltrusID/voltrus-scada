@@ -15,7 +15,8 @@ use voltrus::driver_host::{DriverIsolationConfig, processes, restarts_of};
 use voltrus::poller_manager::PollerManager;
 use voltrus::storage::Storage;
 
-/// A Modbus TCP server: function 3, every register holds `value`.
+/// A Modbus TCP server: function 3 reads `value` from every register; functions 6
+/// and 16 write it.
 async fn device(value: Arc<AtomicU16>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -36,11 +37,28 @@ async fn device(value: Arc<AtomicU16>) -> u16 {
                     if s.read_exact(&mut pdu).await.is_err() {
                         return;
                     }
-                    let qty = u16::from_be_bytes([pdu[3], pdu[4]]) as usize;
-                    let mut body = vec![pdu[0], (qty * 2) as u8];
-                    for _ in 0..qty {
-                        body.extend_from_slice(&value.load(Ordering::Relaxed).to_be_bytes());
-                    }
+                    let body = match pdu[0] {
+                        // Write single register: store it, echo the request.
+                        6 => {
+                            value.store(u16::from_be_bytes([pdu[3], pdu[4]]), Ordering::Relaxed);
+                            pdu.clone()
+                        }
+                        // Write multiple registers: store the first, answer address and count.
+                        16 => {
+                            value.store(u16::from_be_bytes([pdu[6], pdu[7]]), Ordering::Relaxed);
+                            pdu[..5].to_vec()
+                        }
+                        _ => {
+                            let qty = u16::from_be_bytes([pdu[3], pdu[4]]) as usize;
+                            let mut body = vec![pdu[0], (qty * 2) as u8];
+                            for _ in 0..qty {
+                                body.extend_from_slice(
+                                    &value.load(Ordering::Relaxed).to_be_bytes(),
+                                );
+                            }
+                            body
+                        }
+                    };
                     let mut out = head[..4].to_vec();
                     out.extend_from_slice(&((body.len() + 1) as u16).to_be_bytes());
                     out.push(head[6]);

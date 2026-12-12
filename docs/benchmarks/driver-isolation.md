@@ -42,3 +42,25 @@ child against a Modbus device in the test:
 | `kill -9` of the driver process | the device went offline at once; values again 507 ms later (restart after 0.5 s); the server never stopped |
 | SIGSTOP of the driver process (hung) | killed after the 10 s hang timeout and restarted; values again 12.0 s after the stop |
 | The device stopped by the server | stops in the child; no late value brings it back |
+
+## v0.63.0: writes in the driver process
+
+Both builds had Modbus isolated. Before = v0.62.0 (writes in the server), after = the v0.63.0
+branch (writes in the driver process). Both are local glibc release builds, run side by side; same
+harness and setup as above, 3 interleaved runs each, load average 2.5–16.5
+([raw files](e2e-latency/2026-12-12-v0.63.0/)).
+
+| Build | Machine → painted p50 / p95 / p99 ms | First read → painted p50 / p95 / p99 | CPU % of one core |
+|---|---|---|---|
+| v0.62.0 | 32 / 57 / 66 | 4 / 17 / 28 | 2.04–2.17 |
+| v0.63.0 | 31 / 58 / 69 | 5 / 18 / 29 | 2.10–2.29 |
+
+The live path is the same code in both, and the numbers agree within the spread between runs.
+
+[`tests/driver_isolation_writes.rs`](../../tests/driver_isolation_writes.rs), release test build:
+
+| Measurement | Result |
+|---|---|
+| Write round trip to a test device on this host, median of 20 | 91 µs in the server process, 221 µs through the driver process |
+| Write while the driver process hangs (SIGSTOP) | Fails after 10.9 s (hang timeout, then the kill); the server's 10 ms ticker was at most 1 ms late meanwhile |
+| After the restart | The next write succeeds |
