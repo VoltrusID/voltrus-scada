@@ -357,6 +357,14 @@ impl PollerManager {
         if self.is_running(&device_id).await {
             self.stop(&device_id).await;
         }
+        if let Some(host) = self.isolation.as_ref().and_then(|i| i.host("voltrus_plc")) {
+            let handle = Self::spawn_isolated(
+                host,
+                crate::driver_host::ToChild::StartVoltrusPlc { config },
+            );
+            self.handles.write().await.insert(device_id, handle);
+            return;
+        }
         let cache = self.cache.clone();
         let handle = tokio::spawn(async move {
             crate::voltrus_plc::poll_voltrus_plc_device(config, cache).await;

@@ -496,7 +496,19 @@ pub async fn write_variable(
     };
 
     let previous = checked.previous;
-    let result = write_tag(&device.url, &device.transport, variable_name, value).await;
+    // With Voltrus PLC isolated, the write runs in its driver process.
+    let result = match crate::driver_host::host_for("voltrus_plc") {
+        Some(host) => {
+            host.write(crate::driver_host::WriteOp::VoltrusPlc {
+                url: device.url.clone(),
+                transport: device.transport.clone(),
+                variable: variable_name.to_string(),
+                value,
+            })
+            .await
+        }
+        None => write_tag(&device.url, &device.transport, variable_name, value).await,
+    };
     // Counts toward the tag's write_max_rate, and goes into the command
     // audit trail, like a queued write.
     if let Err(e) = crate::api::commands::record_direct_write(
