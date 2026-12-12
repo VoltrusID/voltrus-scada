@@ -4,6 +4,18 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.63.1
+
+Nothing needs action. Fixed: S7 writes failed with "S7 Write Var response too
+short" when the device answered with the 15-byte acknowledgement for one item
+(the repository's S7 simulator does). The check now asks for the header and the
+parameters (14 bytes) and still checks the item's return code.
+
+* `tests/driver_isolation_s7.rs`: S7 tags read and written through the driver
+  process against the S7 simulator (read and write of tags only): three writes,
+  each read back by the driver's poller, 1–2 ms per write.
+* The live data path is unchanged (the fix is in the write answer's parser).
+
 ## v0.63.0
 
 Nothing needs action. Driver isolation stays **opt-in** (off unless

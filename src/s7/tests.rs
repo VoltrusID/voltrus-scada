@@ -747,3 +747,37 @@ fn a_refused_item_is_nan_and_bad_not_zero() {
     assert_eq!(quality.get("ok"), None);
     assert_eq!(quality["broken"], Quality::BadConfigError);
 }
+
+/// A Write Var acknowledgement for one item is 15 bytes: header, function and
+/// item count, one return code. 0.62 and older refused anything under 17 bytes,
+/// so every S7 write failed against a device that answers with the short form.
+#[test]
+fn a_fifteen_byte_write_var_ack_is_accepted_and_its_item_code_checked() {
+    let client = S7Client::new("127.0.0.1:102", 0, 1);
+    let ack = |code: u8| {
+        vec![
+            0x32,
+            0x03,
+            0,
+            0,
+            0,
+            7, // protocol, Ack-Data, reserved, PDU ref
+            0,
+            2,
+            0,
+            1, // parameter length 2, data length 1
+            0,
+            0, // error class and code: none
+            S7_WRITE_VAR,
+            1, // function, item count
+            code,
+        ]
+    };
+    assert!(client.parse_write_var_response(&ack(0xFF)).is_ok());
+    let err = client
+        .parse_write_var_response(&ack(0x0A))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("item error"), "{err}");
+    assert!(client.parse_write_var_response(&ack(0xFF)[..13]).is_err());
+}
