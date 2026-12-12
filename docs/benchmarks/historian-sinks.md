@@ -101,7 +101,7 @@ store is on the plan. This report answers two questions:
      `(device_id, metric, timestamp)` index for a prepared statement. `EXPLAIN QUERY PLAN` shows
      `SCAN telemetry USING COVERING INDEX` instead of `SEARCH`, so every raw trend reads the whole
      hour of every tag.
-   - Fixing that query is a separate change, not part of this benchmark.
+   - Fixed in #105, after this run; see [After the fix](#after-the-fix).
 2. **As an external store, TimescaleDB fits Voltrus better than QuestDB OSS.** TimescaleDB:
    - took 7 to 8 times less disk;
    - used 4 to 6 times less server CPU than QuestDB at the live rate (run by run);
@@ -114,6 +114,23 @@ store is on the plan. This report answers two questions:
 
    It was behind on disk (no compression in OSS) and on the 50-tag trend (1.2–1.4 s). It also
    spent much more server CPU on small, frequent writes.
+
+## After the fix
+
+Fixed in #105, which chooses the device and tag conditions per call. Measured on 2026-12-12: the
+same 24 h data set loaded again with the fixed library, then the old and the new build run
+alternately against that one database file, twice each. Medians of 7. The laptop was busy (load
+average about 27 on 12 threads), which is why the old build's figures are higher than in the
+Queries table above.
+
+| Query | Before #105 | After #105 |
+|---|---:|---:|
+| One tag, raw, newest hour | 319–579 ms | 1.8–4.5 ms |
+| One tag, raw, an hour from a day ago | 767–843 ms | 0.7–1.3 ms |
+
+The trend-bucket queries (`query_device_series`) don't use the changed code. Both builds measured
+them at the same speed, within the noise. TimescaleDB and QuestDB were not run again: their
+figures in the Queries table come from the first run.
 
 ## Limits
 
