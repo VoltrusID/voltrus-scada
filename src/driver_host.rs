@@ -74,6 +74,76 @@ pub enum ToChild {
     Stop {
         id: String,
     },
+    /// Write one value to a device; answered by [`FromChild::Wrote`].
+    Write {
+        req: u64,
+        write: WriteOp,
+    },
+}
+
+/// A device write the child carries out, with everything it needs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "protocol", rename_all = "snake_case")]
+pub enum WriteOp {
+    #[cfg(feature = "modbus")]
+    Modbus {
+        config: crate::models::DeviceConfig,
+        register: crate::models::RegisterConfig,
+        value: f64,
+    },
+    #[cfg(feature = "s7")]
+    S7 {
+        url: String,
+        rack: u8,
+        slot: u8,
+        tag: crate::s7::S7Tag,
+        value: f64,
+    },
+    /// On the poller's own session in the child (keyed like its cache entry).
+    #[cfg(feature = "opcua")]
+    Opcua {
+        session: String,
+        node_id: String,
+        value: f64,
+    },
+    #[cfg(feature = "ethernet-ip")]
+    Enip {
+        addr: String,
+        tag_name: String,
+        data_type: String,
+        value: f64,
+    },
+}
+
+/// A write's outcome on the wire.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WireWriteResult {
+    pub success: bool,
+    pub device_response: Option<String>,
+    pub error: Option<String>,
+    pub latency_ms: u64,
+}
+
+impl From<crate::models::WriteResult> for WireWriteResult {
+    fn from(r: crate::models::WriteResult) -> Self {
+        Self {
+            success: r.success,
+            device_response: r.device_response,
+            error: r.error,
+            latency_ms: r.latency_ms,
+        }
+    }
+}
+
+impl From<WireWriteResult> for crate::models::WriteResult {
+    fn from(r: WireWriteResult) -> Self {
+        Self {
+            success: r.success,
+            device_response: r.device_response,
+            error: r.error,
+            latency_ms: r.latency_ms,
+        }
+    }
 }
 
 impl ToChild {
@@ -88,6 +158,7 @@ impl ToChild {
             #[cfg(feature = "ethernet-ip")]
             ToChild::StartEnip { config } => &config.id,
             ToChild::Stop { id } => id,
+            ToChild::Write { .. } => "",
         }
     }
 }
@@ -99,6 +170,7 @@ impl ToChild {
 pub enum FromChild {
     Snap { snap: DeviceSnapshot },
     Hb,
+    Wrote { req: u64, result: WireWriteResult },
 }
 
 // ── Server side ──
@@ -139,7 +211,11 @@ pub fn restarts_of(protocol: &str) -> u64 {
 enum Cmd {
     Start(ToChild),
     Stop(String),
+    Write(u64, WriteOp),
 }
+
+type Pending = Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<WireWriteResult>>>>;
+static NEXT_REQ: AtomicU64 = AtomicU64::new(1);
 
 /// One supervised child process, for the devices of one protocol.
 pub struct Host {
@@ -147,6 +223,8 @@ pub struct Host {
     tx: mpsc::UnboundedSender<Cmd>,
     /// The devices the child should poll, by id, with their start line.
     wanted: Arc<Mutex<HashMap<String, ToChild>>>,
+    /// Writes sent to the child and not answered yet.
+    pending: Pending,
 }
 
 /// Keeps one device in its host's child; dropping it (the poller task was
@@ -179,15 +257,51 @@ impl Host {
             protocol,
             tx,
             wanted: Arc::new(Mutex::new(HashMap::new())),
+            pending: Arc::new(Mutex::new(HashMap::new())),
         });
         tokio::spawn(supervise(
             protocol,
             cache,
             executable,
             host.wanted.clone(),
+            host.pending.clone(),
             rx,
         ));
         host
+    }
+
+    /// Carry out `op` in the child. A child that dies or is restarted fails
+    /// the write; one that does not answer is cut off by the caller's
+    /// timeout (the command queue's write timeout). The server never blocks.
+    pub async fn write(&self, op: WriteOp) -> crate::models::WriteResult {
+        if !crate::node_role::is_active() {
+            return crate::models::WriteResult::refused_passive();
+        }
+        let req = NEXT_REQ.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(req, tx);
+        let _ = self.tx.send(Cmd::Write(req, op));
+        let started = Instant::now();
+        let result = match rx.await {
+            Ok(r) => r.into(),
+            Err(_) => crate::models::WriteResult {
+                success: false,
+                device_response: None,
+                error: Some(format!(
+                    "the {} driver process ended before answering the write",
+                    self.protocol
+                )),
+                latency_ms: started.elapsed().as_millis() as u64,
+            },
+        };
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&req);
+        result
     }
 
     /// Poll a device in the child until the lease is dropped.
@@ -207,6 +321,15 @@ impl Host {
     pub fn protocol(&self) -> &'static str {
         self.protocol
     }
+}
+
+static CURRENT: Mutex<Option<Isolation>> = Mutex::new(None);
+
+/// The host of `protocol` when this server isolates it (the command queue's
+/// writes go there).
+pub fn host_for(protocol: &'static str) -> Option<Arc<Host>> {
+    let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    current.and_then(|i| i.host(protocol))
 }
 
 /// The isolated protocols of this server and their hosts (started lazily).
@@ -241,12 +364,14 @@ impl Isolation {
             config.protocols.join(", "),
             executable.display()
         );
-        Some(Self {
+        let isolation = Self {
             protocols: config.protocols.iter().map(|p| p.to_lowercase()).collect(),
             executable,
             cache,
             hosts: Arc::new(Mutex::new(HashMap::new())),
-        })
+        };
+        *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(isolation.clone());
+        Some(isolation)
     }
 
     /// The host of `protocol` when it is isolated.
@@ -272,13 +397,16 @@ async fn supervise(
     cache: DeviceCache,
     executable: std::path::PathBuf,
     wanted: Arc<Mutex<HashMap<String, ToChild>>>,
+    pending: Pending,
     mut rx: mpsc::UnboundedReceiver<Cmd>,
 ) {
     let mut backoff = Duration::from_millis(500);
     loop {
         let started = Instant::now();
-        let why = run_child(protocol, &cache, &executable, &wanted, &mut rx).await;
+        let why = run_child(protocol, &cache, &executable, &wanted, &pending, &mut rx).await;
         set_pid(protocol, None);
+        // Writes the dead child never answered fail now (their senders drop).
+        pending.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let Some(why) = why else {
             return; // the server is shutting down (no more commands can come)
         };
@@ -314,7 +442,14 @@ async fn supervise(
         loop {
             tokio::select! {
                 _ = &mut sleep => break,
-                cmd = rx.recv() => if cmd.is_none() { return },
+                cmd = rx.recv() => match cmd {
+                    None => return,
+                    // No child to carry it out: fail at once.
+                    Some(Cmd::Write(req, _)) => {
+                        pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&req);
+                    }
+                    Some(_) => {}
+                },
             }
         }
         backoff = (backoff * 2).min(MAX_BACKOFF);
@@ -327,6 +462,7 @@ async fn run_child(
     cache: &DeviceCache,
     executable: &std::path::Path,
     wanted: &Mutex<HashMap<String, ToChild>>,
+    pending: &Pending,
     rx: &mut mpsc::UnboundedReceiver<Cmd>,
 ) -> Option<String> {
     let mut child = match tokio::process::Command::new(executable)
@@ -379,6 +515,12 @@ async fn run_child(
                             }
                         }
                         Ok(FromChild::Hb) => {}
+                        Ok(FromChild::Wrote { req, result }) => {
+                            let tx = pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&req);
+                            if let Some(tx) = tx {
+                                let _ = tx.send(result);
+                            }
+                        }
                         Err(e) => tracing::warn!("Driver process for {protocol}: bad line ({e})"),
                     }
                 }
@@ -398,6 +540,7 @@ async fn run_child(
                     }
                     Some(Cmd::Start(s)) => s,
                     Some(Cmd::Stop(id)) => ToChild::Stop { id },
+                    Some(Cmd::Write(req, op)) => ToChild::Write { req, write: op },
                 };
                 if send(&mut stdin, &msg).await.is_err() {
                     let _ = child.kill().await;
@@ -489,6 +632,20 @@ pub async fn run_child_process() {
                 continue;
             }
         };
+        if let ToChild::Write { req, write: op } = msg {
+            let out = out.clone();
+            tokio::spawn(async move {
+                let result: WireWriteResult = run_write(op).await.into();
+                let mut line =
+                    serde_json::to_vec(&FromChild::Wrote { req, result }).unwrap_or_default();
+                line.push(b'\n');
+                let mut o = out.lock().await;
+                if o.write_all(&line).await.is_err() || o.flush().await.is_err() {
+                    std::process::exit(0);
+                }
+            });
+            continue;
+        }
         let id = msg.device_id().to_string();
         if let Some(h) = handles.remove(&id) {
             h.abort();
@@ -543,9 +700,48 @@ pub async fn run_child_process() {
             ToChild::Stop { .. } => {
                 cache.remove(&id).await;
             }
+            ToChild::Write { .. } => unreachable!("handled above"),
         }
     }
     // The server closed our input: it is gone or stopping us.
+}
+
+/// Carry out a write in the child, with the same code the server uses.
+async fn run_write(op: WriteOp) -> crate::models::WriteResult {
+    match op {
+        #[cfg(feature = "modbus")]
+        WriteOp::Modbus {
+            config,
+            register,
+            value,
+        } => {
+            static POOL: std::sync::OnceLock<Arc<crate::modbus::ModbusPool>> =
+                std::sync::OnceLock::new();
+            let pool = POOL.get_or_init(|| Arc::new(crate::modbus::ModbusPool::new()));
+            crate::modbus::write_tag(pool, &config, &register, value).await
+        }
+        #[cfg(feature = "s7")]
+        WriteOp::S7 {
+            url,
+            rack,
+            slot,
+            tag,
+            value,
+        } => crate::s7::write_tag(&url, rack, slot, &tag, value).await,
+        #[cfg(feature = "opcua")]
+        WriteOp::Opcua {
+            session,
+            node_id,
+            value,
+        } => crate::opcua::write_tag(&session, &node_id, value).await,
+        #[cfg(feature = "ethernet-ip")]
+        WriteOp::Enip {
+            addr,
+            tag_name,
+            data_type,
+            value,
+        } => crate::ethernet_ip::write_tag(&addr, &tag_name, &data_type, value).await,
+    }
 }
 
 #[cfg(test)]

@@ -127,6 +127,15 @@ impl CommandQueue {
             Ok(r) => r,
             Err(e) => return failed(e),
         };
+        if let Some(host) = crate::driver_host::host_for("modbus") {
+            return host
+                .write(crate::driver_host::WriteOp::Modbus {
+                    config,
+                    register,
+                    value,
+                })
+                .await;
+        }
         crate::modbus::write_tag(&self.modbus_pool, &config, &register, value).await
     }
 }
@@ -157,6 +166,17 @@ impl CommandQueue {
 
         let (ip, port) = Self::parse_ip_port(&device.url, 102);
         let url = format!("{ip}:{port}");
+        if let Some(host) = crate::driver_host::host_for("s7") {
+            return host
+                .write(crate::driver_host::WriteOp::S7 {
+                    url,
+                    rack: device.rack,
+                    slot: device.slot,
+                    tag,
+                    value,
+                })
+                .await;
+        }
         crate::s7::write_tag(&url, device.rack, device.slot, &tag, value).await
     }
 }
@@ -190,8 +210,19 @@ impl CommandQueue {
             Err(e) => return failed(e),
         };
 
-        // The poller's session, keyed like its cache entries.
-        crate::opcua::write_tag(&format!("opcua_{}", device.id), &node_id, value).await
+        // The poller's session, keyed like its cache entries: in the driver
+        // process when OPC UA is isolated.
+        let session = format!("opcua_{}", device.id);
+        if let Some(host) = crate::driver_host::host_for("opcua") {
+            return host
+                .write(crate::driver_host::WriteOp::Opcua {
+                    session,
+                    node_id,
+                    value,
+                })
+                .await;
+        }
+        crate::opcua::write_tag(&session, &node_id, value).await
     }
 }
 
@@ -221,7 +252,18 @@ impl CommandQueue {
             };
 
         let (ip, port) = Self::parse_ip_port(&device.url, 44818);
-        crate::ethernet_ip::write_tag(&format!("{ip}:{port}"), &tag_name, &data_type, value).await
+        let addr = format!("{ip}:{port}");
+        if let Some(host) = crate::driver_host::host_for("ethernet_ip") {
+            return host
+                .write(crate::driver_host::WriteOp::Enip {
+                    addr,
+                    tag_name,
+                    data_type,
+                    value,
+                })
+                .await;
+        }
+        crate::ethernet_ip::write_tag(&addr, &tag_name, &data_type, value).await
     }
 }
 
