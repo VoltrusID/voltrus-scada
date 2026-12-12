@@ -58,7 +58,7 @@ pub struct Dnp3Point {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Dnp3DeviceConfig {
     pub id: String,
     pub ip: String,
@@ -100,7 +100,7 @@ impl Dnp3DeviceConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Dnp3PointConfig {
     pub group_num: u8,
     pub variation: u8,

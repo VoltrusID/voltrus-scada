@@ -258,3 +258,57 @@ mod tests {
         );
     }
 }
+
+/// Where a DNP3 outstation is, for a session of its own.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Endpoint {
+    pub ip: String,
+    pub port: u16,
+    pub master_address: u16,
+    pub outstation_address: u16,
+}
+
+/// Write `value` to the DNP3 tag described by `source_config` of device
+/// `device_key` (`dnp3_<id>`): on the poller's session when one is connected,
+/// else on a session of its own to `endpoint`.
+pub async fn write_value(
+    device_key: &str,
+    source_config: &str,
+    value: f64,
+    endpoint: Option<Endpoint>,
+) -> WriteResult {
+    if !crate::node_role::is_active() {
+        return WriteResult::refused_passive();
+    }
+    let fail = |error: String| WriteResult {
+        success: false,
+        device_response: None,
+        error: Some(error),
+        latency_ms: 0,
+    };
+    let (control, mode) = match parse_write_target(source_config, value) {
+        Ok(t) => t,
+        Err(e) => return fail(e.to_string()),
+    };
+    // The poller's own session first: outstations often take one master.
+    if let Some(r) = operate_via_poller(device_key, control, mode).await {
+        return r;
+    }
+    let Some(ep) = endpoint else {
+        return fail(format!("DNP3 device {device_key} not found"));
+    };
+    match crate::dnp3::master::Dnp3MasterSession::connect(
+        &ep.ip,
+        ep.port,
+        ep.master_address,
+        ep.outstation_address,
+    )
+    .await
+    {
+        Ok(mut session) => session
+            .operate(control, mode)
+            .await
+            .unwrap_or_else(|e| fail(format!("DNP3 write failed: {e}"))),
+        Err(e) => fail(format!("DNP3 connect failed: {e}")),
+    }
+}

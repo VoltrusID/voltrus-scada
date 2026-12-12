@@ -8,7 +8,7 @@ resolver = "2"
 # and the macOS bundle show the release a user downloaded. A release bumps it
 # here once; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.63.1"
+version = "0.64.0"
 
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]

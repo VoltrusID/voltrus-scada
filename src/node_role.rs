@@ -63,6 +63,15 @@ pub fn polls_devices() -> bool {
 pub fn set(active: bool, passive_polling: bool) {
     ACTIVE.store(active, Ordering::SeqCst);
     POLLING.store(active || passive_polling, Ordering::SeqCst);
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+}
+
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Bumped on every [`set`], so a watcher (the driver processes of
+/// `crate::driver_host`) can tell the role changed.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::SeqCst)
 }
 
 /// Path prefixes a passive node still accepts non-read requests on (sign-in

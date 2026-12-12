@@ -43,7 +43,7 @@ const MAX_BACKOFF: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct DriverIsolationConfig {
     /// Protocols whose devices are polled in a child process: `modbus`,
-    /// `opcua`, `s7`, `ethernet_ip`.
+    /// `opcua`, `s7`, `ethernet_ip`, `dnp3`, `iec104`.
     #[serde(default)]
     pub protocols: Vec<String>,
     /// The executable to run as `<exe> driver-host`; default this server's own.
@@ -70,6 +70,22 @@ pub enum ToChild {
     #[cfg(feature = "ethernet-ip")]
     StartEnip {
         config: crate::ethernet_ip::EnipDeviceRuntimeConfig,
+    },
+    #[cfg(feature = "dnp3")]
+    StartDnp3 {
+        config: crate::models::Dnp3DeviceConfig,
+    },
+    #[cfg(feature = "iec104")]
+    StartIec104 {
+        id: String,
+        station: crate::models::Iec104Station,
+    },
+    /// The node's role in a redundant pair (`crate::node_role`), sent at
+    /// start and on every change: IEC 104 starts or stops data transfer by
+    /// it, and drivers refuse controls on a passive node.
+    Role {
+        active: bool,
+        passive_polling: bool,
     },
     Stop {
         id: String,
@@ -111,6 +127,24 @@ pub enum WriteOp {
         addr: String,
         tag_name: String,
         data_type: String,
+        value: f64,
+    },
+    /// A control on the poller's session in the child, else a session of its own.
+    #[cfg(feature = "dnp3")]
+    Dnp3 {
+        device_key: String,
+        source_config: String,
+        value: f64,
+        endpoint: Option<crate::dnp3::commands::Endpoint>,
+    },
+    /// An integrity poll on the poller's session (answer: points reported).
+    #[cfg(feature = "dnp3")]
+    Dnp3Integrity { device_key: String },
+    /// A command on the station's connection in the child.
+    #[cfg(feature = "iec104")]
+    Iec104 {
+        cache_id: String,
+        source_config: String,
         value: f64,
     },
 }
@@ -157,8 +191,12 @@ impl ToChild {
             ToChild::StartS7 { config } => &config.id,
             #[cfg(feature = "ethernet-ip")]
             ToChild::StartEnip { config } => &config.id,
+            #[cfg(feature = "dnp3")]
+            ToChild::StartDnp3 { config } => &config.id,
+            #[cfg(feature = "iec104")]
+            ToChild::StartIec104 { id, .. } => id,
             ToChild::Stop { id } => id,
-            ToChild::Write { .. } => "",
+            ToChild::Write { .. } | ToChild::Role { .. } => "",
         }
     }
 }
@@ -168,9 +206,18 @@ impl ToChild {
 #[serde(tag = "t", rename_all = "snake_case")]
 #[allow(clippy::large_enum_variant)] // one per line, never stored
 pub enum FromChild {
-    Snap { snap: DeviceSnapshot },
+    Snap {
+        snap: DeviceSnapshot,
+    },
     Hb,
-    Wrote { req: u64, result: WireWriteResult },
+    Wrote {
+        req: u64,
+        result: WireWriteResult,
+    },
+    /// Sequence-of-events records (`crate::events`) the drivers recorded.
+    Events {
+        events: Vec<crate::events::EventRecord>,
+    },
 }
 
 // ── Server side ──
@@ -491,12 +538,23 @@ async fn run_child(
         "Driver process for {protocol} started (pid {pid}, {} device(s))",
         starts.len()
     );
+    // The role first, so a driver never starts as active on a passive node.
+    let role = |_: ()| ToChild::Role {
+        active: crate::node_role::is_active(),
+        passive_polling: crate::node_role::polls_devices() && !crate::node_role::is_active(),
+    };
+    let mut role_gen = crate::node_role::generation();
+    if send(&mut stdin, &role(())).await.is_err() {
+        let _ = child.kill().await;
+        return Some("closed its input at start".into());
+    }
     for s in &starts {
         if send(&mut stdin, s).await.is_err() {
             let _ = child.kill().await;
             return Some("closed its input at start".into());
         }
     }
+    let mut role_check = tokio::time::interval(Duration::from_millis(100));
     let mut last_heard = Instant::now();
     let mut check = tokio::time::interval(Duration::from_secs(1));
     loop {
@@ -515,6 +573,9 @@ async fn run_child(
                             }
                         }
                         Ok(FromChild::Hb) => {}
+                        Ok(FromChild::Events { events }) => {
+                            crate::events::record(events);
+                        }
                         Ok(FromChild::Wrote { req, result }) => {
                             let tx = pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&req);
                             if let Some(tx) = tx {
@@ -545,6 +606,16 @@ async fn run_child(
                 if send(&mut stdin, &msg).await.is_err() {
                     let _ = child.kill().await;
                     return Some("stopped reading its input".into());
+                }
+            }
+            _ = role_check.tick() => {
+                let generation = crate::node_role::generation();
+                if generation != role_gen {
+                    role_gen = generation;
+                    if send(&mut stdin, &role(())).await.is_err() {
+                        let _ = child.kill().await;
+                        return Some("stopped reading its input".into());
+                    }
                 }
             }
             _ = check.tick() => {
@@ -623,6 +694,28 @@ pub async fn run_child_process() {
         });
     }
 
+    // Events the drivers record go to the server, in batches.
+    {
+        let (tx, mut rx) =
+            mpsc::channel::<crate::events::EventRecord>(crate::events::QUEUE_CAPACITY);
+        crate::events::forward_to(tx);
+        let out = out.clone();
+        tokio::spawn(async move {
+            let mut batch = Vec::with_capacity(1000);
+            while rx.recv_many(&mut batch, 1000).await > 0 {
+                let mut line = serde_json::to_vec(&FromChild::Events {
+                    events: std::mem::take(&mut batch),
+                })
+                .unwrap_or_default();
+                line.push(b'\n');
+                let mut o = out.lock().await;
+                if o.write_all(&line).await.is_err() || o.flush().await.is_err() {
+                    std::process::exit(0);
+                }
+            }
+        });
+    }
+
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         let msg = match serde_json::from_str::<ToChild>(&line) {
@@ -632,6 +725,14 @@ pub async fn run_child_process() {
                 continue;
             }
         };
+        if let ToChild::Role {
+            active,
+            passive_polling,
+        } = msg
+        {
+            crate::node_role::set(active, passive_polling);
+            continue;
+        }
         if let ToChild::Write { req, write: op } = msg {
             let out = out.clone();
             tokio::spawn(async move {
@@ -700,7 +801,28 @@ pub async fn run_child_process() {
             ToChild::Stop { .. } => {
                 cache.remove(&id).await;
             }
-            ToChild::Write { .. } => unreachable!("handled above"),
+            #[cfg(feature = "dnp3")]
+            ToChild::StartDnp3 { config } => {
+                cache.register_protocol(&id, "dnp3").await;
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::dnp3::poll_dnp3_device(config, cache).await;
+                    }),
+                );
+            }
+            #[cfg(feature = "iec104")]
+            ToChild::StartIec104 { station, .. } => {
+                cache.register_protocol(&id, "iec104").await;
+                let cid = id.clone();
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::iec104::poll_iec104_device(cid, station, cache).await;
+                    }),
+                );
+            }
+            ToChild::Write { .. } | ToChild::Role { .. } => unreachable!("handled above"),
         }
     }
     // The server closed our input: it is gone or stopping us.
@@ -741,6 +863,42 @@ async fn run_write(op: WriteOp) -> crate::models::WriteResult {
             data_type,
             value,
         } => crate::ethernet_ip::write_tag(&addr, &tag_name, &data_type, value).await,
+        #[cfg(feature = "dnp3")]
+        WriteOp::Dnp3 {
+            device_key,
+            source_config,
+            value,
+            endpoint,
+        } => crate::dnp3::commands::write_value(&device_key, &source_config, value, endpoint).await,
+        #[cfg(feature = "dnp3")]
+        WriteOp::Dnp3Integrity { device_key } => {
+            match crate::dnp3::commands::integrity_via_poller(&device_key).await {
+                Some(Ok(n)) => crate::models::WriteResult {
+                    success: true,
+                    device_response: Some(n.to_string()),
+                    error: None,
+                    latency_ms: 0,
+                },
+                Some(Err(e)) => crate::models::WriteResult {
+                    success: false,
+                    device_response: None,
+                    error: Some(e),
+                    latency_ms: 0,
+                },
+                None => crate::models::WriteResult {
+                    success: false,
+                    device_response: Some("not connected".into()),
+                    error: Some("no DNP3 session for this device".into()),
+                    latency_ms: 0,
+                },
+            }
+        }
+        #[cfg(feature = "iec104")]
+        WriteOp::Iec104 {
+            cache_id,
+            source_config,
+            value,
+        } => crate::iec104::commands::execute(&cache_id, &source_config, value).await,
     }
 }
 
