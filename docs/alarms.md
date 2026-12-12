@@ -53,6 +53,24 @@ for the delay and the deadband. Neither is filled in for you: opening the editor
 and saving the tag keeps its stored delay until you press **Use**. The server
 never changes a delay on its own.
 
+## Alarms and database outages
+
+An alarm reaches nobody before it is stored. Raising, acknowledging, resolving
+and shelving an alarm each write the alarm, its audit row and its journal row
+in one transaction whose commit is flushed to the disk (`synchronous=FULL` for
+that commit) before the WebSocket message, the notification rules or the API
+answer go out. A crash right after an operator saw an alarm or acknowledged it
+cannot take it back.
+
+When the database refuses the write (the file locked by another process, disk
+full), the new alarm is not shown; it waits with the time its condition was
+seen in a spool next to the database (`<db_path>.alarms.spool`, at most 10,000
+alarms), and each pass tries to store the waiting alarms first, oldest first,
+also after a restart. Once stored it is announced like any other, with its
+original time; if its condition has gone meanwhile, the next pass resolves it.
+A tag that goes back to normal and over its limit again while the database is
+away gets a second alarm.
+
 ## Limits
 
 * Alarms are evaluated in the persistence loop (`persist_interval_secs`,

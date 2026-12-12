@@ -8394,7 +8394,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voltrus"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -8405,6 +8405,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "calamine",
+ "crc32fast",
  "csv",
  "dashmap",
  "flate2",
@@ -8425,6 +8426,7 @@ dependencies = [
  "rquickjs",
  "rumqttd",
  "rusqlite",
+ "rustls-pemfile",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -8437,6 +8439,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-modbus",
+ "tokio-rustls",
  "tokio-tungstenite 0.29.0",
  "toml 0.8.23",
  "tower",
@@ -8446,6 +8449,7 @@ dependencies = [
  "utoipa",
  "voltrus-collab",
  "voltrus-dissect",
+ "webpki-roots 1.0.12",
  "windows-service",
  "windows-sys 0.61.2",
  "zip",
@@ -8470,7 +8474,7 @@ dependencies = [
 
 [[package]]
 name = "voltrus-scada-native"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",

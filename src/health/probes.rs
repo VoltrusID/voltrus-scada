@@ -116,7 +116,9 @@ pub async fn ready(
             "history_buffer": {
                 "queued_rows": history.queued_rows,
                 "dropped_rows": history.dropped_rows,
+                "restored_rows": history.restored_rows,
             },
+            "mqtt_publisher": crate::mqtt_publisher::status(),
         })),
     )
 }

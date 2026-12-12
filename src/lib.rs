@@ -60,6 +60,7 @@ pub mod iec104;
 pub mod import_nodered;
 pub mod integration;
 pub mod internal_tags;
+pub mod journal;
 pub mod license;
 pub mod lifecycle;
 #[cfg(feature = "mcp")]
@@ -70,6 +71,7 @@ pub mod modbus;
 pub mod models;
 #[cfg(feature = "mqtt-broker")]
 pub mod mqtt_broker;
+pub mod mqtt_publisher;
 pub mod network;
 pub mod node_role;
 pub mod notification;
@@ -89,6 +91,7 @@ pub mod script_service;
 pub mod security;
 pub mod service;
 pub mod sim_engine;
+pub mod spool;
 pub mod station;
 pub mod storage;
 pub mod system_docs;

@@ -17,8 +17,35 @@ use crate::notification::email::EmailNotifier;
 use crate::storage::Storage;
 use crate::ws_manager::WsManager;
 
+/// A limit alarm the database refused to store (locked, disk full). It is not
+/// shown to anyone until it is stored; it waits, with the time its condition
+/// was seen, in a spool next to the database (`<db>.alarms.spool`), and the
+/// next passes store it first, also after a restart.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PendingAlarm {
+    pub source_key: String,
+    pub source_name: String,
+    pub severity: String,
+    pub alarm_type: String,
+    pub value: f64,
+    pub threshold: f64,
+    pub deadband: f64,
+    pub message: String,
+    pub triggered_at: i64,
+}
+
+/// Alarms waiting for the database; past this many the oldest go.
+const PENDING_MAX: usize = 10_000;
+
+/// Where the pending alarms' spool lives for the database at `db_path`.
+pub fn spool_path(db_path: &str) -> Option<std::path::PathBuf> {
+    if db_path.is_empty() || db_path == ":memory:" {
+        return None;
+    }
+    Some(std::path::PathBuf::from(format!("{db_path}.alarms.spool")))
+}
+
 /// What alarm evaluation keeps from one pass to the next.
-#[derive(Default)]
 pub struct AlarmCycle {
     /// ISA-18.2 on/off delay state per source key. Starts empty on startup
     /// and recomputes from the current value: no stale pendings survive a
@@ -27,9 +54,106 @@ pub struct AlarmCycle {
     /// Per alarm id: since when the value has been inside a changed limit,
     /// for tags with an off delay (see alarm_eval::stale_alarms).
     changed_limit_inside: HashMap<i64, i64>,
+    /// Alarms raised while the database refused writes.
+    pending: crate::journal::Journal<PendingAlarm>,
+    /// `(source key, severity)` of each pending alarm, so a pass does not
+    /// raise one again while it waits.
+    pending_keys: HashSet<(String, String)>,
+}
+
+impl Default for AlarmCycle {
+    fn default() -> Self {
+        Self {
+            delays: HashMap::new(),
+            changed_limit_inside: HashMap::new(),
+            pending: crate::journal::Journal::in_memory("alarms", PENDING_MAX),
+            pending_keys: HashSet::new(),
+        }
+    }
 }
 
 impl AlarmCycle {
+    /// Evaluation whose pending alarms are kept in the spool for `storage`'s
+    /// database; alarms a crash left there are stored on the first pass.
+    pub async fn with_spool(storage: &Storage) -> Self {
+        let mut cycle = Self::default();
+        let Some(path) = spool_path(storage.db_path()) else {
+            return cycle;
+        };
+        match crate::journal::Journal::open("alarms", &path, true, PENDING_MAX) {
+            Ok(mut journal) => {
+                if let Some(id) = journal.spool_id().map(str::to_string) {
+                    let mark = storage.spool_mark(&id).await.unwrap_or(0);
+                    let n = journal.restore(mark);
+                    if n > 0 {
+                        tracing::warn!(
+                            "{n} alarm(s) raised before the last stop were not stored yet; storing them now"
+                        );
+                    }
+                }
+                cycle.pending = journal;
+                cycle.rebuild_pending_keys();
+            }
+            Err(e) => tracing::error!(
+                "Alarm spool {} could not be opened, alarms the database refuses wait in memory only: {e:#}",
+                path.display()
+            ),
+        }
+        cycle
+    }
+
+    fn rebuild_pending_keys(&mut self) {
+        self.pending_keys = self.pending_iter_keys();
+    }
+
+    fn pending_iter_keys(&self) -> HashSet<(String, String)> {
+        self.pending
+            .rows()
+            .map(|a| (a.source_key.clone(), a.severity.clone()))
+            .collect()
+    }
+
+    /// Store the pending alarms, oldest first, each with its spool mark in the
+    /// same durable transaction; tell clients and notification rules once
+    /// stored. Stops at the first failure.
+    async fn flush_pending(
+        &mut self,
+        storage: &Storage,
+        ws_manager: &WsManager,
+        email_notifier: &Option<EmailNotifier>,
+    ) {
+        while let Some((seq, rows)) = self.pending.front() {
+            let rows = rows.to_vec();
+            let mark = self
+                .pending
+                .spool_id()
+                .filter(|_| seq > 0)
+                .map(|id| crate::journal::Mark {
+                    spool_id: id.to_string(),
+                    seq,
+                });
+            match storage.insert_pending_alarms(&rows, mark).await {
+                Ok(ids) => {
+                    self.pending.pop_front();
+                    for (alarm, id) in rows.iter().zip(ids) {
+                        tracing::info!(
+                            "Stored alarm {} of {} raised at {} while the database refused writes",
+                            id,
+                            alarm.source_key,
+                            alarm.triggered_at
+                        );
+                        announce(id, alarm, storage, ws_manager, email_notifier);
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("Pending alarms still not stored: {e:#}");
+                    break;
+                }
+            }
+        }
+        self.pending_keys = self.pending_iter_keys();
+    }
+
     /// Whether `key` has an on or off delay running.
     fn delay_pending(&self, key: &str) -> bool {
         self.delays
@@ -47,6 +171,13 @@ impl AlarmCycle {
         ws_manager: &WsManager,
         email_notifier: &Option<EmailNotifier>,
     ) {
+        if !self.pending.is_empty() {
+            self.flush_pending(storage, ws_manager, email_notifier)
+                .await;
+        }
+        // Still alarms waiting: the database refuses writes, so new ones join
+        // the queue without another try this pass.
+        let refusing = !self.pending.is_empty();
         // Alarms whose limit was removed or moved past the value, or whose tag
         // was deleted, clear now: normal evaluation below only clears an alarm
         // once the value is back inside the limit it was raised on, which may
@@ -83,6 +214,11 @@ impl AlarmCycle {
             let thresholds = configs.thresholds(source);
             let deadband = thresholds.deadband;
             let cond = thresholds.condition(value);
+            // Back to normal: a later excursion is a new alarm even while the
+            // earlier one still waits for the database.
+            if cond.is_none() && !self.pending_keys.is_empty() {
+                self.pending_keys.retain(|(k, _)| k != &source.key);
+            }
             let has_open = open_alarm_keys
                 .as_ref()
                 .is_none_or(|keys| keys.contains(&source.key));
@@ -130,17 +266,36 @@ impl AlarmCycle {
                         ),
                         None => !has_unresolved && !in_cooldown,
                     };
-                    if may_fire {
-                        raise(
-                            storage,
+                    let waiting = self
+                        .pending_keys
+                        .contains(&(source.key.clone(), severity.to_string()));
+                    let failed = if may_fire && !waiting {
+                        let alarm = pending_alarm(
                             source,
                             (severity, threshold, alarm_type),
                             value,
                             deadband,
-                            ws_manager,
-                            email_notifier,
-                        )
-                        .await;
+                        );
+                        if refusing {
+                            Some(alarm)
+                        } else {
+                            raise(storage, alarm, ws_manager, email_notifier)
+                                .await
+                                .err()
+                                .map(|b| *b)
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(alarm) = failed {
+                        self.pending_keys
+                            .insert((alarm.source_key.clone(), alarm.severity.clone()));
+                        if self.pending.push(vec![alarm]) > 0 {
+                            tracing::error!(
+                                "Alarm queue full: the oldest alarm waiting for the database was dropped"
+                            );
+                            self.rebuild_pending_keys();
+                        }
                     }
                 }
                 None => {
@@ -189,73 +344,98 @@ impl AlarmCycle {
     }
 }
 
-/// Store a new limit alarm, push it to clients and send its notifications.
-async fn raise(
-    storage: &Storage,
+/// A new limit alarm of `source`, seen now.
+fn pending_alarm(
     source: &DataSource,
     (severity, threshold, alarm_type): (&'static str, f64, &'static str),
     value: f64,
     deadband: f64,
+) -> PendingAlarm {
+    PendingAlarm {
+        source_key: source.key.clone(),
+        source_name: source.name.clone(),
+        severity: severity.to_string(),
+        alarm_type: alarm_type.to_string(),
+        value,
+        threshold,
+        deadband,
+        message: crate::alarm_eval::alarm_message(source, severity, alarm_type, value, threshold),
+        triggered_at: crate::timeutil::now_secs(),
+    }
+}
+
+/// Store a new limit alarm (durably), then push it to clients and send its
+/// notifications. When the database refuses it, nobody is told and the alarm
+/// comes back for the pending queue.
+async fn raise(
+    storage: &Storage,
+    alarm: PendingAlarm,
+    ws_manager: &WsManager,
+    email_notifier: &Option<EmailNotifier>,
+) -> Result<(), Box<PendingAlarm>> {
+    match storage
+        .insert_pending_alarms(std::slice::from_ref(&alarm), None)
+        .await
+    {
+        Ok(ids) => {
+            if let Some(&id) = ids.first() {
+                announce(id, &alarm, storage, ws_manager, email_notifier);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            tracing::error!(
+                "Failed to store alarm of {} ({e:#}); it waits and is stored when the database accepts writes",
+                alarm.source_key
+            );
+            Err(Box::new(alarm))
+        }
+    }
+}
+
+/// Tell clients and notification rules about a stored alarm.
+fn announce(
+    alarm_id: i64,
+    a: &PendingAlarm,
+    storage: &Storage,
     ws_manager: &WsManager,
     email_notifier: &Option<EmailNotifier>,
 ) {
-    let msg = crate::alarm_eval::alarm_message(source, severity, alarm_type, value, threshold);
-    match storage
-        .create_alarm_with_type(
-            &source.key,
-            severity,
-            value,
-            threshold,
-            &msg,
-            deadband,
-            alarm_type,
-        )
-        .await
-    {
-        Ok(alarm_id) => {
-            let notif_storage = storage.clone();
-            let notif_notifier = email_notifier.clone();
-            let alarm = crate::models::Alarm {
-                id: alarm_id,
-                source_key: source.key.clone(),
-                source_name: source.name.clone(),
-                severity: severity.to_string(),
-                priority: severity.to_string(),
-                value,
-                threshold,
-                message: msg.clone(),
-                triggered_at: crate::timeutil::now_secs(),
-                resolved_at: None,
-                acknowledged_at: None,
-                acknowledged_by: None,
-                cooldown_until: None,
-                shelved_until: None,
-                shelved_by: None,
-                shelved_reason: None,
-                deadband,
-                state: "active".to_string(),
-                alarm_type: alarm_type.to_string(),
-            };
-            // Broadcast alarm via WebSocket
-            ws_manager.broadcast_alarm(crate::ws_types::ServerMessage::Alarm {
-                alarm_id,
-                tag_id: source.key.clone(),
-                severity: severity.to_string(),
-                message: msg,
-                value,
-                ts: alarm.triggered_at,
-            });
-            tokio::spawn(async move {
-                crate::notification::dispatch_alarm_notifications(
-                    notif_storage,
-                    &alarm,
-                    notif_notifier,
-                )
-                .await;
-            });
-        }
-        Err(e) => tracing::error!("Failed to create alarm: {}", e),
-    }
+    let alarm = crate::models::Alarm {
+        id: alarm_id,
+        source_key: a.source_key.clone(),
+        source_name: a.source_name.clone(),
+        severity: a.severity.clone(),
+        priority: a.severity.clone(),
+        value: a.value,
+        threshold: a.threshold,
+        message: a.message.clone(),
+        triggered_at: a.triggered_at,
+        resolved_at: None,
+        acknowledged_at: None,
+        acknowledged_by: None,
+        cooldown_until: None,
+        shelved_until: None,
+        shelved_by: None,
+        shelved_reason: None,
+        deadband: a.deadband,
+        state: "active".to_string(),
+        alarm_type: a.alarm_type.clone(),
+    };
+    ws_manager.broadcast_alarm(crate::ws_types::ServerMessage::Alarm {
+        alarm_id,
+        tag_id: a.source_key.clone(),
+        severity: a.severity.clone(),
+        message: a.message.clone(),
+        value: a.value,
+        ts: a.triggered_at,
+    });
+    let notif_storage = storage.clone();
+    let notif_notifier = email_notifier.clone();
+    tokio::spawn(async move {
+        crate::notification::dispatch_alarm_notifications(notif_storage, &alarm, notif_notifier)
+            .await;
+    });
 }
 
 /// Resolve the active limit alarms whose condition the tag no longer has

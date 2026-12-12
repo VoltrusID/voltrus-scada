@@ -60,6 +60,38 @@ that applies to all tags: a sample that repeats the last stored one exactly (sam
 timestamp and value, which is what the loop sees when a device has stopped
 answering and its cached reading is old) is dropped.
 
+## Store-and-forward and crashes
+
+Each pass's samples are appended to a spool file next to the database
+(`<db_path>.historian.spool`) before the database write, and the database
+stores the spool's position in the same transaction as the rows. So:
+
+- **The database refuses writes** (the file locked by a backup tool or another
+  process, disk full, an I/O error): the samples wait in the spool, at most
+  `history_buffer_max_rows` (100,000 by default; past that the oldest go,
+  counted in `/api/v1/health/ready` as `history_buffer.dropped_rows`). Every
+  pass writes the waiting samples first, oldest first. While writes fail, a
+  write gives up after 300 ms instead of waiting the usual 5 s busy timeout,
+  so the pass keeps its pace and misses no reading.
+- **The process dies** (`kill -9`, a crash, a power cut): at the next start the
+  samples the database does not have are read back from the spool and written
+  before anything else (`history_buffer.restored_rows`, and a warning in the
+  log). Nothing is written twice: the stored position tells which batches
+  arrived. What is lost is only the pass the process was in the middle of: the
+  readings since the last pass, at most `persist_interval_secs`.
+- `historian_spool: false` keeps the queue in memory only (the behaviour before
+  0.60: an outage is bridged, a crash loses the queue).
+  `historian_spool_sync: false` skips the `fdatasync` after each append: a crash
+  of the process still loses nothing, a power cut can lose the last appends.
+- Once the database has everything, the spool is emptied when it passes
+  256 KiB, so it stays small in normal operation. The append and its sync cost
+  about 20–25 KiB/s of disk writes at 100 tags and a 5 s pass (measured). Events (`<db>.events.spool`) and alarms raised
+  while the database refuses writes (`<db>.alarms.spool`, see
+  [alarms.md](alarms.md#alarms-and-database-outages)) work the same way.
+
+Measured with [`bench/lose-nothing`](../bench/lose-nothing/README.md): see
+[benchmarks/lose-nothing.md](benchmarks/lose-nothing.md).
+
 ## Compression
 
 Every complete hour older than `pack_after_secs` is packed by a background worker

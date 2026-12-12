@@ -344,12 +344,46 @@ pub(crate) async fn serve(
         let alarm_ws_manager = ws_manager.clone();
         let interval = app_config.persist_interval_secs;
         let history_buffer_max_rows = app_config.history_buffer_max_rows;
+        let spool_path = app_config
+            .historian_spool
+            .then(|| crate::history_buffer::spool_path(storage.db_path()))
+            .flatten();
+        let spool_sync = app_config.historian_spool_sync;
         tokio::spawn(async move {
-            let mut history_buffer =
-                crate::history_buffer::HistoryBuffer::new(history_buffer_max_rows);
+            // Samples a crash left in the spool, that the database does not
+            // have yet, are written by the first pass, ahead of its own.
+            let mut history_buffer = match &spool_path {
+                Some(path) => {
+                    let mut buf = crate::history_buffer::HistoryBuffer::with_spool(
+                        path,
+                        spool_sync,
+                        history_buffer_max_rows,
+                    );
+                    if let Some(id) = buf.spool_id().map(str::to_string) {
+                        match storage.spool_mark(&id).await {
+                            Ok(mark) => {
+                                let restored = buf.restore(mark);
+                                if restored > 0 {
+                                    tracing::warn!(
+                                        "Historian: {restored} sample(s) from before the last stop were not in the database; writing them now"
+                                    );
+                                }
+                            }
+                            Err(e) => {
+                                tracing::error!(
+                                    "Historian spool mark unreadable ({e:#}); its samples may be written twice"
+                                );
+                                buf.restore(0);
+                            }
+                        }
+                    }
+                    buf
+                }
+                None => crate::history_buffer::HistoryBuffer::new(history_buffer_max_rows),
+            };
             let mut last_drop_log: Option<std::time::Instant> = None;
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(interval));
-            let mut alarms = crate::alarm_cycle::AlarmCycle::default();
+            let mut alarms = crate::alarm_cycle::AlarmCycle::with_spool(&storage).await;
             let mut tag_configs = crate::alarm_eval::TagConfigs::default();
             let mut history_filter = crate::deadband::HistoryFilter::new();
             let mut tag_changes = crate::notification::TagChangeTracker::default();
@@ -374,6 +408,22 @@ pub(crate) async fn serve(
                 }
                 let snapshots = cache.get_all().await;
                 if snapshots.is_empty() {
+                    // No device has reported yet: still write what the spool
+                    // brought back from before the restart.
+                    if !history_buffer.is_empty() {
+                        let outcome = history_buffer
+                            .write(Vec::new(), |rows, mark| {
+                                let storage = storage.clone();
+                                async move { storage.insert_batch_marked(&rows, mark).await }
+                            })
+                            .await;
+                        if let Some(e) = &outcome.error {
+                            tracing::error!(
+                                "Persistence error: {e}; {} sample(s) queued for the next pass",
+                                outcome.queued
+                            );
+                        }
+                    }
                     if let Some(ack) = flush_ack {
                         let _ = ack.send(());
                         return;
@@ -397,11 +447,12 @@ pub(crate) async fn serve(
                 let records = history_filter.select(&snapshots);
                 let had_backlog = !history_buffer.is_empty();
                 let outcome = history_buffer
-                    .write(records, |rows| {
+                    .write(records, |rows, mark| {
                         let storage = storage.clone();
-                        async move { storage.insert_batch(&rows).await }
+                        async move { storage.insert_batch_marked(&rows, mark).await }
                     })
                     .await;
+                crate::storage::set_writes_failing(outcome.error.is_some());
                 if let Some(e) = &outcome.error {
                     tracing::error!(
                         "Persistence error: {e}; {} sample(s) queued for the next pass",
@@ -505,6 +556,13 @@ pub(crate) async fn serve(
             }
         });
     }
+
+    // MQTT publisher to an external broker (unified namespace), beside the live path.
+    crate::mqtt_publisher::start(
+        app_config.mqtt_publisher.as_ref(),
+        storage.clone(),
+        ws_manager.clone(),
+    );
 
     // A deploy key a crashed git sync left behind goes now.
     crate::design_git::cleanup_stale_keys(&crate::design_git::data_dir(&storage));

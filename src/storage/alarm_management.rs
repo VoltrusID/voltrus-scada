@@ -66,7 +66,8 @@ impl Storage {
         let conn = self.conn.clone();
         let source_key = source_key.to_string();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
 
             // Build the query: resolve unresolved alarms where value < threshold - deadband.
@@ -148,6 +149,7 @@ impl Storage {
                     state: "resolved".to_string(),
                 })
                 .collect())
+            })
         })
         .await
         .context("Task join failed")?
@@ -198,9 +200,9 @@ impl Storage {
         let conn = self.conn.clone();
         let stale = stale.to_vec();
         tokio::task::spawn_blocking(move || {
-            let mut conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |tx| {
             let now = crate::timeutil::now_secs();
-            let tx = conn.transaction()?;
             let mut out = Vec::new();
             for s in &stale {
                 let changed = tx.execute(
@@ -226,12 +228,12 @@ impl Storage {
                     "INSERT INTO alarm_journal (alarm_id, event, at, actor) VALUES (?1, 'resolved', ?2, NULL)",
                     rusqlite::params![s.alarm_id, now],
                 )?;
-                if let Some(t) = transition_of(&tx, s.alarm_id) {
+                if let Some(t) = transition_of(tx, s.alarm_id) {
                     out.push(t);
                 }
             }
-            tx.commit()?;
             Ok(out)
+            })
         })
         .await
         .context("Task join failed")?
@@ -246,7 +248,8 @@ impl Storage {
         let conn = self.conn.clone();
         let username = username.to_string();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
             let cooldown_until = if cooldown_secs > 0 { Some(now + cooldown_secs) } else { None };
             conn.execute(
@@ -264,8 +267,9 @@ impl Storage {
                 "INSERT INTO alarm_journal (alarm_id, event, at, actor) VALUES (?1, 'acknowledged', ?2, ?3)",
                 rusqlite::params![id, now, username],
             );
-            resolve_acknowledged_events(&conn, &[id], &username, now);
-            Ok(transition_of(&conn, id))
+            resolve_acknowledged_events(conn, &[id], &username, now);
+            Ok(transition_of(conn, id))
+            })
         })
         .await
         .context("Task join failed")?
@@ -279,7 +283,8 @@ impl Storage {
         let conn = self.conn.clone();
         let username = username.to_string();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
             let cooldown_until = if cooldown_secs > 0 { Some(now + cooldown_secs) } else { None };
 
@@ -312,11 +317,12 @@ impl Storage {
                 );
             }
 
-            resolve_acknowledged_events(&conn, &alarm_ids, &username, now);
+            resolve_acknowledged_events(conn, &alarm_ids, &username, now);
             Ok(alarm_ids
                 .into_iter()
-                .filter_map(|id| transition_of(&conn, id))
+                .filter_map(|id| transition_of(conn, id))
                 .collect())
+            })
         })
         .await
         .context("Task join failed")?
@@ -335,7 +341,8 @@ impl Storage {
         let shelved_by = shelved_by.to_string();
         let reason = reason.to_string();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
             conn.execute(
                 "UPDATE alarms SET shelved_until = ?1, shelved_by = ?2, shelved_reason = ?3, state = 'shelved' WHERE id = ?4",
@@ -352,7 +359,8 @@ impl Storage {
                 "INSERT INTO alarm_journal (alarm_id, event, at, actor) VALUES (?1, 'shelved', ?2, ?3)",
                 rusqlite::params![id, now, shelved_by],
             );
-            Ok(transition_of(&conn, id))
+            Ok(transition_of(conn, id))
+            })
         })
         .await
         .context("Task join failed")?
@@ -361,7 +369,8 @@ impl Storage {
     pub async fn unshelf_alarm(&self, id: i64) -> Result<Option<AlarmTransition>> {
         let conn = self.conn.clone();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
             // Determine new state based on acknowledgement status
             let new_state: String = conn
@@ -387,7 +396,8 @@ impl Storage {
                 "INSERT INTO alarm_journal (alarm_id, event, at, actor) VALUES (?1, 'unshelved', ?2, NULL)",
                 rusqlite::params![id, now],
             );
-            Ok(transition_of(&conn, id))
+            Ok(transition_of(conn, id))
+            })
         })
         .await
         .context("Task join failed")?
@@ -397,7 +407,8 @@ impl Storage {
     pub async fn auto_unshelf_expired_alarms(&self) -> Result<Vec<AlarmTransition>> {
         let conn = self.conn.clone();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
 
             // Find expired shelved alarms
@@ -443,8 +454,9 @@ impl Storage {
 
             Ok(expired_ids
                 .iter()
-                .filter_map(|id| transition_of(&conn, *id))
+                .filter_map(|id| transition_of(conn, *id))
                 .collect())
+            })
         })
         .await
         .context("Task join failed")?
@@ -464,14 +476,16 @@ impl Storage {
         let event = event.to_string();
         let actor = actor.map(|a| a.to_string());
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
-            let now = crate::timeutil::now_secs();
-            conn.execute(
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
+                let now = crate::timeutil::now_secs();
+                conn.execute(
                 "INSERT INTO alarm_journal (alarm_id, event, at, actor) VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![alarm_id, event, now, actor],
             )
             .context("Insert alarm journal entry failed")?;
-            Ok(())
+                Ok(())
+            })
         })
         .await
         .context("Task join failed")?

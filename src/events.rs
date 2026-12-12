@@ -70,15 +70,59 @@ pub fn record(events: impl IntoIterator<Item = EventRecord>) {
     }
 }
 
+/// Where the event writer's spool lives for the database at `db_path`.
+pub fn spool_path(db_path: &str) -> Option<std::path::PathBuf> {
+    if db_path.is_empty() || db_path == ":memory:" {
+        return None;
+    }
+    Some(std::path::PathBuf::from(format!("{db_path}.events.spool")))
+}
+
 /// Start the writer for `storage` and route [`record`] to it. Replaces an earlier writer.
+///
+/// Each batch is appended to a spool next to the database before it is
+/// written (see `crate::journal`): events survive a crash of the process and a
+/// database that refuses writes for a while (up to [`QUEUE_CAPACITY`] waiting;
+/// past that the oldest go, counted in a `dropped` record).
 pub fn spawn_writer(storage: crate::storage::Storage) {
     let (tx, mut rx) = mpsc::channel::<EventRecord>(QUEUE_CAPACITY);
     *SINK.write().unwrap_or_else(|e| e.into_inner()) = Some(tx);
     tokio::spawn(async move {
+        let mut journal = match spool_path(storage.db_path()) {
+            Some(path) => {
+                match crate::journal::Journal::open("events", &path, true, QUEUE_CAPACITY) {
+                    Ok(j) => j,
+                    Err(e) => {
+                        tracing::error!(
+                            "Event spool {} could not be opened, events wait in memory only: {e:#}",
+                            path.display()
+                        );
+                        crate::journal::Journal::in_memory("events", QUEUE_CAPACITY)
+                    }
+                }
+            }
+            None => crate::journal::Journal::in_memory("events", QUEUE_CAPACITY),
+        };
+        if let Some(id) = journal.spool_id().map(str::to_string) {
+            let mark = storage.spool_mark(&id).await.unwrap_or(0);
+            let restored = journal.restore(mark);
+            if restored > 0 {
+                tracing::warn!(
+                    "Events: {restored} event(s) from before the last stop were not stored yet; storing them now"
+                );
+            }
+        }
         let mut batch = Vec::with_capacity(BATCH);
         let mut prune = tokio::time::interval(Duration::from_secs(3600));
+        let mut retry = tokio::time::interval(Duration::from_secs(1));
+        let mut failing = false;
         loop {
             tokio::select! {
+                _ = retry.tick() => {
+                    if !journal.is_empty() && crate::node_role::is_active() {
+                        failing = store(&storage, &mut journal, failing).await;
+                    }
+                }
                 n = rx.recv_many(&mut batch, BATCH) => {
                     if n == 0 {
                         return; // replaced by a newer writer
@@ -97,10 +141,12 @@ pub fn spawn_writer(storage: crate::storage::Storage) {
                     if dropped > 0 {
                         batch.push(dropped_record(dropped));
                     }
-                    if crate::node_role::is_active()
-                        && let Err(e) = storage.insert_events(std::mem::take(&mut batch)).await
-                    {
-                        tracing::warn!("Storing events failed: {e:#}");
+                    if crate::node_role::is_active() {
+                        let dropped = journal.push(std::mem::take(&mut batch));
+                        if dropped > 0 {
+                            DROPPED.fetch_add(dropped as u64, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        failing = store(&storage, &mut journal, failing).await;
                     }
                     batch.clear();
                 }
@@ -115,6 +161,33 @@ pub fn spawn_writer(storage: crate::storage::Storage) {
             }
         }
     });
+}
+
+/// Write what the journal holds; returns whether the database refused it.
+async fn store(
+    storage: &crate::storage::Storage,
+    journal: &mut crate::journal::Journal<EventRecord>,
+    was_failing: bool,
+) -> bool {
+    let outcome = journal
+        .drain(|rows, mark| storage.insert_events_marked(rows, mark))
+        .await;
+    match &outcome.error {
+        Some(e) if !was_failing => {
+            tracing::warn!(
+                "Storing events failed ({e}); {} event(s) wait for the next try",
+                outcome.queued
+            );
+            true
+        }
+        Some(_) => true,
+        None => {
+            if was_failing {
+                tracing::info!("Events are stored again");
+            }
+            false
+        }
+    }
 }
 
 fn dropped_record(count: u64) -> EventRecord {

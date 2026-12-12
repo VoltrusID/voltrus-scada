@@ -1,0 +1,6 @@
+{"unit": "ln-base", "window_s": 180, "disk_write_kib_per_s": 21.7, "write_calls_per_s": 23.2, "cpu_pct_of_one_core": 0.99}
+{"unit": "ln-new", "window_s": 180, "disk_write_kib_per_s": 42.1, "write_calls_per_s": 30.0, "cpu_pct_of_one_core": 0.98}
+{"unit": "ln-newmqtt", "window_s": 180, "disk_write_kib_per_s": 48.4, "write_calls_per_s": 30.1, "cpu_pct_of_one_core": 1.54}
+{"unit": "ln-base", "window_s": 180, "disk_write_kib_per_s": 38.4, "write_calls_per_s": 32.0, "cpu_pct_of_one_core": 0.97}
+{"unit": "ln-new", "window_s": 180, "disk_write_kib_per_s": 63.4, "write_calls_per_s": 39.3, "cpu_pct_of_one_core": 1.04}
+{"unit": "ln-newmqtt", "window_s": 180, "disk_write_kib_per_s": 72.2, "write_calls_per_s": 39.4, "cpu_pct_of_one_core": 1.55}

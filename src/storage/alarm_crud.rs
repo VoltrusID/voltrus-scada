@@ -41,7 +41,8 @@ impl Storage {
         let message = message.to_string();
         let alarm_type = alarm_type.to_string();
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+            let guard = conn.lock().unwrap();
+            super::durable_tx(&guard, |conn| {
             let now = crate::timeutil::now_secs();
             let priority = match severity.as_str() {
                 "critical" => "critical",
@@ -66,6 +67,54 @@ impl Storage {
                 rusqlite::params![id, now],
             );
             Ok(id)
+            })
+        })
+        .await
+        .context("Task join failed")?
+    }
+
+    /// Store limit alarms with their own trigger times, and the alarm spool's
+    /// `mark`, in one transaction flushed to the disk before it returns. The
+    /// ids come back in order.
+    pub async fn insert_pending_alarms(
+        &self,
+        alarms: &[crate::alarm_cycle::PendingAlarm],
+        mark: Option<crate::journal::Mark>,
+    ) -> Result<Vec<i64>> {
+        let conn = self.conn.clone();
+        let alarms = alarms.to_vec();
+        tokio::task::spawn_blocking(move || {
+            let guard = conn.lock().unwrap_or_else(|e| e.into_inner());
+            super::durable_tx_queued(&guard, true, |conn| {
+                let mut ids = Vec::with_capacity(alarms.len());
+                for a in &alarms {
+                    let priority = match a.severity.as_str() {
+                        "critical" => "critical",
+                        "info" => "info",
+                        _ => "warning",
+                    };
+                    conn.execute(
+                        "INSERT INTO alarms (source_key, severity, value, threshold, message, triggered_at, priority, state, deadband, alarm_type)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'active', ?8, ?9)",
+                        rusqlite::params![a.source_key, a.severity, a.value, a.threshold, a.message, a.triggered_at, priority, a.deadband, a.alarm_type],
+                    )
+                    .context("Insert alarm failed")?;
+                    let id = conn.last_insert_rowid();
+                    conn.execute(
+                        "INSERT INTO alarm_audit_log (alarm_id, action, performed_by, details, created_at) VALUES (?1, 'created', 'system', ?2, ?3)",
+                        rusqlite::params![id, serde_json::json!({"severity": a.severity, "value": a.value, "threshold": a.threshold, "alarm_type": a.alarm_type}).to_string(), a.triggered_at],
+                    )?;
+                    conn.execute(
+                        "INSERT INTO alarm_journal (alarm_id, event, at, actor) VALUES (?1, 'triggered', ?2, NULL)",
+                        rusqlite::params![id, a.triggered_at],
+                    )?;
+                    ids.push(id);
+                }
+                if let Some(mark) = &mark {
+                    super::set_spool_mark(conn, mark)?;
+                }
+                Ok(ids)
+            })
         })
         .await
         .context("Task join failed")?

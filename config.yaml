@@ -199,3 +199,20 @@ devices:
 #   allowed_origins: []         # other origins whose pages may connect; default same origin only
 #   token_ttl_secs: 300
 #   max_connections: 200
+
+# Historian store-and-forward (docs/historian.md#store-and-forward-and-crashes): samples, events and
+# alarms the database refuses wait in spool files next to the database and survive a crash.
+# historian_spool: true
+# historian_spool_sync: true          # fdatasync each append (power-cut safe)
+# history_buffer_max_rows: 100000
+
+# MQTT publisher to an external broker, with disk store-and-forward (docs/mqtt-publisher.md).
+# mqtt_publisher:
+#   host: broker.example.com
+#   port: 1883
+#   tls: false
+#   topic_prefix: plant1
+#   include: ["**"]                   # globs on the tag key or path
+#   qos: 1
+#   retain: true
+#   spool_max_messages: 100000

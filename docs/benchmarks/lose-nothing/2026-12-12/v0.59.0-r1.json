@@ -1,0 +1,115 @@
+{
+  "label": "0.59.0",
+  "binary": "voltrus-core-v0.59.0-linux-x86_64 (GitHub release, SHA-256 checked)",
+  "persist_interval_s": 1,
+  "events": [
+    [
+      0.0,
+      "start"
+    ],
+    [
+      15.2,
+      "database locked"
+    ],
+    [
+      25.2,
+      "kill -9 while the database is locked"
+    ],
+    [
+      27.2,
+      "restart"
+    ],
+    [
+      40.2,
+      "database unlocked"
+    ],
+    [
+      55.2,
+      "broker cut"
+    ],
+    [
+      65.2,
+      "kill -9 while the broker is down"
+    ],
+    [
+      67.2,
+      "restart"
+    ],
+    [
+      77.2,
+      "broker back"
+    ],
+    [
+      92.2,
+      "kill -9 in normal operation"
+    ],
+    [
+      94.2,
+      "restart"
+    ],
+    [
+      114.2,
+      "stop (SIGTERM)"
+    ]
+  ],
+  "server_runs": [
+    [
+      0.0,
+      25.2
+    ],
+    [
+      27.2,
+      65.2
+    ],
+    [
+      67.2,
+      92.2
+    ],
+    [
+      94.2,
+      114.3
+    ]
+  ],
+  "historian": {
+    "counter_values_read": 51,
+    "counter_values_stored": 45,
+    "rows": 90,
+    "missing": [
+      [
+        9,
+        16.0
+      ],
+      [
+        10,
+        18.0
+      ],
+      [
+        11,
+        20.0
+      ],
+      [
+        12,
+        22.0
+      ],
+      [
+        13,
+        24.0
+      ],
+      [
+        47,
+        92.0
+      ]
+    ]
+  },
+  "alarms": {
+    "high_phases_read": 11,
+    "alarms_stored": 10,
+    "high_phases_with_alarm": 10,
+    "missing_phases": [
+      [
+        2,
+        18.0
+      ]
+    ]
+  }
+}
