@@ -1,0 +1,555 @@
+//! Driver isolation: protocol drivers in child processes the server supervises.
+//!
+//! A driver that panics in a way that aborts, overflows its stack, runs out of
+//! memory or spins on a runtime thread could take the whole server with it. With
+//! `driver_isolation.protocols` listing a protocol, the devices of that protocol
+//! are polled by a child process (`voltrus driver-host`, the same executable),
+//! one per protocol, each supervised and restarted by the server:
+//!
+//! * The server sends the child `start` and `stop` lines (JSON) on its stdin;
+//!   the child runs the same poller as in-process against a cache of its own and
+//!   sends every device snapshot back as a JSON line on stdout, plus a heartbeat
+//!   every second. The server puts each snapshot in its cache
+//!   ([`DeviceCache::replace_snapshot`]); everything after that (live screens,
+//!   history, alarms) is as before.
+//! * **Supervision:** when the child exits, crashes or sends nothing for
+//!   [`HANG_TIMEOUT`], it is killed if needed, its devices go offline (bad
+//!   quality), and it is started again after a backoff (0.5 s doubling to 30 s,
+//!   back to 0.5 s after a minute of good running) with the same devices.
+//! * The child exits when its stdin closes, so it never outlives the server.
+//!
+//! Isolated today: Modbus TCP and OPC UA polling. Writes to devices (command
+//! queue) still run in the server process, as does the per-device traffic view
+//! (not recorded for isolated devices). Simulated devices run in-process.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc;
+
+use crate::cache::DeviceCache;
+use crate::models::{DeviceSnapshot, DeviceStatus};
+
+/// A child that sends nothing (not even its heartbeat) for this long is hung.
+pub const HANG_TIMEOUT: Duration = Duration::from_secs(10);
+const HEARTBEAT: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// `driver_isolation` in config.yaml.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DriverIsolationConfig {
+    /// Protocols whose devices are polled in a child process: `modbus`, `opcua`.
+    #[serde(default)]
+    pub protocols: Vec<String>,
+    /// The executable to run as `<exe> driver-host`; default this server's own.
+    #[serde(default)]
+    pub executable: Option<String>,
+}
+
+/// Server to child.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ToChild {
+    #[cfg(feature = "modbus")]
+    StartModbus {
+        config: crate::models::DeviceConfig,
+    },
+    #[cfg(feature = "opcua")]
+    StartOpcua {
+        config: crate::models::OpcUaDeviceConfig,
+    },
+    Stop {
+        id: String,
+    },
+}
+
+impl ToChild {
+    fn device_id(&self) -> &str {
+        match self {
+            #[cfg(feature = "modbus")]
+            ToChild::StartModbus { config } => &config.id,
+            #[cfg(feature = "opcua")]
+            ToChild::StartOpcua { config } => &config.id,
+            ToChild::Stop { id } => id,
+        }
+    }
+}
+
+/// Child to server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // one per line, never stored
+pub enum FromChild {
+    Snap { snap: DeviceSnapshot },
+    Hb,
+}
+
+// ── Server side ──
+
+static RESTARTS: AtomicU64 = AtomicU64::new(0);
+static PIDS: Mutex<Vec<(&'static str, u32)>> = Mutex::new(Vec::new());
+
+/// The running driver processes: protocol and pid.
+pub fn processes() -> Vec<(&'static str, u32)> {
+    PIDS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_pid(protocol: &'static str, pid: Option<u32>) {
+    let mut pids = PIDS.lock().unwrap_or_else(|e| e.into_inner());
+    pids.retain(|(p, _)| *p != protocol);
+    if let Some(pid) = pid {
+        pids.push((protocol, pid));
+    }
+}
+
+/// Restarts of driver processes since start, for the readiness probe.
+pub fn restarts() -> u64 {
+    RESTARTS.load(Ordering::Relaxed)
+}
+
+enum Cmd {
+    Start(ToChild),
+    Stop(String),
+}
+
+/// One supervised child process, for the devices of one protocol.
+pub struct Host {
+    protocol: &'static str,
+    tx: mpsc::UnboundedSender<Cmd>,
+    /// The devices the child should poll, by id, with their start line.
+    wanted: Arc<Mutex<HashMap<String, ToChild>>>,
+}
+
+/// Keeps one device in its host's child; dropping it (the poller task was
+/// aborted) stops the device there.
+pub struct Lease {
+    host: Arc<Host>,
+    id: String,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        // Removed first, so a snapshot already on its way is dropped.
+        self.host
+            .wanted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+        let _ = self.host.tx.send(Cmd::Stop(self.id.clone()));
+    }
+}
+
+impl Host {
+    fn start(
+        protocol: &'static str,
+        cache: DeviceCache,
+        executable: std::path::PathBuf,
+    ) -> Arc<Self> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let host = Arc::new(Self {
+            protocol,
+            tx,
+            wanted: Arc::new(Mutex::new(HashMap::new())),
+        });
+        tokio::spawn(supervise(
+            protocol,
+            cache,
+            executable,
+            host.wanted.clone(),
+            rx,
+        ));
+        host
+    }
+
+    /// Poll a device in the child until the lease is dropped.
+    pub fn lease(self: &Arc<Self>, start: ToChild) -> Lease {
+        let id = start.device_id().to_string();
+        self.wanted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.clone(), start.clone());
+        let _ = self.tx.send(Cmd::Start(start));
+        Lease {
+            host: self.clone(),
+            id,
+        }
+    }
+
+    pub fn protocol(&self) -> &'static str {
+        self.protocol
+    }
+}
+
+/// The isolated protocols of this server and their hosts (started lazily).
+#[derive(Clone)]
+pub struct Isolation {
+    protocols: Vec<String>,
+    executable: std::path::PathBuf,
+    cache: DeviceCache,
+    hosts: Arc<Mutex<HashMap<&'static str, Arc<Host>>>>,
+}
+
+impl Isolation {
+    /// `None` when no protocol is isolated or the executable is unknown.
+    pub fn new(config: &DriverIsolationConfig, cache: DeviceCache) -> Option<Self> {
+        if config.protocols.is_empty() {
+            return None;
+        }
+        let executable = match &config.executable {
+            Some(p) => std::path::PathBuf::from(p),
+            None => match std::env::current_exe() {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::error!(
+                        "Driver isolation is off: this executable's path is unknown ({e})"
+                    );
+                    return None;
+                }
+            },
+        };
+        tracing::info!(
+            "Driver isolation: {} polled in child processes of {}",
+            config.protocols.join(", "),
+            executable.display()
+        );
+        Some(Self {
+            protocols: config.protocols.iter().map(|p| p.to_lowercase()).collect(),
+            executable,
+            cache,
+            hosts: Arc::new(Mutex::new(HashMap::new())),
+        })
+    }
+
+    /// The host of `protocol` when it is isolated.
+    pub fn host(&self, protocol: &'static str) -> Option<Arc<Host>> {
+        if !self.protocols.iter().any(|p| p == protocol) {
+            return None;
+        }
+        let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        Some(
+            hosts
+                .entry(protocol)
+                .or_insert_with(|| {
+                    Host::start(protocol, self.cache.clone(), self.executable.clone())
+                })
+                .clone(),
+        )
+    }
+}
+
+/// Run the child for `protocol`, restart it when it dies or hangs.
+async fn supervise(
+    protocol: &'static str,
+    cache: DeviceCache,
+    executable: std::path::PathBuf,
+    wanted: Arc<Mutex<HashMap<String, ToChild>>>,
+    mut rx: mpsc::UnboundedReceiver<Cmd>,
+) {
+    let mut backoff = Duration::from_millis(500);
+    loop {
+        let started = Instant::now();
+        let why = run_child(protocol, &cache, &executable, &wanted, &mut rx).await;
+        set_pid(protocol, None);
+        let Some(why) = why else {
+            return; // the server is shutting down (no more commands can come)
+        };
+        let ids: Vec<String> = wanted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .cloned()
+            .collect();
+        for id in &ids {
+            cache.set_status(id, DeviceStatus::Offline).await;
+        }
+        if started.elapsed() > Duration::from_secs(60) {
+            backoff = Duration::from_millis(500);
+        }
+        RESTARTS.fetch_add(1, Ordering::Relaxed);
+        tracing::error!(
+            "Driver process for {protocol} {why}; its {} device(s) are offline; restarting in {} ms",
+            ids.len(),
+            backoff.as_millis()
+        );
+        // Commands that arrive meanwhile only change `wanted` (already done by
+        // the lease); the restart sends the whole set.
+        let sleep = tokio::time::sleep(backoff);
+        tokio::pin!(sleep);
+        loop {
+            tokio::select! {
+                _ = &mut sleep => break,
+                cmd = rx.recv() => if cmd.is_none() { return },
+            }
+        }
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+/// One life of the child. `None` when the command channel closed.
+async fn run_child(
+    protocol: &'static str,
+    cache: &DeviceCache,
+    executable: &std::path::Path,
+    wanted: &Mutex<HashMap<String, ToChild>>,
+    rx: &mut mpsc::UnboundedReceiver<Cmd>,
+) -> Option<String> {
+    let mut child = match tokio::process::Command::new(executable)
+        .arg("driver-host")
+        .arg(protocol)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => return Some(format!("could not start ({e})")),
+    };
+    let pid = child.id().unwrap_or(0);
+    set_pid(protocol, Some(pid));
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let mut lines = BufReader::new(child.stdout.take().expect("piped stdout")).lines();
+    let starts: Vec<ToChild> = wanted
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .cloned()
+        .collect();
+    tracing::info!(
+        "Driver process for {protocol} started (pid {pid}, {} device(s))",
+        starts.len()
+    );
+    for s in &starts {
+        if send(&mut stdin, s).await.is_err() {
+            let _ = child.kill().await;
+            return Some("closed its input at start".into());
+        }
+    }
+    let mut last_heard = Instant::now();
+    let mut check = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        tokio::select! {
+            line = lines.next_line() => match line {
+                Ok(Some(line)) => {
+                    last_heard = Instant::now();
+                    match serde_json::from_str::<FromChild>(&line) {
+                        Ok(FromChild::Snap { snap }) => {
+                            let current = wanted
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .contains_key(&snap.device_id);
+                            if current {
+                                cache.replace_snapshot(snap).await;
+                            }
+                        }
+                        Ok(FromChild::Hb) => {}
+                        Err(e) => tracing::warn!("Driver process for {protocol}: bad line ({e})"),
+                    }
+                }
+                Ok(None) | Err(_) => {
+                    let status = child.wait().await.ok();
+                    return Some(match status {
+                        Some(s) => format!("exited ({s})"),
+                        None => "exited".into(),
+                    });
+                }
+            },
+            cmd = rx.recv() => {
+                let msg = match cmd {
+                    None => {
+                        let _ = child.kill().await;
+                        return None;
+                    }
+                    Some(Cmd::Start(s)) => s,
+                    Some(Cmd::Stop(id)) => ToChild::Stop { id },
+                };
+                if send(&mut stdin, &msg).await.is_err() {
+                    let _ = child.kill().await;
+                    return Some("stopped reading its input".into());
+                }
+            }
+            _ = check.tick() => {
+                if last_heard.elapsed() > HANG_TIMEOUT {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return Some(format!("sent nothing for {} s (hung), killed", HANG_TIMEOUT.as_secs()));
+                }
+            }
+        }
+    }
+}
+
+async fn send(stdin: &mut tokio::process::ChildStdin, msg: &ToChild) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(msg).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    stdin.write_all(&line).await?;
+    stdin.flush().await
+}
+
+// ── Child side: `voltrus driver-host <protocol>` ──
+
+/// Run as a driver child: read commands on stdin, send snapshots on stdout.
+/// Returns when stdin closes (the server is gone).
+pub async fn run_child_process() {
+    let cache = DeviceCache::new();
+    let mut handles: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+    let out = Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
+
+    // Snapshots out, as they happen.
+    {
+        let mut snaps = cache.subscribe();
+        let out = out.clone();
+        let cache = cache.clone();
+        tokio::spawn(async move {
+            let mut buf = Vec::with_capacity(4096);
+            loop {
+                let snaps: Vec<Arc<DeviceSnapshot>> = match snaps.recv().await {
+                    Ok(s) => vec![s],
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        cache.get_all_shared().await.0
+                    }
+                    Err(_) => return,
+                };
+                let mut o = out.lock().await;
+                for snap in snaps {
+                    buf.clear();
+                    let msg = FromChild::Snap {
+                        snap: (*snap).clone(),
+                    };
+                    drop(snap);
+                    if serde_json::to_writer(&mut buf, &msg).is_err() {
+                        continue;
+                    }
+                    buf.push(b'\n');
+                    if o.write_all(&buf).await.is_err() {
+                        std::process::exit(0);
+                    }
+                }
+                let _ = o.flush().await;
+            }
+        });
+    }
+    // Heartbeat.
+    {
+        let out = out.clone();
+        tokio::spawn(async move {
+            let line = b"{\"t\":\"hb\"}\n";
+            loop {
+                tokio::time::sleep(HEARTBEAT).await;
+                let mut o = out.lock().await;
+                if o.write_all(line).await.is_err() || o.flush().await.is_err() {
+                    std::process::exit(0);
+                }
+            }
+        });
+    }
+
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let msg = match serde_json::from_str::<ToChild>(&line) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("driver-host: bad command ({e})");
+                continue;
+            }
+        };
+        let id = msg.device_id().to_string();
+        if let Some(h) = handles.remove(&id) {
+            h.abort();
+            let _ = h.await;
+        }
+        let cache = cache.clone();
+        match msg {
+            #[cfg(feature = "modbus")]
+            ToChild::StartModbus { config } => {
+                cache.register_protocol(&id, "modbus").await;
+                cache.register_poll_interval(&id, config.interval_ms).await;
+                let pool = Arc::new(crate::modbus::ModbusPool::new());
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::modbus::poll_device(config, cache, pool, None, None).await;
+                    }),
+                );
+            }
+            #[cfg(feature = "opcua")]
+            ToChild::StartOpcua { config } => {
+                cache.register_protocol(&id, "opcua").await;
+                handles.insert(
+                    id,
+                    tokio::spawn(async move {
+                        crate::opcua::poll_opcua_device(config, cache).await;
+                    }),
+                );
+            }
+            ToChild::Stop { .. } => {
+                cache.remove(&id).await;
+            }
+        }
+    }
+    // The server closed our input: it is gone or stopping us.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_round_trip() {
+        let snap = DeviceSnapshot {
+            device_id: "plc".into(),
+            status: DeviceStatus::Online,
+            timestamp: 1,
+            metrics: [("a".to_string(), 1.5)].into(),
+            simulated: false,
+            protocol: Some("modbus".into()),
+            ts_ms: 1000,
+            quality: [("a".to_string(), crate::quality::Quality::UncertainStale)].into(),
+            metric_ts_ms: [("a".to_string(), 999)].into(),
+            quality_detail: HashMap::new(),
+        };
+        let line = serde_json::to_string(&FromChild::Snap { snap }).unwrap();
+        match serde_json::from_str::<FromChild>(&line).unwrap() {
+            FromChild::Snap { snap } => {
+                assert_eq!(snap.metrics["a"], 1.5);
+                assert_eq!(snap.quality["a"], crate::quality::Quality::UncertainStale);
+                assert_eq!(snap.metric_ts_ms["a"], 999);
+            }
+            other => panic!("{other:?}"),
+        }
+        #[cfg(feature = "opcua")]
+        {
+            let start = ToChild::StartOpcua {
+                config: crate::models::OpcUaDeviceConfig {
+                    id: "ua".into(),
+                    url: "opc.tcp://127.0.0.1:4840".into(),
+                    security_policy: Default::default(),
+                    security_mode: Default::default(),
+                    username: Some("u".into()),
+                    password: Some("p".into()),
+                    interval_ms: 500,
+                    nodes: vec![crate::models::OpcUaNodeConfig {
+                        node_id: "ns=2;s=T".into(),
+                        name: "t".into(),
+                        display_name: String::new(),
+                        data_type: "Double".into(),
+                    }],
+                },
+            };
+            let line = serde_json::to_string(&start).unwrap();
+            match serde_json::from_str::<ToChild>(&line).unwrap() {
+                ToChild::StartOpcua { config } => {
+                    assert_eq!(config.nodes[0].node_id, "ns=2;s=T");
+                    assert_eq!(config.password.as_deref(), Some("p"));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let stop = serde_json::to_string(&ToChild::Stop { id: "x".into() }).unwrap();
+        assert_eq!(stop, r#"{"op":"stop","id":"x"}"#);
+    }
+}

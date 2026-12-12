@@ -362,6 +362,33 @@ impl DeviceCache {
         }
     }
 
+    /// Put a whole snapshot in place, as a driver in a child process sends it
+    /// (`crate::driver_host`): the child's own cache already worked out the
+    /// values, qualities and times. The protocol registered here wins.
+    pub async fn replace_snapshot(&self, mut snap: DeviceSnapshot) {
+        let device_id = snap.device_id.clone();
+        if let Some(p) = self.protocols.read().await.get(&device_id).cloned() {
+            snap.protocol = Some(p);
+        }
+        let (shared, old_status) = {
+            let mut devices = self.devices.write().await;
+            let shared = Arc::new(snap);
+            let old = devices
+                .insert(device_id.clone(), Arc::clone(&shared))
+                .map(|e| e.status.clone());
+            self.bump(&device_id);
+            (shared, old)
+        };
+        let status = shared.status.clone();
+        if self.snapshot_tx.receiver_count() > 0 {
+            let _ = self.snapshot_tx.send(shared);
+        }
+        let _ = self.trigger.send(true);
+        if old_status.as_ref() != Some(&status) {
+            self.status_changed(&device_id, old_status, status).await;
+        }
+    }
+
     pub async fn set_status(&self, device_id: &str, status: DeviceStatus) {
         let old_status = {
             let mut devices = self.devices.write().await;
@@ -380,7 +407,16 @@ impl DeviceCache {
             }
             old
         };
+        self.status_changed(device_id, old_status, status).await;
+    }
 
+    /// Security event and WebSocket message of a device status change.
+    async fn status_changed(
+        &self,
+        device_id: &str,
+        old_status: Option<DeviceStatus>,
+        status: DeviceStatus,
+    ) {
         // Log device connect/disconnect transitions
         if crate::node_role::is_active()
             && let Some(storage) = &self.storage

@@ -235,7 +235,7 @@ pub struct OpcUaNodeConfig {
 
 /// Runtime config for an OPC-UA device, used by the poller.
 #[cfg(feature = "opcua")]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct OpcUaDeviceConfig {
     pub id: String,
     pub url: String,

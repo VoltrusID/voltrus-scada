@@ -1,0 +1,44 @@
+# Driver isolation: what the child process costs the live path (v0.61.0)
+
+Measured on 2026-12-12 on one laptop (AMD Ryzen 5 PRO 4650U, 31 GiB RAM, Arch Linux, kernel
+7.2.11), with the [screen latency benchmark](e2e-latency.md) harness and setup: 100 uint16 tags
+polled every 50 ms, Grid view, 100 changes per run, 3 interleaved runs per configuration. One release
+build of this branch (glibc), run twice side by side as systemd user services, files on the SSD:
+
+- `inproc`: Modbus polled in the server process (as before, the default);
+- `iso`: `driver_isolation: {protocols: [modbus]}`, Modbus polled by a `voltrus driver-host` child.
+  The child runs in the same service cgroup, so its CPU and memory are counted.
+
+| Configuration | Machine → painted p50 / p95 / p99 ms | First read → painted p50 / p95 / p99 | CPU % of one core | Memory MiB |
+|---|---|---|---|---|
+| inproc | 30 / 56 / 65 | 4 / 17 / 25 | 1.59–1.68 | 76.5–95.4 |
+| iso | 32 / 58 / 70 | 4 / 19 / 30 | 2.11–2.21 | 80.2–80.8 |
+
+Per run ([raw files](e2e-latency/2026-12-12-v0.61.0/)); load average 3.7–13 during the session:
+
+| Run | Machine → painted p50 / p95 / p99 | First read → painted |
+|---|---|---|
+| inproc r1 | 30 / 51 / 61 | 4 / 17 / 24 |
+| iso r1 | 33 / 56 / 70 | 4 / 18 / 24 |
+| inproc r2 | 33 / 63 / 76 | 4 / 22 / 28 |
+| iso r2 | 31 / 58 / 79 | 4 / 18 / 31 |
+| inproc r3 | 30 / 54 / 60 | 4 / 15 / 23 |
+| iso r3 | 31 / 62 / 70 | 5 / 28 / 33 |
+
+- The product's path stays at a p50 of 4 ms; the tails are a few ms longer with the child (pooled p95
+  19 against 17 ms, p99 30 against 25 ms). The extra hop is one JSON line per device update over a pipe
+  (about 3 KB for 100 tags) and a snapshot swap in the server's cache.
+- CPU: about +0.5 % of one core at 100 tags and 20 updates per second, the encoding and decoding of
+  those lines.
+- Memory: the child adds a process; the totals overlap with the in-process runs.
+
+## Faults
+
+[`tests/driver_isolation.rs`](../../tests/driver_isolation.rs) runs the real `voltrus` binary as the
+child against a Modbus device in the test:
+
+| Fault | What happened |
+|---|---|
+| `kill -9` of the driver process | the device went offline at once; values again 507 ms later (restart after 0.5 s); the server never stopped |
+| SIGSTOP of the driver process (hung) | killed after the 10 s hang timeout and restarted; values again 12.0 s after the stop |
+| The device stopped by the server | stops in the child; no late value brings it back |

@@ -29,6 +29,8 @@ pub struct PollerManager {
     /// `simulate_devices` of the config: every Modbus device without a
     /// simulation of its own is simulated instead of polled.
     simulate_devices: bool,
+    /// Protocols polled in supervised child processes (`crate::driver_host`).
+    isolation: Option<crate::driver_host::Isolation>,
 }
 
 impl PollerManager {
@@ -43,7 +45,28 @@ impl PollerManager {
             storage,
             network_manager,
             simulate_devices: false,
+            isolation: None,
         }
+    }
+
+    /// Poll the protocols `config` lists in supervised child processes.
+    pub fn with_driver_isolation(
+        mut self,
+        config: &crate::driver_host::DriverIsolationConfig,
+    ) -> Self {
+        self.isolation = crate::driver_host::Isolation::new(config, self.cache.clone());
+        self
+    }
+
+    /// Hold `start` in the child process of `host` while the task lives.
+    fn spawn_isolated(
+        host: Arc<crate::driver_host::Host>,
+        start: crate::driver_host::ToChild,
+    ) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            let _lease = host.lease(start);
+            std::future::pending::<()>().await;
+        })
     }
 
     /// Simulate every device that has no simulation of its own
@@ -157,6 +180,16 @@ impl PollerManager {
         let cache = self.cache.clone();
         let pool = Arc::new(crate::modbus::ModbusPool::new().with_traffic(cache.traffic().clone()));
         let sim_config = self.get_simulation_config(&device_id).await;
+        // Simulated devices and devices bound to a network interface stay in-process.
+        if sim_config.is_none()
+            && bind_addr.is_none()
+            && let Some(host) = self.isolation.as_ref().and_then(|i| i.host("modbus"))
+        {
+            let handle =
+                Self::spawn_isolated(host, crate::driver_host::ToChild::StartModbus { config });
+            self.handles.write().await.insert(device_id, handle);
+            return;
+        }
         let handle = tokio::spawn(async move {
             crate::modbus::poll_device(config, cache, pool, bind_addr, sim_config).await;
         });
@@ -169,6 +202,12 @@ impl PollerManager {
         self.cache.register_protocol(&device_id, "opcua").await;
         if self.is_running(&device_id).await {
             self.stop(&device_id).await;
+        }
+        if let Some(host) = self.isolation.as_ref().and_then(|i| i.host("opcua")) {
+            let handle =
+                Self::spawn_isolated(host, crate::driver_host::ToChild::StartOpcua { config });
+            self.handles.write().await.insert(device_id, handle);
+            return;
         }
         let cache = self.cache.clone();
         let handle = tokio::spawn(async move {

@@ -32,6 +32,9 @@ pub struct AppConfig {
     /// (see `crate::mqtt_publisher`).
     #[serde(default)]
     pub mqtt_publisher: Option<crate::mqtt_publisher::MqttPublisherConfig>,
+    /// Protocols polled in supervised child processes (see `crate::driver_host`).
+    #[serde(default)]
+    pub driver_isolation: crate::driver_host::DriverIsolationConfig,
     /// On a stop, how long the server keeps serving after the readiness probe
     /// turned 503, so a load balancer or Kubernetes Service stops routing here
     /// first. 0 (default) for a single machine; the Helm chart sets 5000.
@@ -625,7 +628,7 @@ fn default_history_buffer_max_rows() -> usize {
     100_000
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceConfig {
     pub id: String,
     pub ip: String,
@@ -655,7 +658,7 @@ pub fn default_interval() -> u64 {
 }
 
 /// Register order of 32- and 64-bit Modbus values (docs/device-templates.md).
-#[derive(Debug, Clone, Deserialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Endianness {
     #[default]
@@ -697,7 +700,7 @@ impl Endianness {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RegisterConfig {
     pub name: String,
     pub address: u16,
@@ -724,7 +727,7 @@ pub fn default_scale() -> f64 {
     1.0
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum RegisterType {
     Int16,
