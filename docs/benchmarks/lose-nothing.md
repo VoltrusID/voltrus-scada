@@ -1,5 +1,7 @@
 # Lose nothing: crashes, a locked database and a broker cut (v0.60.0)
 
+A durability report: Voltrus SCADA before and after a change, not a product comparison.
+
 Measured on 2026-12-12 on one laptop (AMD Ryzen 5 PRO 4650U, 31 GiB RAM, Arch Linux, kernel
 7.2.11). Harness and method: [`bench/lose-nothing`](../../bench/lose-nothing/README.md). Raw results:
 [`lose-nothing/2026-12-12/`](lose-nothing/2026-12-12/).

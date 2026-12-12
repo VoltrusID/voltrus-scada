@@ -14,6 +14,17 @@ own hardware with the published harness.
 | [Upgrade and failover availability](upgrade-availability.md) | a request to the operator address | its answer (outage = time without answers) | Voltrus SCADA single node and Enterprise pair | 2026-12-07/08 |
 | [Hot standby takeover](https://github.com/VoltrusID/voltrus-scada-enterprise/blob/master/docs/enterprise/hot-standby.md#check-it-works) | `kill -9` of the active node | the standby reports itself active | Voltrus SCADA Enterprise pair | 2026-11-16 |
 
+## Durability
+
+Voltrus SCADA measured against itself, before and after a change: what survives a fault and what
+the change costs the live path. These reports compare Voltrus releases, not products; the rules
+below for product comparisons do not apply to them.
+
+| Report | What is done to the server | What is counted | Versions | Date |
+|---|---|---|---|---|
+| [Lose nothing](lose-nothing.md) | `kill -9` three times, the database file locked, the MQTT broker cut | values, alarms and MQTT messages kept against what the simulated machine served; screen latency before and after | v0.59.0 and v0.60.0 | 2026-12-12 |
+| [Driver isolation](driver-isolation.md) | the Modbus driver process killed (`kill -9`) and hung (SIGSTOP) | time until values come back; screen latency in-process and isolated | v0.61.0 | 2026-12-12 |
+
 ## Rules for these reports
 
 - **Same method for every product compared.** Same harness, same machine, same simulator, same
