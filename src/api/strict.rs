@@ -121,6 +121,7 @@ pub const SCREEN: Shape = Shape {
         "device_type",
         // read-only in `GET /api/v1/screens`; set by the screen settings row
         "screen_kind",
+        "screen_view",
     ],
     enums: &[],
 };

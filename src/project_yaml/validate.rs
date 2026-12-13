@@ -599,6 +599,11 @@ fn check_screen(ctx: &mut Ctx<'_>, e: &Mapping, at: &str) {
                     ctx.warn(format!("{base}.{path}"), format!("unknown screen '{s}'"));
                 }
             }
+            for (path, s) in crate::screen_parts::scene_screens(&get_str(eq, "equipment_type"), c) {
+                if !ctx.devices.contains(&s) {
+                    ctx.warn(format!("{base}.{path}"), format!("unknown screen '{s}'"));
+                }
+            }
             for (path, s) in crate::screen_parts::action_scripts(c) {
                 if !ctx.scripts.contains(&s) {
                     ctx.error(format!("{base}.{path}"), format!("unknown script '{s}'"));

@@ -106,7 +106,7 @@ export function AppInner() {
   // gone — the router owns the URL, so deep-links + back/forward just work.
   const navigate = useNavigate()
   const routerLocation = useRouterState({ select: s => s.location })
-  const searchParams = (routerLocation.search ?? {}) as { screen?: string; view?: string; mode?: string }
+  const searchParams = (routerLocation.search ?? {}) as { screen?: string; view?: string; mode?: string; area?: string }
   const activeScreen = searchParams.screen ?? 'all'
   const viewMode: 'cards' | 'canvas' | 'twin' | 'scada' =
     searchParams.view === 'canvas' || searchParams.view === 'twin' || searchParams.view === 'scada' ? searchParams.view : 'cards'
@@ -126,7 +126,7 @@ export function AppInner() {
   const [layoutBreakpoint, setLayoutBreakpoint] = useState<string | null>(null)
   // Setters navigate instead of setState — each change is a real history
   // entry, so deep-links + browser back/forward work end to end.
-  const setActiveScreen = useCallback((id: string) => navigate({ to: '/', search: prev => ({ ...prev, screen: id }) }), [navigate])
+  const setActiveScreen = useCallback((id: string) => navigate({ to: '/', search: prev => ({ ...prev, screen: id, area: undefined }) }), [navigate])
   const setViewMode = useCallback((v: 'cards' | 'canvas' | 'twin' | 'scada') => navigate({ to: '/', search: prev => ({ ...prev, view: v }) }), [navigate])
   const setSelectedSensor = useCallback((id: number | null) => {
     if (id == null) navigate({ to: '/' })
@@ -188,6 +188,15 @@ export function AppInner() {
   const { data: sensors = EMPTY_SENSORS } = useSensors(sessionReady)
   const { data: screenSensors = EMPTY_SENSORS } = useScreenSensors(activeScreen, sessionReady)
   const { data: screens = EMPTY_LIST } = useScreens(sessionReady)
+  // A click action opens a screen: a 3D screen in the 3D view; from a 3D screen, a 2D one in the 2D view.
+  const navigateScreen = useCallback((id: string, opts?: { area?: string }) => {
+    const viewOf = (sid: string) => (screens as Screen[]).find(s => s.id === sid)?.screen_view
+    const to3d = viewOf(id) === '3d'
+    navigate({ to: '/', search: prev => ({
+      ...prev, screen: id, area: opts?.area || undefined,
+      view: to3d ? 'twin' : viewOf(activeScreen) === '3d' ? 'scada' : prev.view,
+    }) })
+  }, [navigate, screens, activeScreen])
   // Overlays and popups open from parts' actions, not from the screen tabs;
   // Edit mode lists them so they can be designed. The open one keeps its tab.
   const tabScreens = useMemo(
@@ -710,7 +719,9 @@ export function AppInner() {
               onOpenDesigner={canConfigure ? openDesigner : undefined}
               screenName={screens.find(sc => sc.id === activeScreen)?.name}
               onPairPhone={() => navigate({ to: '/data', search: prev => ({ ...prev, tab: 'mobile' }) })}
-              onNavigateScreen={setActiveScreen}
+              onNavigateScreen={navigateScreen}
+              sceneArea={searchParams.area}
+              onOpenScene={(screen, area) => navigate({ to: '/', search: prev => ({ ...prev, screen, view: 'twin', area: area || undefined }), replace: true })}
               saveScadaConnectionsMut={saveScadaConnectionsMut}
               saveTwinLayoutMut={saveTwinLayoutMut}
               saveTwinConnectionsMut={saveTwinConnectionsMut}

@@ -564,7 +564,7 @@ async fn the_screen_list_names_each_screens_kind() {
     let app = test_app_with_seeded_admin().await;
     let admin = format!("voltrus_token={}", admin_cookie(&app).await);
     let mut ids = Vec::new();
-    for name in ["Main", "Pump popup"] {
+    for name in ["Main", "Pump popup", "Plant 3D"] {
         let (_, screen) = send_request(
             &app,
             "POST",
@@ -600,4 +600,36 @@ async fn the_screen_list_names_each_screens_kind() {
     };
     assert_eq!(kind(&ids[0]), "replace");
     assert_eq!(kind(&ids[1]), "popup");
+
+    // A 3D screen: `view: "3d"` on its settings row, then 3D rows.
+    let mut settings = part(
+        "__screen",
+        "screen",
+        json!({"kind": "replace", "view": "3d"}),
+    );
+    settings["width"] = json!(1920);
+    settings["height"] = json!(1080);
+    let tank = part("tk1", "model3d", json!({"model": "tank", "h": 6}));
+    let (status, body) = send_request(
+        &app,
+        "PUT",
+        &format!("/api/v1/screens/{}/scada-equipment", ids[2]),
+        None,
+        Some(&admin),
+        Some(json!({"items": [settings, tank]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = send_request(&app, "GET", "/api/v1/screens", None, Some(&admin), None).await;
+    let view = |id: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == id)
+            .map(|s| s["screen_view"].clone())
+            .unwrap()
+    };
+    assert_eq!(view(&ids[0]), "2d");
+    assert_eq!(view(&ids[1]), "2d");
+    assert_eq!(view(&ids[2]), "3d");
 }

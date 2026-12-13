@@ -7,7 +7,7 @@ import type { OpenAs } from './actions'
 
 export interface ScreenHostApi {
   /** Open a screen: `replace` navigates, `overlay` and `popup` open over the main screen. `auto` follows the screen's own kind. */
-  open: (id: string, as?: OpenAs, at?: { x?: number; y?: number }) => void
+  open: (id: string, as?: OpenAs, at?: { x?: number; y?: number; area?: string }) => void
   /** Close an open overlay or popup; no id: the one the part sits in. */
   close: (id?: string, from?: string | null) => void
   toggle: (id: string, as?: OpenAs, at?: { x?: number; y?: number }) => void
