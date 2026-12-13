@@ -38,8 +38,21 @@ export interface LayoutOptions {
   rows?: number
 }
 
-/** Candidate offsets for one label, nearest first; the first is always the anchor itself. */
-export function candidates(w: number, h: number, gap = 4, rows = 3): Offset[] {
+const cache = new Map<string, Offset[]>()
+
+/** Candidate offsets for one label, nearest first; the first is always the anchor itself. Cached per size (do not mutate). */
+export function candidates(w: number, h: number, gap = 4, rows = 3): readonly Offset[] {
+  const key = `${w}|${h}|${gap}|${rows}`
+  let c = cache.get(key)
+  if (!c) {
+    if (cache.size > 500) cache.clear()
+    c = build(w, h, gap, rows)
+    cache.set(key, c)
+  }
+  return c
+}
+
+function build(w: number, h: number, gap: number, rows: number): Offset[] {
   const out: (Offset & { cost: number })[] = []
   const sx = w / 2 + gap / 2, fx = w + gap, sy = h + gap
   const add = (dx: number, dy: number, weight = 1) => out.push({ dx, dy, cost: Math.hypot(dx, dy) * weight })
@@ -74,13 +87,11 @@ export function placeLabels(labels: LabelIn[], opts: LayoutOptions): Map<string,
   for (const l of order) {
     const cands = candidates(l.w, l.h, gap, opts.rows ?? 3)
     // The anchor itself, then last frame's spot, then the rest nearest first.
-    if (l.prev && !same(l.prev, cands[0])) {
-      const i = cands.findIndex(c => same(c, l.prev!))
-      cands.splice(1, 0, i > 0 ? cands.splice(i, 1)[0] : l.prev)
-    }
     let pick: Offset | null = null
-    for (const c of cands) {
-      if (free(rectOf(l, c, pad))) { pick = c; break }
+    if (free(rectOf(l, cands[0], pad))) pick = cands[0]
+    else if (l.prev && free(rectOf(l, l.prev, pad))) pick = l.prev
+    else for (let i = 1; i < cands.length; i++) {
+      if (free(rectOf(l, cands[i], pad))) { pick = cands[i]; break }
     }
     if (!pick && l.pinned) pick = cands[0]
     if (pick) {

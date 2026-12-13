@@ -378,6 +378,7 @@ function LabelLayout({ reg, overlay, onCrowded }: {
   const v = useMemo(() => new THREE.Vector3(), [])
   const ui = useRef<{ at: number; rects: Rect[] }>({ at: -1, rects: [] })
   const crowded = useRef(-1)
+  const tick = useRef(0)
   useEffect(() => () => onCrowded(0), [onCrowded])
   useEffect(() => {
     const w = window as any
@@ -386,9 +387,15 @@ function LabelLayout({ reg, overlay, onCrowded }: {
     return () => { delete w.__voltrusScene3dLabels }
   }, [reg])
   useFrame(({ camera, clock }, dt) => {
+    // Placement runs on every other frame; offsets still ease every frame.
+    const place = (tick.current++ & 1) === 0
+    if (place) layout(camera, clock.elapsedTime)
+    ease(dt)
+  })
+  const layout = (camera: THREE.Camera, now: number) => {
     // Panels over the canvas (title, key figures, area buttons, legend), re-read twice a second.
-    if (clock.elapsedTime - ui.current.at > 0.5 || ui.current.at < 0) {
-      ui.current.at = clock.elapsedTime
+    if (now - ui.current.at > 0.5 || ui.current.at < 0) {
+      ui.current.at = now
       const c = gl.domElement.getBoundingClientRect()
       ui.current.rects = [...(overlay.current?.querySelectorAll('[data-scene3d-ui]') ?? [])].map(el => {
         const r = el.getBoundingClientRect()
@@ -411,7 +418,6 @@ function LabelLayout({ reg, overlay, onCrowded }: {
       })
     }
     const placed = placeLabels(items, { width: size.width, height: size.height, reserved: ui.current.rects })
-    const k = 1 - Math.exp(-dt * 14)
     let hidden = 0
     for (const e of reg.values()) {
       const p = placed.get(e.id)
@@ -419,10 +425,20 @@ function LabelLayout({ reg, overlay, onCrowded }: {
       const show = !!p?.shown
       if (show) {
         if (!e.shown) e.cur = { dx: p!.dx, dy: p!.dy }
-        else e.cur = { dx: e.cur.dx + (p!.dx - e.cur.dx) * k, dy: e.cur.dy + (p!.dy - e.cur.dy) * k }
         e.target = { dx: p!.dx, dy: p!.dy }
       }
       e.shown = show
+    }
+    if (hidden !== crowded.current) { crowded.current = hidden; onCrowded(hidden) }
+  }
+  const ease = (dt: number) => {
+    const k = 1 - Math.exp(-dt * 14)
+    for (const e of reg.values()) {
+      const show = e.shown
+      if (show) {
+        const dx = e.target.dx - e.cur.dx, dy = e.target.dy - e.cur.dy
+        e.cur = Math.abs(dx) < 0.3 && Math.abs(dy) < 0.3 ? e.target : { dx: e.cur.dx + dx * k, dy: e.cur.dy + dy * k }
+      }
       if (!e.box) continue
       const end = show ? leaderEnd(e.cur, e.w, e.h) : null
       const out = `${show}|${e.cur.dx.toFixed(1)}|${e.cur.dy.toFixed(1)}|${end ? `${end.dx.toFixed(1)},${end.dy.toFixed(1)}` : ''}`
@@ -439,8 +455,7 @@ function LabelLayout({ reg, overlay, onCrowded }: {
         e.dot.style.opacity = vis
       }
     }
-    if (hidden !== crowded.current) { crowded.current = hidden; onCrowded(hidden) }
-  })
+  }
   return null
 }
 
