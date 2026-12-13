@@ -4,6 +4,17 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.73.1
+
+Nothing needs action. Fixed ([scene-3d.md](scene-3d.md)):
+
+* **3D value labels no longer overlap** where equipment stands close (crude
+  tanks, leaf filters). Each label moves to the nearest free spot with a
+  leader line to its equipment, keeps clear of the title, key figures, area
+  buttons and legend, and alarms get the best spots. Labels with no room at
+  the current zoom show on hover or click; the *Value labels* button says how
+  many.
+
 ## v0.73.0
 
 Nothing needs action. New ([scene-3d.md](scene-3d.md)):

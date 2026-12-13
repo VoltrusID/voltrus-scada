@@ -30,6 +30,12 @@ In the 3D view:
 * **Value labels** shows or hides the labels (small equipment shows its label
   only from close by), **Auto orbit** turns the camera slowly round the plant
   (for a wall screen or a showcase);
+* labels never cover each other or the panels over the view: where equipment
+  stands close, a label moves to the nearest free spot (above first) with a
+  thin leader line to its equipment. Labels in alarm get the best spots, then
+  the nearest. A label with no room at that zoom is hidden until you hover
+  or click its equipment (the **Value labels** button counts them: *3 on
+  hover*); zoom in to see them all;
 * **Copy camera** (configure permission) copies the current camera as
   `{"pos": [...], "target": [...]}` for an area's camera in the layout file.
 
@@ -204,6 +210,11 @@ shared materials; shadows are redrawn every two seconds, not every frame;
 the pixel ratio drops to 1 when the frame rate falls. The three templates (20
 to 41 pieces of equipment, 28 to 32 pipe runs) run at 57-60 fps in Chromium on
 an AMD Ryzen laptop with integrated Radeon graphics at 1600 × 900.
+
+For scripts and tests, `window.__voltrusScene3d.screenPos(id)` gives where a
+piece of equipment is on the page, and `window.__voltrusScene3dLabels()` lists
+the value labels with their offset from the equipment and whether each is
+shown.
 
 ## Not yet
 
