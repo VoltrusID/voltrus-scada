@@ -13,6 +13,30 @@ pub const SCREEN_ROW_TYPE: &str = "screen";
 pub const SCREEN_ROW_ID: &str = "__screen";
 
 pub const SCREEN_KINDS: &[&str] = &["replace", "overlay", "popup"];
+/// `view: "3d"` makes a screen a 3D plant layout (client/src/scada2/scene3d.ts).
+pub const SCREEN_VIEWS: &[&str] = &["2d", "3d"];
+pub const SCENE_ROW_TYPES: &[&str] = &["model3d", "pipe3d", "area3d", "kpi3d"];
+pub const MODEL_KINDS: &[&str] = &[
+    "tank",
+    "crystalliser",
+    "vessel_h",
+    "silo",
+    "column",
+    "filter_press",
+    "leaf_filter",
+    "heat_exchanger",
+    "plate_exchanger",
+    "pump",
+    "compressor",
+    "condenser",
+    "cooling_tower",
+    "boiler",
+    "filler",
+    "cabinet",
+    "box",
+];
+pub const TANK_BOTTOMS: &[&str] = &["flat", "dish", "cone"];
+pub const MAX_PIPE_POINTS: usize = 64;
 pub const SCREEN_SCALES: &[&str] = &["fit", "stretch", "none"];
 pub const MIN_STAGE: f64 = 40.0;
 pub const MAX_STAGE: f64 = 7680.0;
@@ -297,6 +321,23 @@ pub fn check_widget(
             }
             one_of(&mut out, c, "kind", SCREEN_KINDS);
             one_of(&mut out, c, "scale", SCREEN_SCALES);
+            one_of(&mut out, c, "view", SCREEN_VIEWS);
+            if let Some(v) = c.get("camera").filter(|v| !v.is_null())
+                && !camera_ok(v)
+            {
+                out.push(problem(
+                    "config.camera",
+                    "is { pos: [x, y, z], target: [x, y, z] }",
+                ));
+            }
+            if let Some(l) = c.get("scene3d").filter(|v| !v.is_null())
+                && !l
+                    .get("screen")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
+            {
+                out.push(problem("config.scene3d.screen", "names no 3D screen"));
+            }
             for k in ["modal", "titleBar", "closeOnOutside"] {
                 boolean(&mut out, c, k);
             }
@@ -326,6 +367,42 @@ pub fn check_widget(
             number(&mut out, c, "fontSize", Some(1.0));
             for k in ["italic", "underline", "wrap"] {
                 boolean(&mut out, c, k);
+            }
+        }
+        "model3d" => {
+            one_of(&mut out, c, "model", MODEL_KINDS);
+            one_of(&mut out, c, "bottom", TANK_BOTTOMS);
+            for k in ["h", "elev", "rot", "count"] {
+                number(&mut out, c, k, None);
+            }
+        }
+        "pipe3d" => match c.get("points") {
+            Some(Value::Array(ps)) if ps.len() >= 2 => {
+                if ps.len() > MAX_PIPE_POINTS {
+                    out.push(problem(
+                        "config.points",
+                        format!("more than {MAX_PIPE_POINTS} points"),
+                    ));
+                } else if !ps.iter().all(|p| vec3(p).is_some()) {
+                    out.push(problem(
+                        "config.points",
+                        "a point is [x, y, z] with three numbers",
+                    ));
+                }
+            }
+            _ => out.push(problem(
+                "config.points",
+                "a pipe needs at least 2 points [x, y, z]",
+            )),
+        },
+        "area3d" => {
+            if let Some(v) = c.get("camera").filter(|v| !v.is_null())
+                && !camera_ok(v)
+            {
+                out.push(problem(
+                    "config.camera",
+                    "is { pos: [x, y, z], target: [x, y, z] }",
+                ));
             }
         }
         "image" => {
@@ -369,6 +446,44 @@ pub fn check_widget(
     }
     check_slider(&mut out, c);
     out
+}
+
+fn vec3(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array().filter(|a| a.len() == 3)?;
+    let mut out = [0.0; 3];
+    for (i, x) in a.iter().enumerate() {
+        out[i] = x.as_f64().filter(|f| f.is_finite())?;
+    }
+    Some(out)
+}
+
+fn camera_ok(v: &Value) -> bool {
+    v.get("pos").and_then(vec3).is_some() && v.get("target").and_then(vec3).is_some()
+}
+
+/// Screens a 3D row or a screen settings row links to (path, screen id): an
+/// area's 2D screen, a 2D screen's 3D screen.
+pub fn scene_screens(equipment_type: &str, config: &Value) -> Vec<(String, String)> {
+    let slots: Vec<(&str, Option<&Value>)> = match equipment_type {
+        "area3d" => vec![("config.screen", config.get("screen"))],
+        // A 3D screen's 2D overview, a 2D screen's 3D screen.
+        SCREEN_ROW_TYPE => vec![
+            ("config.screen", config.get("screen")),
+            (
+                "config.scene3d.screen",
+                config.get("scene3d").and_then(|l| l.get("screen")),
+            ),
+        ],
+        _ => return Vec::new(),
+    };
+    slots
+        .into_iter()
+        .filter_map(|(path, v)| {
+            v.and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(|s| (path.to_string(), s.to_string()))
+        })
+        .collect()
 }
 
 /// Tag refs the actions and the slider of a config name (path, ref).
@@ -484,6 +599,46 @@ mod tests {
             .into_iter()
             .map(|p| format!("{}: {}", p.path, p.message))
             .collect()
+    }
+
+    #[test]
+    fn scene_rows_are_checked() {
+        assert!(
+            msgs(
+                "model3d",
+                json!({"model": "tank", "bottom": "cone", "h": 6})
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            msgs("model3d", json!({"model": "spaceship"})).len(),
+            1,
+            "unknown model"
+        );
+        assert!(!msgs("model3d", json!({"h": "tall"})).is_empty());
+        assert!(msgs("pipe3d", json!({"points": [[0, 1, 0], [4, 1, 0]]})).is_empty());
+        assert!(!msgs("pipe3d", json!({"points": [[0, 1]]})).is_empty());
+        assert!(!msgs("pipe3d", json!({})).is_empty());
+        assert!(
+            msgs(
+                "area3d",
+                json!({"camera": {"pos": [1, 2, 3], "target": [0, 0, 0]}})
+            )
+            .is_empty()
+        );
+        assert!(!msgs("area3d", json!({"camera": {"pos": [1, 2]}})).is_empty());
+        let screen = |c: Value| check_widget("__screen", "screen", &c, (1920.0, 1080.0));
+        assert!(screen(json!({"kind": "replace", "view": "3d"})).is_empty());
+        assert_eq!(screen(json!({"view": "4d"})).len(), 1);
+        assert_eq!(screen(json!({"scene3d": {"area": "x"}})).len(), 1);
+        assert_eq!(
+            scene_screens("area3d", &json!({"screen": "crystallisers"})),
+            vec![("config.screen".to_string(), "crystallisers".to_string())]
+        );
+        assert_eq!(
+            scene_screens("screen", &json!({"scene3d": {"screen": "frac_3d"}}))[0].1,
+            "frac_3d"
+        );
     }
 
     #[test]
@@ -677,6 +832,11 @@ mod tests {
                 .filter(|s| !s.is_empty())
                 .collect()
         };
+        let scene = read("scene3d.ts");
+        assert_eq!(list(&scene, "SCREEN_VIEWS"), SCREEN_VIEWS);
+        assert_eq!(list(&scene, "SCENE_ROW_TYPES"), SCENE_ROW_TYPES);
+        assert_eq!(list(&scene, "MODEL_KINDS"), MODEL_KINDS);
+        assert_eq!(list(&scene, "TANK_BOTTOMS"), TANK_BOTTOMS);
         let parts = read("parts.ts");
         assert_eq!(list(&parts, "SHAPE_KINDS"), SHAPE_KINDS);
         assert_eq!(list(&parts, "DASHES"), DASHES);

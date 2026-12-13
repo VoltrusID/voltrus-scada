@@ -19,6 +19,8 @@ import sys
 
 import yaml
 
+import scene3d as s3
+
 OUT = os.path.join(os.path.dirname(__file__), '..', 'physical-refinery', 'project.yaml')
 
 DEV = 'refinery'             # the Modbus device (simulated) and the overview screen
@@ -769,6 +771,11 @@ class Screen:
         return d
 
 
+SCENE = 'refinery_3d'
+# Where each 2D screen sits in the 3D screen ('' = the whole plant).
+AREA_3D = {DEV: '', 'pretreatment': 'bleaching', 'filtration': 'filtration', 'deodoriser': 'deodoriser',
+           'vacuum': 'vacuum', 'rbd_storage': 'rbd', 'utilities': 'utilities', 'alarms_trends': ''}
+
 NAV = [(DEV, 'Overview'), ('pretreatment', 'Pretreatment'), ('filtration', 'Filtration'),
        ('deodoriser', 'Deodoriser'), ('vacuum', 'Vacuum'), ('rbd_storage', 'RBD & storage'),
        ('utilities', 'Utilities'), ('alarms_trends', 'Alarms & trends')]
@@ -778,6 +785,8 @@ def header(s, title):
     s.rect('hdr', 0, 0, 1920, 64, fill='#cfd3d8', stroke='none', sw=0, radius=0)
     s.text('hdr_plant', 24, 6, 420, 30, 'Physical refinery · Line 1', 20, fontWeight='bold')
     s.text('hdr_title', 24, 34, 420, 24, title, 14, color=MUTED)
+    if s.id in AREA_3D:
+        s.button('nav_3d', 304, 9, 92, 24, '3D view ›', s3.button_3d(SCENE, AREA_3D[s.id]), size=12)
     x = 440
     for sid, label in NAV:
         w = 150 if sid in ('alarms_trends', 'pretreatment', 'rbd_storage') else 126
@@ -1582,6 +1591,194 @@ for t in tags:
     if t['device'] == 'internal' and t['key'] == 'rcp_number':
         t['base'] = 1.0
 
+
+# 3D plant ---------------------------------------------------------------------
+# Metres; x east, z south (the camera looks north). The line runs left to
+# right: crude tanks, degumming, bleaching, leaf filters, deodoriser with its
+# vacuum system, RBD storage; utilities in front.
+def any_of(conds):
+    return ' || '.join(f'({c})' for c in conds)
+
+
+def st(run=None, trip=None, on=None):
+    return s3.state_of(run, trip, on)
+
+
+ON = f"{v(KPI['on_line'])} > 0"
+sc = s3.Scene3D(SCENE, '3D plant', 'Physical refinery · Line 1 · 3D', devices=[DEV, 'internal'], overview=DEV,
+                camera={'pos': [12, 44, 62], 'target': [10, 2, -2]})
+sc.area('crude', 'Crude', -29, -3, 15, 16, screen='pretreatment', subtitle='TK-101, TK-102, TK-111',
+        camera={'pos': [-22, 14, 18], 'target': [-29, 3, -3]})
+sc.area('degumming', 'Degumming', -14, -3, 9, 12, screen='pretreatment', subtitle='acid, M-201, R-201',
+        camera={'pos': [-10, 9, 10], 'target': [-14, 2, -3]})
+sc.area('bleaching', 'Bleaching', -3.5, -3, 10, 12, screen='pretreatment', subtitle='SI-301, B-301',
+        camera={'pos': [1, 11, 12], 'target': [-3.5, 3, -3]})
+sc.area('filtration', 'Filtration', 10, -3, 11, 12, screen='filtration', subtitle='F-401A/B, F-402, TK-411',
+        camera={'pos': [14, 9, 10], 'target': [10, 2, -3]})
+sc.area('deodoriser', 'Deodoriser', 24, -3, 13, 14, screen='deodoriser', subtitle='E-501, E-502, C-501, SC-701',
+        camera={'pos': [32, 16, 18], 'target': [24, 6, -3]})
+sc.area('vacuum', 'Vacuum system', 37, -3, 10, 14, screen='vacuum', subtitle='ejectors, ice condensers',
+        camera={'pos': [42, 10, 12], 'target': [37, 2.5, -3]})
+sc.area('rbd', 'RBD oil storage', 51, -3, 14, 14, screen='rbd_storage', subtitle='E-801, TK-811, TK-812',
+        camera={'pos': [57, 13, 16], 'target': [51, 3, -3]})
+sc.area('utilities', 'Utilities', -4, 13, 40, 8, screen='utilities', subtitle='steam, thermal oil, cooling water, N2, air',
+        camera={'pos': [0, 12, 32], 'target': [-4, 1.5, 13]})
+
+PY = 0.7   # process pipe height
+FEED_ON = f"{v(CR['p111_run'])} > 0"
+# Crude
+for key, x, name in (('tk101', -33, 'TK-101 crude'), ('tk102', -26.5, 'TK-102 crude')):
+    lt, tt = CR[f'{key}_lt'], CR[f'{key}_tt']
+    sc.model(key, 'tank', x, -7, 5.6, 5.6, 9, label=name, sensors=[lt, tt],
+             bindings={'level': s3.bind(lt), 'value': s3.bind(lt), 'value2': s3.bind(tt)},
+             format='%.0f %%', format2='%.1f °C', color=s3.CRUDE)
+sc.model('p110', 'pump', -29.5, -2.2, 1.6, 0.7, minor=True, label='P-110', sensors=[CR['p110_run']], bindings={'state': st(CR['p110_run'])})
+sc.pipe('crude_xfer', [[-33, PY, -4.1], [-33, PY, -2.2], [-30.3, PY, -2.2]], flow=s3.expr(f"{v(CR['p110_run'])} > 0"), color=s3.CRUDE)
+sc.pipe('crude_xfer2', [[-28.7, 0.9, -2.2], [-27.5, 0.9, -2.2], [-27.5, 0.9, 1.4], [-29.2, 0.9, 1.4]],
+        flow=s3.expr(f"{v(CR['p110_run'])} > 0"), color=s3.CRUDE)
+fic = s3.popup('fic111_faceplate')
+sc.model('tk111', 'tank', -31, 2, 3.4, 3.4, 6, label='TK-111 day tank', sensors=[CR['tk111_lt'], CR['tk111_tt']], actions=fic,
+         bindings={'level': s3.bind(CR['tk111_lt']), 'value': s3.bind(CR['tk111_lt']), 'value2': s3.bind(CR['tk111_tt'])},
+         format='%.0f %%', format2='%.1f °C', color=s3.CRUDE)
+sc.model('p111', 'pump', -26.5, 4.6, 1.8, 0.8, minor=True, label='P-111', sensors=[CR['p111_run'], CR['p111_trip'], CR['fic111_pv']],
+         actions=fic, bindings={'state': st(CR['p111_run'], CR['p111_trip']), 'value': s3.bind(CR['fic111_pv'])},
+         format='%.1f t/h')
+sc.model('e111', 'heat_exchanger', -22, 4.6, 3.6, 1.2, 1.5, minor=True, label='E-111 / E-112', sensors=[CR['e112_tt']],
+         bindings={'value': s3.bind(CR['e112_tt'])}, format='%.1f °C')
+sc.pipe('crude_feed', [[-29.3, PY, 2], [-29.3, PY, 4.6], [-27.4, PY, 4.6]], flow=s3.expr(FEED_ON), color=s3.CRUDE)
+sc.pipe('crude_heat', [[-25.6, 1.0, 4.6], [-23.8, 1.0, 4.6]], flow=s3.expr(FEED_ON), color=s3.CRUDE)
+# Degumming
+sc.model('tk201', 'tank', -16.5, -7, 1.8, 1.8, 2.6, minor=True, label='TK-201 acid', sensors=[DG['tk201_lt']],
+         bindings={'level': s3.bind(DG['tk201_lt']), 'value': s3.bind(DG['p201_kgh'])}, format='%.1f kg/h', color=s3.ACID)
+sc.model('m201', 'pump', -16, 1.5, 1.6, 0.8, minor=True, label='M-201 mixer', sensors=[DG['m201_run']], bindings={'state': st(DG['m201_run'])})
+sc.model('r201', 'tank', -12, -3, 2.8, 2.8, 5.5, label='R-201', bottom='cone', legs=True,
+         sensors=[DG['r201_tt']], bindings={'level': s3.bind(DG['r201_lt']), 'value': s3.bind(DG['r201_tt']),
+                                           'value2': s3.bind(DG['r201_min'])}, format='%.1f °C', format2='%.0f min', color=s3.CRUDE)
+sc.pipe('acid_dose', [[-16.5, 0.4, -6.1], [-16.5, 0.4, 0.6], [-16.5, 0.8, 1.2]], size=0.06,
+        flow=s3.expr(f"{v(DG['p201_kgh'])} > 1"), color=s3.ACID)
+sc.pipe('to_mixer', [[-20.2, 1.0, 4.6], [-18, 1.0, 4.6], [-18, 1.0, 1.5], [-16.8, 1.0, 1.5]], flow=s3.expr(FEED_ON), color=s3.CRUDE)
+sc.pipe('to_r201', [[-15.2, 0.95, 1.5], [-12, 0.95, 1.5], [-12, 0.95, -1.4], [-12, 1.2, -1.4]], flow=s3.expr(FEED_ON), color=s3.CRUDE)
+# Bleaching
+b301 = s3.popup('b301_faceplate')
+sc.model('si301', 'silo', -6.5, -7.5, 2.6, 2.6, 8.5, label='SI-301 earth', sensors=[BL['si301_lt'], BL['sc301_kgh']],
+         bindings={'level': s3.bind(BL['si301_lt']), 'value': s3.bind(BL['sc301_kgh'])}, format='%.0f kg/h', color=s3.EARTH)
+sc.model('t301', 'tank', -6.5, -1.5, 2, 2, 3, minor=True, label='T-301 slurry', agitator=True, sensors=[BL['t301_tt']],
+         bindings={'level': s3.bind(BL['t301_lt']), 'state': st(BL['t301_agit']), 'value': s3.bind(BL['t301_tt'])},
+         format='%.1f °C', color='#b49a62')
+sc.model('b301', 'tank', -1.5, -3, 3.6, 3.6, 8.5, label='B-301 bleacher', bottom='cone', legs=True, agitator=True,
+         sensors=[BL['b301_pt'], BL['tic301_pv']], actions=b301,
+         bindings={'level': s3.bind(BL['b301_lt']), 'state': st(on=ON), 'value': s3.bind(BL['tic301_pv']),
+                   'value2': s3.bind(BL['b301_pt'])}, format='%.1f °C', format2='%.0f mbar', color='#b49a62')
+sc.pipe('earth_feed', [[-6.5, 2.4, -6.2], [-6.5, 3.2, -6.2], [-6.5, 3.2, -1.5]], size=0.12,
+        flow=s3.expr(f"{v(BL['sc301_kgh'])} > 1"), color=s3.EARTH)
+sc.pipe('to_slurry', [[-12, 0.5, -3.0], [-9.5, 0.5, -3.0], [-9.5, 0.5, 0.2], [-6.5, 0.5, 0.2], [-6.5, 0.5, -0.6]],
+        flow=s3.expr(FEED_ON), color=s3.CRUDE)
+sc.pipe('to_bleacher', [[-5.6, 0.6, -1.5], [-4.2, 0.6, -1.5], [-4.2, 7.6, -1.5], [-2, 7.6, -1.5], [-2, 7.6, -2.6]],
+        flow=s3.expr(FEED_ON), color='#b49a62')
+# Leaf filters, polishing filter, buffer tank
+FILTERING = any_of(f"{v(LF[x]['step'])} == 3" for x in 'ab')
+for k, x in enumerate('ab'):
+    f = LF[x]
+    fx = 6.5 + k * 4
+    sc.model(f'f401{x}', 'leaf_filter', fx, -6, 2.8, 2.8, 6, label=f['name'], sensors=[f['dp']],
+             actions=s3.popup(f'f401{x}_faceplate'),
+             bindings={'level': s3.bind(f['lt']), 'state': s3.expr(f"{v(f['step'])} == 3 ? \"running\" : \"stopped\""),
+                       'value': s3.names_of(f['step'], [n.split(' (')[0] for n in LF_NAMES], 'Idle'),
+                       'value2': s3.bind(f['dp'])}, format2='dP %.2f bar', color='#c4a95e')
+    sc.pipe(f'f401{x}_in', [[fx, 0.45, -1.6], [fx, 0.45, -4.0], [fx, 1.0, -4.6]], size=0.12,
+            flow=s3.expr(f"{v(f['step'])} >= 1 && {v(f['step'])} <= 3"), color='#b49a62')
+    sc.pipe(f'f401{x}_out', [[fx + 1.0, 5.6, -6], [fx + 1.6, 5.6, -6], [fx + 1.6, 5.6, -9.4], [14, 5.6, -9.4]], size=0.11,
+            flow=s3.expr(f"{v(f['step'])} == 3"), color=s3.OIL)
+sc.pipe('to_filters', [[-1.5, 0.6, -4.5], [-1.5, 0.45, -0.9], [4, 0.45, -0.9], [4, 0.45, -1.6], [10.5, 0.45, -1.6]],
+        flow=s3.expr(FILTERING), color='#b49a62')
+sc.model('f402', 'leaf_filter', 11.5, 2, 1.1, 1.1, 2.2, minor=True, label='F-402 polish', sensors=[FL['f402_dp']],
+         bindings={'value': s3.bind(FL['f402_dp'])}, format='dP %.2f bar')
+sc.model('tk411', 'tank', 14.5, -3, 3, 3, 5.5, label='TK-411 bleached', sensors=[FL['tk411_lt']],
+         bindings={'level': s3.bind(FL['tk411_lt']), 'value': s3.bind(FL['tk411_lt']), 'value2': s3.bind(FL['tk411_tt'])},
+         format='%.0f %%', format2='%.1f °C', color=s3.OIL)
+sc.pipe('to_buffer', [[14, 5.6, -9.4], [14.5, 5.6, -9.4], [14.5, 5.6, -3.6]], flow=s3.expr(FILTERING), color=s3.OIL)
+# Deodoriser
+tic = s3.popup('tic502_faceplate')
+sc.model('e501', 'heat_exchanger', 20, 2, 4.4, 1.3, 1.6, minor=True, label='E-501 recovery', sensors=[DEO['e501_hot_out']],
+         bindings={'value': s3.bind(DEO['e501_eff'])}, format='%.0f %% recovered')
+sc.model('e502', 'heat_exchanger', 20, 4.4, 4.4, 1.3, 1.6, label='E-502 heater', sensors=[DEO['tic502_pv']], actions=tic,
+         bindings={'value': s3.bind(DEO['tic502_pv'])}, format='%.1f °C')
+sc.model('c501', 'column', 25, -4, 3.4, 3.4, 18, label='C-501 deodoriser', sensors=[DEO['c501_top'], DEO['tic502_pv'], DEO['at505_ffa']],
+         actions=tic, bindings={'state': st(on=ON), 'value': s3.bind(DEO['c501_top']), 'value2': s3.bind(DEO['at505_ffa'])},
+         format='%.2f mbar', format2='FFA %.3f %%')
+sc.model('sc701', 'column', 29.5, -7.5, 2, 2, 11, label='SC-701 FAD scrubber', sensors=[FADS['sc701_tt']],
+         bindings={'value': s3.bind(FADS['sc701_tt'])}, format='%.1f °C', platformEvery=5)
+sc.model('tk711', 'tank', 30, 0.5, 2.2, 2.2, 3.4, minor=True, label='TK-711 FAD', sensors=[FADS['tk711_lt']],
+         bindings={'level': s3.bind(FADS['tk711_lt']), 'value': s3.bind(FADS['fad_kgh'])}, format='%.0f kg/h', color='#9c8a5a')
+sc.pipe('to_e501', [[14.5, 0.5, -1.4], [14.5, 0.5, 2], [17.8, 0.5, 2]], flow=s3.expr(ON), color=s3.OIL)
+sc.pipe('e501_e502', [[22.2, 1.0, 2], [23, 1.0, 2], [23, 1.0, 4.4], [22.2, 1.0, 4.4]], flow=s3.expr(ON), color=s3.OIL)
+sc.pipe('to_column', [[17.8, 1.0, 4.4], [16.8, 1.0, 4.4], [16.8, 16.5, 4.4], [25, 16.5, 4.4], [25, 16.5, -2.6]],
+        flow=s3.expr(ON), color='#d4b866')
+sc.pipe('vapours', [[25, 18.2, -4], [25, 19.2, -4], [29.5, 19.2, -4], [29.5, 19.2, -7.5], [29.5, 11.3, -7.5]],
+        size=0.35, flow=s3.expr(ON), color=s3.VAPOUR)
+sc.pipe('fad_out', [[30.3, 0.4, -6.6], [30.3, 0.4, -0.7]], size=0.1, flow=s3.expr(f"{v(FADS['p701_flow'])} > 1"), color='#9c8a5a')
+# Vacuum system
+vac = s3.popup('vacuum_faceplate')
+sc.model('bc603', 'column', 34.5, -7.5, 1.8, 1.8, 9, label='BC-603 condenser', sensors=[VAC['bc603_out']], actions=vac,
+         bindings={'value': s3.bind(VAC['bc603_out'])}, format='CW out %.1f °C', platformEvery=4.5)
+sc.pipe('scrubber_vac', [[29.5, 11.3, -7.6], [29.5, 11.8, -7.6], [34.5, 11.8, -7.6], [34.5, 9.3, -7.6]], size=0.3,
+        flow=s3.expr(ON), color=s3.VAPOUR)
+for k, x in enumerate('ab'):
+    c = IC[x]
+    sc.model(f'ic601{x}', 'vessel_h', 38, -4 + k * 2.6, 4.2, 1.8, 2.4, label=c['name'], sensors=[c['tt']], actions=vac,
+             bindings={'state': s3.expr(f"{v(c['step'])} == 1 ? \"running\" : \"stopped\""),
+                       'value': s3.names_of(c['step'], IC_NAMES, 'Standby'), 'value2': s3.bind(c['ice'])},
+             format2='ice %.0f %%', lamp=True)
+sc.model('vp605', 'pump', 37.5, 3.6, 2.2, 1.2, 1.2, minor=True, label='VP-605 vacuum pump', sensors=[VAC['vp605_run'], VAC['vp605_trip']],
+         actions=vac, bindings={'state': st(VAC['vp605_run'], VAC['vp605_trip']), 'value': s3.bind(DEO['c501_top'])},
+         format='%.2f mbar')
+sc.model('ch606', 'compressor', 41.5, -6.5, 3, 1.8, 2, label='CH-606 brine', sensors=[VAC['ch606_tt']],
+         bindings={'state': st(on=ON), 'value': s3.bind(VAC['ch606_tt'])}, format='%.1f °C')
+sc.pipe('ej602', [[34.5, 8.6, -6.6], [34.5, 8.6, -3.0], [36, 8.6, -3.0], [36, 2.4, -3.0]], size=0.25,
+        flow=s3.expr(f"{v(VAC['ej602_kgh'])} > 10"), color=s3.STEAM)
+sc.pipe('brine', [[40.2, 1.8, -6.5], [40.2, 1.8, -2.4], [40.0, 1.8, -2.4]], size=0.1, flow=s3.expr(ON), color=s3.CHILLED)
+# RBD oil
+rb_flow = f"{v(RB['ft801'])} > 1"
+sc.model('e801', 'heat_exchanger', 46, 3, 3.6, 1.2, 1.5, minor=True, label='E-801 cooler', sensors=[RB['e801_tt']],
+         bindings={'value': s3.bind(RB['e801_tt'])}, format='%.1f °C')
+sc.model('f802', 'leaf_filter', 46, 0, 1.1, 1.1, 2.2, minor=True, label='F-802', sensors=[RB['f802_dp']],
+         bindings={'value': s3.bind(RB['ft801'])}, format='%.1f t/h')
+for key, x, run_expr in (('tk811', 49.5, f"{v(RB['run_tk811'])} > 0"), ('tk812', 55, f"{v(RB['run_tk811'])} < 1")):
+    sc.model(key, 'tank', x, -6, 5, 5, 9, label=key.upper().replace('TK', 'TK-') + ' RBD', sensors=[RB[f'{key}_lt']],
+             bindings={'level': s3.bind(RB[f'{key}_lt']), 'value': s3.bind(RB[f'{key}_lt']), 'value2': s3.bind(RB[f'{key}_tt'])},
+             format='%.0f %%', format2='%.1f °C', color='#e0cf8f')
+    sc.pipe(f'{key}_in', [[47.5, 0.5, 0], [x, 0.5, 0], [x, 0.5, -3.5]], flow=s3.expr(f'{rb_flow} && {run_expr}'), color='#e0cf8f')
+sc.pipe('rbd_out', [[25, 0.6, -2.3], [25, 0.6, 6.2], [44, 0.6, 6.2], [44, 1.0, 3], [44.2, 1.0, 3]], flow=s3.expr(rb_flow),
+        color='#e0cf8f')
+sc.pipe('e801_f802', [[47.8, 1.0, 3], [48.4, 1.0, 3], [48.4, 1.0, 0.6], [46.6, 1.0, 0.6]], flow=s3.expr(rb_flow), color='#e0cf8f')
+# Utilities
+sc.model('b901', 'boiler', -20, 13, 6.5, 2.6, 3, label='B-901 steam', sensors=[UT['steam_pt'], UT['boiler_trip']],
+         bindings={'state': st(on=ON, trip=UT['boiler_trip']), 'value': s3.bind(UT['steam_pt']), 'value2': s3.bind(UT['steam_tph'])},
+         format='%.1f bar', format2='%.2f t/h')
+sc.model('th902', 'boiler', -11, 13, 5.5, 2.4, 2.8, label='TH-902 thermal oil', sensors=[UT['to_sup']],
+         bindings={'state': s3.expr(f"{v(UT['to_fire'])} > 1 ? \"running\" : \"stopped\""), 'value': s3.bind(UT['to_sup']),
+                   'value2': s3.bind(UT['to_kw'])}, format='%.0f °C', format2='%.0f kW')
+sc.model('ct903', 'cooling_tower', -1.5, 13, 6, 4, 4.6, label='CT-903 cooling tower', count=2, sensors=[UT['cws'], UT['cw_trip']],
+         bindings={'state': st(UT['cw_run'], UT['cw_trip']), 'value': s3.bind(UT['cws'])}, format='%.1f °C')
+sc.model('p903', 'pump', 3.6, 13.8, 1.8, 0.8, minor=True, label='P-903', sensors=[UT['cw_run'], UT['cw_trip']],
+         bindings={'state': st(UT['cw_run'], UT['cw_trip'])})
+sc.model('n2905', 'cabinet', 8, 13, 3, 1.4, 2.2, minor=True, label='N2-905 nitrogen', sensors=[UT['n2_pur']],
+         bindings={'state': st(on=ON), 'value': s3.bind(UT['n2_pur'])}, format='%.2f %%')
+sc.model('ac906', 'compressor', 12.5, 13, 2.6, 1.4, 1.7, minor=True, label='AC-906 air', sensors=[UT['air']],
+         bindings={'state': s3.expr(f"{v(UT['air'])} > 5 ? \"running\" : \"stopped\""), 'value': s3.bind(UT['air'])},
+         format='%.2f bar')
+sc.pipe('steam_hdr', [[-17.5, 3.4, 13], [-17.5, 5.2, 13], [-17.5, 5.2, 8.5], [34, 5.2, 8.5], [34, 5.2, -6.6]],
+        size=0.2, flow=s3.expr(f"{v(UT['steam_tph'])} > 0.2"), color=s3.STEAM)
+sc.pipe('thermal_oil', [[-9, 3.0, 13], [-9, 4.4, 13], [-9, 4.4, 7.4], [20, 4.4, 7.4], [20, 2.0, 5.1]],
+        size=0.16, flow=s3.expr(f"{v(UT['to_fire'])} > 1"), color='#b5764a')
+sc.pipe('cw_hdr', [[4.4, 0.95, 13.8], [5.2, 0.95, 13.8], [5.2, 3.6, 13.8], [5.2, 3.6, 9.6], [33, 3.6, 9.6], [33, 3.6, -7.5], [33.6, 3.6, -7.5]],
+        size=0.2, flow=s3.expr(f"{v(UT['cw_run'])} > 0"), color=s3.WATER)
+sc.kpi('k_feed', 'Crude feed', CR['fic111_pv'], 't/h', '%.1f')
+sc.kpi('k_rbd', 'RBD oil', RB['ft801'], 't/h', '%.1f')
+sc.kpi('k_ffa', 'FFA out', DEO['at505_ffa'], '%', '%.3f')
+sc.kpi('k_vac', 'Column top', DEO['c501_top'], 'mbar', '%.2f')
+sc.kpi('k_power', 'Power', UT['kw'], 'kW', '%.0f')
+
 doc = {
     'format': 'voltrus-project/1',
     'modbus_devices': [{
@@ -1590,7 +1787,7 @@ doc = {
     }],
     'sim_profiles': [{'name': SIM, 'data_type': 'registers', 'config': sim}],
     'tags': tags,
-    'screens': [s.doc() for s in screens],
+    'screens': [s.doc() for s in screens] + [sc.doc(Screen.count + 1)],
     'recipes': [{'name': nm, 'category': 'Physical refinery', 'device_id': 'internal', 'version': 1,
                  'description': desc, 'values': {**vals, 'rcp_number': num}} for nm, num, desc, vals in RECIPES],
 }
@@ -1609,6 +1806,10 @@ class NoAliases(yaml.SafeDumper):
     def ignore_aliases(self, data):
         return True
 
+
+for d_ in doc['screens']:
+    if d_['id'] in AREA_3D:
+        s3.link_2d(d_, SCENE, AREA_3D[d_['id']])
 
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else OUT

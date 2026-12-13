@@ -4,6 +4,27 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.73.0
+
+Nothing needs action. New ([scene-3d.md](scene-3d.md)):
+
+* **3D screens**: a screen whose settings row has `view: 3d` is a live 3D
+  plant layout. Its rows are equipment (`model3d`: 17 procedural models from
+  tanks and crystallisers to filter presses, columns, exchangers, pumps,
+  compressors and condensers), pipe runs (`pipe3d`, flow animation), areas
+  with camera presets and 2D links (`area3d`) and key figures (`kpi3d`), all
+  with the usual bindings and actions. Levels fill, states colour, alarms
+  pulse, a click opens the 2D faceplate popup. Browsers without WebGL2 get
+  live cards.
+* **2D ↔ 3D links**: `scene3d: {screen, area}` on a 2D screen's settings row
+  (the toolbar's 3D button opens it there), `area` on an `open` action, and
+  `screen` on areas and on the 3D screen's settings row (its 2D buttons).
+  `GET /api/v1/screens` names each screen's `screen_view` (`2d`, `3d`).
+* **The three industry templates ship a 3D plant** (`frac_3d`,
+  `refinery_3d`, `food_3d`) and a *3D view ›* button in every screen header.
+  Re-applying a template to a project made from an older one adds these
+  screens and buttons (merge import).
+
 ## v0.72.0
 
 Nothing needs action. New ([templates.md](templates.md)):

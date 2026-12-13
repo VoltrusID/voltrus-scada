@@ -47,6 +47,8 @@ export interface Screen {
   id: string; name: string; type: string; sort_order: number
   /** From the screen's settings row (published copy first); overlays and popups stay out of the screen tabs. */
   screen_kind?: 'replace' | 'overlay' | 'popup'
+  /** `3d`: the screen is a 3D plant layout (scada2/scene3d.ts) and opens in the 3D view. */
+  screen_view?: '2d' | '3d'
 }
 
 export interface LayoutItem {

@@ -20,27 +20,29 @@ pub async fn list_screens(State(state): State<AppState>) -> Result<impl IntoResp
     let kinds = screen_kinds(&state.storage).await?;
     // `screen_kind` (replace, overlay, popup): clients keep overlays and
     // popups out of the screen tabs; they open from parts' actions.
+    // `screen_view` (2d, 3d): a 3D screen opens in the 3D view.
     let out: Vec<serde_json::Value> = devices
         .into_iter()
         .map(|d| {
-            let kind = kinds
+            let (kind, view) = kinds
                 .get(&d.id)
                 .cloned()
-                .unwrap_or_else(|| "replace".into());
+                .unwrap_or_else(|| ("replace".into(), "2d".into()));
             let mut v = serde_json::to_value(d).unwrap_or_default();
             v["screen_kind"] = json!(kind);
+            v["screen_view"] = json!(view);
             v
         })
         .collect();
     Ok(Json(out))
 }
 
-/// Each screen's kind from its settings row: the published row when the
-/// screen is published (what operators see), else the draft's. Screens
-/// without a settings row are replace screens and are not listed.
+/// Each screen's kind and view (2d, 3d) from its settings row: the published
+/// row when the screen is published (what operators see), else the draft's.
+/// Screens without a settings row are 2D replace screens and are not listed.
 pub(crate) async fn screen_kinds(
     storage: &crate::storage::Storage,
-) -> anyhow::Result<std::collections::HashMap<String, String>> {
+) -> anyhow::Result<std::collections::HashMap<String, (String, String)>> {
     storage
         .with_conn(|c| {
             let mut out = std::collections::HashMap::new();
@@ -53,13 +55,20 @@ pub(crate) async fn screen_kinds(
                 })?;
                 for row in rows {
                     let (screen, config) = row?;
-                    let kind = config
-                        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
-                        .and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(str::to_string))
-                        .filter(|k| crate::screen_parts::SCREEN_KINDS.contains(&k.as_str()))
-                        .unwrap_or_else(|| "replace".into());
+                    let config =
+                        config.and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok());
+                    let field = |key: &str, allowed: &[&str], default: &str| {
+                        config
+                            .as_ref()
+                            .and_then(|v| v.get(key).and_then(|k| k.as_str()))
+                            .filter(|k| allowed.contains(k))
+                            .unwrap_or(default)
+                            .to_string()
+                    };
+                    let kind = field("kind", crate::screen_parts::SCREEN_KINDS, "replace");
+                    let view = field("view", crate::screen_parts::SCREEN_VIEWS, "2d");
                     // The published table is read second and wins.
-                    out.insert(screen, kind);
+                    out.insert(screen, (kind, view));
                 }
             }
             Ok(out)

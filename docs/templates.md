@@ -17,7 +17,11 @@ other PDF reports.
 | Edible-oil physical refinery | `physical-refinery` | crude tanks and day tank TK-111, acid degumming, bleaching (earth dosing, bleacher B-301 under vacuum), leaf filters F-401A/B and polishing filter F-402, deodoriser/deacidifier C-501/D-502 with heat recovery and thermal-oil heater, ice-condensing vacuum system, FAD scrubber, RBD oil cooling and storage, utilities (steam, thermal oil, cooling water, nitrogen, air, power) |
 | Liquid-food plant: CIP and ammonia refrigeration | `liquid-food` | tanker receiving and raw milk silos SI-101…103, recipe mixing tank MX-201 with ingredient dosing, HTST pasteuriser PS-301 (regeneration, heating, holding tube, flow-diversion valve FDV-301, ice-water cooling, homogeniser), buffer tanks and filler; CIP station (caustic, acid, hot-water and recovered-water tanks, circuits CIP-1/CIP-2); ammonia plant (screw compressors C-701…703, evaporative condenser EC-720, receiver HPR-730, pumped recirculator LPR-740, ice-water and glycol chillers E-750/E-760, five leak detectors with ventilation and ESD) |
 
-Planned next: a 3D view of the templates.
+Each template also has a live **3D plant** (screen *3D plant*, or the *3D
+view ›* button in every screen's header): its equipment as simple 3D models
+with levels, running/stopped/tripped colours, flowing pipes, value labels and
+alarm pulses; a click opens the equipment's faceplate popup; every area is a
+camera preset with a link to its 2D screen. See [scene-3d.md](scene-3d.md).
 
 ## Creating a project from a template
 
@@ -416,6 +420,20 @@ cycle. The values are read on every poll, so loading
 a recipe or typing a setpoint moves the simulated plant at once. Bind levels,
 temperatures and rates rather than durations: a waveform runs on the wall
 clock, so a new duration jumps the program to another point of its cycle.
+
+## 3D layouts
+
+Each generator ends with the template's 3D screen, written with the helpers in
+`templates/tools/scene3d.py` (`Scene3D.area`, `.model`, `.pipe`, `.kpi`), and
+links its 2D screens to their areas (`link_2d`, the header's *3D view ›*
+button). Positions are metres on the plant floor (x east, y south); the
+format is in [scene-3d.md](scene-3d.md).
+
+| Template | 3D screen | Areas |
+|---|---|---|
+| `dry-fractionation` | `frac_3d` | feed tank, crystallisers, filter presses, olein & stearin, utilities |
+| `physical-refinery` | `refinery_3d` | crude, degumming, bleaching, filtration, deodoriser, vacuum system, RBD oil storage, utilities |
+| `liquid-food` | `food_3d` | receiving & silos, mixing, pasteuriser, buffer & filling, CIP station, ammonia refrigeration, utilities |
 
 ## Making a template
 

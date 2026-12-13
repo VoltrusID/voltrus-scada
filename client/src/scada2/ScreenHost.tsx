@@ -48,8 +48,8 @@ interface ProviderProps {
   screen: string
   sensors: SensorConfig[]
   canOperate: boolean
-  /** Navigate to a replace screen. */
-  onNavigate?: (id: string) => void
+  /** Navigate to a replace screen; `area` names the place in a 3D screen to look at. */
+  onNavigate?: (id: string, opts?: { area?: string }) => void
   preview?: boolean
   children: React.ReactNode
 }
@@ -80,11 +80,11 @@ export function ScreenHostProvider({ screen, sensors, canOperate, onNavigate, pr
 
   const refId = useCallback((ref: string) => sharedRefIndex(latest.current.sensors).get(ref), [])
 
-  const open = useCallback((id: string, as: OpenAs = 'auto', at?: { x?: number; y?: number }) => {
+  const open = useCallback((id: string, as: OpenAs = 'auto', at?: { x?: number; y?: number; area?: string }) => {
     if (!id) return
     if (as === 'replace') {
       if (latest.current.preview) { toast.info(`Opens screen "${id}" (not in the preview)`); return }
-      latest.current.onNavigate?.(id)
+      latest.current.onNavigate?.(id, at?.area ? { area: at.area } : undefined)
       return
     }
     const key = ++seq.current
@@ -126,7 +126,7 @@ export function ScreenHostProvider({ screen, sensors, canOperate, onNavigate, pr
     void (async () => {
       for (const a of actions) {
         switch (a.do) {
-          case 'open': open(a.screen, a.as, { x: a.x, y: a.y }); break
+          case 'open': open(a.screen, a.as, { x: a.x, y: a.y, area: a.area }); break
           case 'toggle': toggle(a.screen, a.as, { x: a.x, y: a.y }); break
           case 'close': close(a.screen, from); break
           case 'write': {

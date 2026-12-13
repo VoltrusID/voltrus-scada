@@ -1,14 +1,17 @@
-import { lazy, Suspense, useCallback } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { SensorGrid } from '../SensorGrid'
 import { ScreenLayouts, CanvasLayoutItem, SensorConfig } from '../types'
 import type { LayoutItem } from '../types'
 import type { DashboardWidget } from '../dashboardWidgets'
+import { loadLayoutFromAPI } from '../scada2/engine/layout'
+import { isSceneLayout, sceneLink } from '../scada2/scene3d'
 
 // The free canvas (react-rnd) is not the default view: load it when opened.
 const CanvasView = lazy(() => import('../CanvasView').then(m => ({ default: m.CanvasView })))
 const DigitalTwinView = lazy(() => import('../DigitalTwinView').then(m => ({ default: m.DigitalTwinView })))
 const ScadaView = lazy(() => import('../scada2/ScadaView').then(m => ({ default: m.ScadaView })))
+const Scene3DView = lazy(() => import('../scene3d/Scene3DView').then(m => ({ default: m.Scene3DView })))
 
 interface Props {
   viewMode: 'cards' | 'canvas' | 'twin' | 'scada'
@@ -48,8 +51,12 @@ interface Props {
   onOpenDesigner?: () => void
   /** Open Data → Phone app (the phone view's alarm hint). */
   onPairPhone?: () => void
-  /** A screen's click action opens a replace screen. */
-  onNavigateScreen?: (id: string) => void
+  /** A screen's click action opens a replace screen (`area`: where to look in a 3D screen). */
+  onNavigateScreen?: (id: string, opts?: { area?: string }) => void
+  /** Area of a 3D screen to look at (URL `area`). */
+  sceneArea?: string
+  /** The 3D view of a 2D screen that links to a 3D screen: open that one there. */
+  onOpenScene?: (screen: string, area: string) => void
   screenName?: string
   dashboardWidgets?: DashboardWidget[]
   onDashboardWidgetsChange?: (widgets: DashboardWidget[]) => void
@@ -64,6 +71,7 @@ export function MainContent({
   saveScadaEquipmentMut, saveScadaConnectionsMut, saveTwinLayoutMut,
   saveTwinConnectionsMut, updateSensorMut, fetchOk, isAdmin,
   scadaToolbarSlotSetter, screenName, dashboardWidgets, onDashboardWidgetsChange, onOpenDesigner, onPairPhone, onNavigateScreen,
+  sceneArea, onOpenScene,
 }: Props) {
   const queryClient = useQueryClient()
 
@@ -72,7 +80,25 @@ export function MainContent({
     queryClient.invalidateQueries({ queryKey: ['sensors'] })
   }, [queryClient, activeScreen])
 
+  // A 3D screen (scada2/scene3d.ts) opens in the 3D view from the 2D and 3D modes alike.
+  const sceneRows = useMemo(() => {
+    if (viewMode !== 'scada' && viewMode !== 'twin') return null
+    const rows = loadLayoutFromAPI(scadaEquipment, []).widgets
+    return isSceneLayout(rows) ? rows : null
+  }, [viewMode, scadaEquipment])
+  const link = useMemo(() => (viewMode === 'twin' && !sceneRows ? sceneLink(loadLayoutFromAPI(scadaEquipment, []).widgets) : null), [viewMode, sceneRows, scadaEquipment])
+  useEffect(() => { if (link && scadaLoaded) onOpenScene?.(link.screen, link.area) }, [link?.screen, link?.area, scadaLoaded]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (mode === 'system') return null
+
+  if (sceneRows) {
+    return (
+      <Suspense fallback={<div style={{ height: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' }}>Loading 3D View...</div>}>
+        <Scene3DView rows={sceneRows} sensors={sensors} screenName={screenName ?? '3D plant'} activeScreen={activeScreen}
+          area={sceneArea} isAdmin={isAdmin} onNavigate={onNavigateScreen} />
+      </Suspense>
+    )
+  }
 
   if (viewMode === 'cards') {
     return (

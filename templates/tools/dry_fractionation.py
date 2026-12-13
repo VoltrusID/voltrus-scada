@@ -16,6 +16,8 @@ import sys
 
 import yaml
 
+import scene3d as s3
+
 OUT = os.path.join(os.path.dirname(__file__), '..', 'dry-fractionation', 'project.yaml')
 
 DEV = 'frac'                 # the Modbus device (simulated) and the overview screen
@@ -499,6 +501,11 @@ class Screen:
         return d
 
 
+SCENE = 'frac_3d'
+# Where each 2D screen sits in the 3D screen ('' = the whole plant).
+AREA_3D = {'frac': '', 'crystallisers': 'crystallisers', 'filter_presses': 'presses', 'tank_farm': 'products',
+           'utilities': 'utilities', 'alarms_trends': ''}
+
 NAV = [('frac', 'Plant overview'), ('crystallisers', 'Crystallisers'), ('filter_presses', 'Filter presses'),
        ('tank_farm', 'Tank farm'), ('utilities', 'Utilities'), ('alarms_trends', 'Alarms & trends')]
 
@@ -507,6 +514,8 @@ def header(s, title):
     s.rect('hdr', 0, 0, 1920, 64, fill='#cfd3d8', stroke='none', sw=0, radius=0)
     s.text('hdr_plant', 24, 6, 520, 30, 'Dry fractionation · Line 1', 20, fontWeight='bold')
     s.text('hdr_title', 24, 34, 520, 24, title, 14, color=MUTED)
+    if s.id in AREA_3D:
+        s.button('nav_3d', 304, 9, 92, 24, '3D view ›', s3.button_3d(SCENE, AREA_3D[s.id]), size=12)
     x = 560
     for sid, label in NAV:
         s.button(f'nav_{sid}', x, 12, 168 if sid == 'alarms_trends' else 150, 40, label,
@@ -976,6 +985,129 @@ for j, (key, lab, fmt, lo, hi, dec) in enumerate([
 rc.button('close', 480, 510, 120, 40, 'Close', [{'do': 'close'}])
 screens.append(rc)
 
+# 3D plant ---------------------------------------------------------------------
+# Metres; x east, z south (the camera looks north). Flow left to right: feed
+# tank, six crystallisers, three filter presses, olein and stearin tanks;
+# utilities in front.
+def any_of(conds):
+    return ' || '.join(f'({c})' for c in conds)
+
+
+sc = s3.Scene3D(SCENE, '3D plant', 'Dry fractionation · Line 1 · 3D', devices=['frac', 'internal'], overview='frac',
+                camera={'pos': [15, 26, 40], 'target': [13, 1, 0]})
+sc.area('feed', 'Feed tank', -23, -2, 10, 11, screen='tank_farm', subtitle='TK-101, P-101',
+        camera={'pos': [-16, 10, 14], 'target': [-23, 3, -2.5]})
+sc.area('crystallisers', 'Crystallisers', 0, -2.5, 32, 10, screen='crystallisers', subtitle='CR-101 to CR-106',
+        camera={'pos': [6, 15, 20], 'target': [0, 4, -3]})
+sc.area('presses', 'Filter presses', 25, -4.5, 12, 12, screen='filter_presses', subtitle='FP-201A to C',
+        camera={'pos': [29, 9, 8], 'target': [25, 1.2, -4.5]})
+sc.area('products', 'Olein & stearin', 41, -2, 12, 12, screen='tank_farm', subtitle='TK-301, TK-302',
+        camera={'pos': [47, 11, 13], 'target': [41, 3, -2.5]})
+sc.area('utilities', 'Utilities', 4, 12, 30, 8, screen='utilities', subtitle='cooling, chilled and hot water, air',
+        camera={'pos': [8, 11, 28], 'target': [4, 1.5, 12]})
+
+PIPE_Y, HDR_Y = 0.6, 8.8
+# Feed tank and pump
+sc.model('tk101', 'tank', -23, -3, 5, 5, 7.5, label='TK-101 feed', sensors=[TK['feed_lt'], TK['feed_tt']],
+         actions=[{'do': 'open', 'screen': 'tank_farm', 'as': 'replace'}],
+         bindings={'level': s3.bind(TK['feed_lt']), 'value': s3.bind(TK['feed_lt']), 'value2': s3.bind(TK['feed_tt'])},
+         format='%.0f %%', format2='%.1f °C', color=s3.OIL)
+sc.model('p101', 'pump', -19, -0.4, 1.8, 0.8, minor=True, label='P-101', sensors=[TK['feed_pump']],
+         bindings={'state': s3.state_of(TK['feed_pump'])})
+sc.pipe('feed_suct', [[-20.6, 0.5, -3], [-20.6, 0.5, -0.4], [-19.7, 0.5, -0.4]], flow=s3.expr(f"{v(TK['feed_pump'])} > 0"),
+        color=s3.OIL)
+sc.pipe('feed_hdr', [[-19.6, 0.95, -0.4], [-19.6, HDR_Y, -0.4], [-19.6, HDR_Y, -4.8], [12.9, HDR_Y, -4.8]],
+        flow=s3.expr(f"{v(TK['feed_pump'])} > 0"), color=s3.OIL)
+# Crystallisers
+for i, n in enumerate(CRS):
+    c = CR_SEQ[n]
+    x = -12.5 + i * 5
+    step = v(c['step'])
+    sc.model(f'cr{n}', 'crystalliser', x, -3, 3.4, 3.4, 8.2, label=f'CR-{n}',
+             sensors=[c['pv'], c['lt'], c['amps'], c['trip']], actions=s3.popup(f'cr{n}_faceplate'),
+             bindings={
+                 'level': s3.bind(c['lt']),
+                 'state': s3.expr(f'{v(c["trip"])} > 0 ? "fault" : ({step} > 0 && {v(c["run"])} > 0 ? "running" : "stopped")'),
+                 'value': s3.bind(c['pv']),
+                 'value2': s3.names_of(c['step'], [n_.split(' (')[0] for n_ in CR_NAMES], 'Idle'),
+                 # Crystal slurry turns paler as the stearin crystallises.
+                 'color': s3.mp(step, [{'op': '>=', 'v': 4, 'out': '#d9c992'}, {'op': '>=', 'v': 3, 'out': '#cfb873'}], s3.OIL),
+             }, format='%.1f °C')
+    sc.pipe(f'cr{n}_in', [[x, HDR_Y, -4.8], [x, HDR_Y, -3.6], [x, 7.9, -3.6]], size=0.11,
+            flow=s3.expr(f'{step} == 1'), color=s3.OIL)
+    sc.pipe(f'cr{n}_out', [[x, 1.2, -3], [x, PIPE_Y, -3], [x, PIPE_Y, -0.9]], size=0.12,
+            flow=s3.expr(f'{step} == 6'), color='#d9c992')
+FILTERING = any_of(f'{v(CR_SEQ[n]["step"])} == 6' for n in CRS)
+sc.pipe('slurry_hdr', [[-12.5, PIPE_Y, -0.9], [20.0, PIPE_Y, -0.9], [20.0, PIPE_Y, 0.4], [28.5, PIPE_Y, 0.4]],
+        flow=s3.expr(FILTERING), color='#d9c992')
+# Filter presses, side by side, plate packs running north-south (fixed head to the south)
+for k, x_ in enumerate(PRESSES):
+    f = FP[x_]
+    px = 21.5 + k * 3.5
+    st = v(f['step'])
+    sc.model(f'fp201{x_}', 'filter_press', px, -4.5, 7, 2.2, 2.6, rot=90, label=f['name'], count=46,
+             sensors=[f['feed'], f['sq']], actions=s3.popup(f'fp201{x_}_faceplate'),
+             bindings={
+                 'state': s3.expr(f'{st} > 0 ? "running" : "stopped"'),
+                 'open': s3.expr(f'{v(f["plates"])} > 0 ? 1 : 0'),
+                 'value': s3.names_of(f['step'], [n_.split(' (')[0] for n_ in FP_NAMES], 'Idle'),
+                 'value2': s3.bind(f['flow']),
+             }, format2='filtrate %.1f m³/h')
+    sc.pipe(f'fp201{x_}_feed', [[px, PIPE_Y, 0.4], [px, 1.5, 0.4], [px, 1.5, -0.6]], size=0.11,
+            flow=s3.expr(f'{st} == 1'), color='#d9c992')
+    sc.pipe(f'fp201{x_}_filtrate', [[px + 0.6, 0.75, -7.9], [px + 0.6, 0.75, -8.6], [px + 0.6, 0.35, -8.6]], size=0.1,
+            flow=s3.expr(f'{v(f["flow"])} > 1'), color=s3.OIL)
+OLEIN_FLOW = any_of(f'{v(FP[x_]["flow"])} > 1' for x_ in PRESSES)
+sc.pipe('olein_hdr', [[22.1, 0.35, -8.6], [33.5, 0.35, -8.6], [33.5, 0.35, -3], [35.6, 0.35, -3]],
+        flow=s3.expr(OLEIN_FLOW), color=s3.OIL)
+sc.pipe('stearin_line', [[21, 0.25, -9.8], [44, 0.25, -9.8], [44, 0.25, -5.4]],
+        flow=s3.expr(any_of(f'{v(FP[x_]["step"])} == 4' for x_ in PRESSES)), color=s3.STEARIN)
+# Olein and stearin tanks
+for key, (tx, lt, tt, pump_ref, name, col) in {
+    'tk301': (38, TK['olein_lt'], TK['olein_tt'], TK['olein_pump'], 'TK-301 olein', s3.OIL),
+    'tk302': (44, TK['stearin_lt'], TK['stearin_tt'], TK['stearin_pump'], 'TK-302 stearin', s3.STEARIN),
+}.items():
+    sc.model(key, 'tank', tx, -3, 4.6, 4.6, 7.5, label=name, sensors=[lt, tt],
+             actions=[{'do': 'open', 'screen': 'tank_farm', 'as': 'replace'}],
+             bindings={'level': s3.bind(lt), 'value': s3.bind(lt), 'value2': s3.bind(tt)},
+             format='%.0f %%', format2='%.1f °C', color=col)
+    pn = 'P-301' if key == 'tk301' else 'P-302'
+    sc.model(f'p{key[2:]}', 'pump', tx + 1.2, 2.3, 1.6, 0.7, minor=True, label=pn, sensors=[pump_ref],
+             bindings={'state': s3.state_of(pump_ref)})
+    sc.pipe(f'{key}_out', [[tx + 0.6, 0.45, -0.7], [tx + 0.6, 0.45, 2.3], [tx + 0.5, 0.45, 2.3]], size=0.1,
+            flow=s3.expr(f'{v(pump_ref)} > 0'), color=col)
+    sc.pipe(f'{key}_ship', [[tx + 1.2, 0.85, 2.3], [tx + 1.2, 0.85, 4.6], [49, 0.85, 4.6]], size=0.1,
+            flow=s3.expr(f'{v(pump_ref)} > 0'), color=col)
+# Utilities
+sc.model('ct501', 'cooling_tower', -8, 12, 6, 4, 4.6, label='CT-501 cooling tower', count=2,
+         sensors=[UT['cws'], UT['cw_trip']],
+         bindings={'state': s3.state_of(UT['cw_pump'], UT['cw_trip']), 'value': s3.bind(UT['cws'])}, format='%.1f °C')
+sc.model('p501', 'pump', -3.2, 12.6, 1.8, 0.8, minor=True, label='P-501', sensors=[UT['cw_pump'], UT['cw_trip']],
+         bindings={'state': s3.state_of(UT['cw_pump'], UT['cw_trip'])})
+sc.model('ch502', 'compressor', 3.5, 12, 5, 2.4, 2.4, label='CH-502 chiller', sensors=[UT['chws'], UT['ch_kw']],
+         bindings={'state': s3.state_of(UT['ch_run']), 'value': s3.bind(UT['chws']), 'value2': s3.bind(UT['ch_kw'])},
+         format='%.1f °C', format2='%.0f kW')
+sc.model('hw503', 'boiler', 11, 12, 5, 2.2, 2.6, label='HW-503 hot water', sensors=[UT['hw']],
+         bindings={'state': s3.expr(f"{v(UT['hw'])} > 70 ? \"running\" : \"stopped\""), 'value': s3.bind(UT['hw'])},
+         format='%.1f °C')
+sc.model('ac504', 'compressor', 17, 12.3, 2.6, 1.4, 1.7, minor=True, label='AC-504 air', sensors=[UT['air']],
+         bindings={'state': s3.expr(f"{v(UT['air'])} > 5 ? \"running\" : \"stopped\""), 'value': s3.bind(UT['air'])},
+         format='%.2f bar')
+COOL1 = any_of(f'{v(CR_SEQ[n]["step"])} == 3' for n in CRS)
+COOL2 = any_of(f'{v(CR_SEQ[n]["step"])} == 4' for n in CRS)
+sc.pipe('cw_supply', [[-2.4, 0.95, 12.6], [-2.4, 3.2, 12.6], [-2.4, 3.2, -0.6], [-13.8, 3.2, -0.6]],
+        flow=s3.expr(f"{v(UT['cw_pump'])} > 0 && ({COOL1})"), color=s3.WATER)
+sc.pipe('cw_supply_e', [[-2.4, 3.2, -0.6], [13.8, 3.2, -0.6]], flow=s3.expr(f"{v(UT['cw_pump'])} > 0 && ({COOL1})"),
+        color=s3.WATER)
+sc.pipe('chw_supply', [[3.5, 2.5, 10.8], [3.5, 4.0, 10.8], [3.5, 4.0, -0.3], [-13.8, 4.0, -0.3]],
+        flow=s3.expr(f"{v(UT['ch_run'])} > 0 && ({COOL2})"), color=s3.CHILLED)
+sc.pipe('chw_supply_e', [[3.5, 4.0, -0.3], [13.8, 4.0, -0.3]], flow=s3.expr(f"{v(UT['ch_run'])} > 0 && ({COOL2})"),
+        color=s3.CHILLED)
+sc.kpi('k_yield', 'Olein yield', KPI['yield_avg'], '%', '%.1f')
+sc.kpi('k_olein', 'Olein', KPI['olein_rate'], 't/h', '%.1f')
+sc.kpi('k_sec', 'Electricity', KPI['sec'], 'kWh/t', '%.1f')
+sc.kpi('k_power', 'Plant power', UT['plant_kw'], 'kW', '%.0f')
+
 # Initial recipe values: the first recipe
 first = RECIPES[0][3]
 for t in tags:
@@ -992,7 +1124,7 @@ doc = {
     }],
     'sim_profiles': [{'name': SIM, 'data_type': 'registers', 'config': sim}],
     'tags': tags,
-    'screens': [s.doc() for s in screens],
+    'screens': [s.doc() for s in screens] + [sc.doc(Screen.count + 1)],
     'recipes': [{'name': nm, 'category': 'Dry fractionation', 'device_id': 'internal', 'version': 1,
                  'description': desc, 'values': {**vals, 'rcp_number': num}} for nm, num, desc, vals in RECIPES],
 }
@@ -1011,6 +1143,10 @@ class NoAliases(yaml.SafeDumper):
     def ignore_aliases(self, data):
         return True
 
+
+for d_ in doc['screens']:
+    if d_['id'] in AREA_3D:
+        s3.link_2d(d_, SCENE, AREA_3D[d_['id']])
 
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else OUT

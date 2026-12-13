@@ -54,7 +54,8 @@ async fn the_fractionation_template_is_listed_planned_and_applied() {
         .iter()
         .find(|t| t["id"] == "dry-fractionation")
         .expect("listed");
-    assert_eq!(t["counts"]["screens"], 6);
+    // 6 screens and the 3D plant
+    assert_eq!(t["counts"]["screens"], 7);
     assert_eq!(t["counts"]["popups"], 10);
     assert_eq!(t["counts"]["recipes"], 3);
     assert!(t["counts"]["tags"].as_u64().unwrap() > 150);
@@ -109,7 +110,7 @@ async fn the_fractionation_template_is_listed_planned_and_applied() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(
         v["plan"]["published"].as_array().unwrap().len(),
-        16,
+        17, // 6 screens, 10 popups, the 3D plant
         "{body}"
     );
     let tags = state.storage.list_data_sources(None).await.unwrap();
@@ -231,7 +232,8 @@ async fn the_liquid_food_template_applies() {
         .iter()
         .find(|t| t["id"] == "liquid-food")
         .expect("listed");
-    assert_eq!(t["counts"]["screens"], 9);
+    // 9 screens and the 3D plant
+    assert_eq!(t["counts"]["screens"], 10);
     assert_eq!(t["counts"]["popups"], 9);
     assert_eq!(t["counts"]["recipes"], 6);
     assert!(t["counts"]["alarms"].as_u64().unwrap() > 50);
@@ -247,7 +249,7 @@ async fn the_liquid_food_template_applies() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(
         v["plan"]["published"].as_array().unwrap().len(),
-        18,
+        19, // 9 screens, 9 popups, the 3D plant
         "{body}"
     );
     let (on, profile, _) = state

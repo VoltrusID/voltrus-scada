@@ -452,3 +452,6 @@ nav[role="navigation"] button:hover {
 .vt-blink-stroke { animation: vt-blink-stroke 1s steps(1, end) infinite }
 .vt-blink-fill.vt-blink-stroke { animation-name: vt-blink-fill, vt-blink-stroke }
 .vt-blink-color { animation: vt-blink-color 1s steps(1, end) infinite }
+
+/* 3D screens: open popups sit on a stage over the scene; only the popups take clicks. */
+.vt-scene-popups > * { pointer-events: auto; }

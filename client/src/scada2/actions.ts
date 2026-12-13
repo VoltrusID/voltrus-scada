@@ -10,7 +10,7 @@ export type OpenAs = 'auto' | 'replace' | 'overlay' | 'popup'
 export type WriteMode = 'set' | 'reset' | 'toggle' | 'momentary' | 'value'
 
 export type Action =
-  | { do: 'open'; screen: string; as?: OpenAs; x?: number; y?: number }
+  | { do: 'open'; screen: string; as?: OpenAs; x?: number; y?: number; /** A 3D screen: the area to look at (scene3d.ts). */ area?: string }
   | { do: 'close'; screen?: string }
   | { do: 'toggle'; screen: string; as?: OpenAs; x?: number; y?: number }
   | { do: 'write'; tag: string; mode: WriteMode; value?: number; confirm?: boolean }

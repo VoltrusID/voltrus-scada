@@ -250,6 +250,15 @@ permission, write policy as above).
 config: {slider: {tag: plant/fcv101_sp, axis: y, min: 0, max: 100, travel: -200}}
 ```
 
+## 3D screens
+
+A screen whose settings row has `view: 3d` is a 3D plant layout: its rows
+(`model3d`, `pipe3d`, `area3d`, `kpi3d`) are equipment, pipes, areas and key
+figures in metres, with the same bindings and actions as the parts above. A
+2D screen links to its place in a 3D screen with `scene3d: {screen, area}` on
+its settings row, and an `open` action may name an `area`. See
+[scene-3d.md](scene-3d.md).
+
 ## Groups and stacking
 
 Unchanged ([designer.md](designer.md)): rows are drawn in `config.z` order,

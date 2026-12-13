@@ -66,7 +66,8 @@ from source.
   time (see [Drivers ship in the binary](#drivers-ship-in-the-binary)). The
   drivers are not equally mature; see [Project status](#project-status).
 * **Dashboards:** responsive grid, free-form canvas, 3D digital twin and a 2D
-  SCADA diagram editor, with per-screen layouts. Every bound value shows its
+  SCADA diagram editor, with per-screen layouts. [3D screens](docs/scene-3d.md)
+  are live plant layouts to orbit, stored in the project file like 2D screens. Every bound value shows its
   alarm state and data quality in one consistent style with no per-widget
   setting; clicking a live value opens a multi-pen trend with one autoscaled
   axis per pen; equipment symbols open reusable faceplates defined once and
@@ -417,7 +418,8 @@ edible-oil physical refinery (`physical-refinery`: degumming, bleaching, leaf
 filters, deodoriser, vacuum system, FAD scrubber, RBD storage, utilities) and
 a liquid-food plant (`liquid-food`: silos, mixing, HTST pasteuriser with
 divert, CIP station with checked run records, ammonia refrigeration with leak
-detection and ESD). The web client offers
+detection and ESD). Each comes with a live 3D plant
+([`docs/scene-3d.md`](docs/scene-3d.md)). The web client offers
 the same under System › Wizard › *Industry templates*. See
 [`docs/templates.md`](docs/templates.md).
 
