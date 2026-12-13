@@ -366,3 +366,28 @@ fn test_old_sqrt_abs_in_json() {
     let result = evaluate_json("sqrt(abs(val))", &context).unwrap();
     assert_eq!(result, serde_json::json!(3.0));
 }
+
+#[test]
+fn test_math_functions() {
+    let mut map = HashMap::new();
+    map.insert("food/pt".into(), 2.12);
+    // Ammonia saturation temperature (°C) from a gauge pressure (bar), Antoine.
+    let t = evaluate(
+        "1113.928 / (4.86886 - log10({food/pt} + 1.013)) + 10.409 - 273.15",
+        &map,
+    )
+    .unwrap();
+    assert!((t - -8.0).abs() < 0.1, "{t}");
+    assert!((evaluate("pow(10, 2)", &map).unwrap() - 100.0).abs() < 1e-9);
+    assert!((evaluate("ln(exp(1.5))", &map).unwrap() - 1.5).abs() < 1e-9);
+    assert_eq!(evaluate("min(3, -1, 2)", &map).unwrap(), -1.0);
+    assert_eq!(evaluate("max(3, -1, 2)", &map).unwrap(), 3.0);
+    assert!(evaluate("log10(0 - 1)", &map).is_err(), "no finite result");
+    assert!(evaluate("pow(2)", &map).is_err());
+    assert!(evaluate("nope(2)", &map).is_err());
+    let context = serde_json::json!({"p": 100.0});
+    assert_eq!(
+        evaluate_json("log10(p)", &context).unwrap(),
+        serde_json::json!(2.0)
+    );
+}

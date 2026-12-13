@@ -4,6 +4,26 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.72.0
+
+Nothing needs action. New ([templates.md](templates.md)):
+
+* **Third industry template: liquid-food plant with CIP and ammonia
+  refrigeration** (`liquid-food`): receiving and silos, mixing tank, HTST
+  pasteuriser with divert, buffer tanks and filler; a CIP station with two
+  circuits and a program per object type; screw compressors, evaporative
+  condenser, receiver, pumped recirculator, chillers, ammonia leak detection
+  with ventilation and ESD. 9 screens, 9 popups, 4 product recipes and 2 CIP
+  program sets.
+* **Batch checks** (`source_config.batch.checks`): conditions a step must
+  hold for a time (temperature × time × concentration), read by the
+  Integrator records (pass/fail). Batch definitions also take `title`,
+  `report_title` and per-value `names`. Tag renames rewrite the refs in checks.
+* **Expressions** gain `log10`, `ln`, `exp`, `pow`, `min` and `max`.
+* **Simulation**: a `count` wave takes `marks` (several counts a cycle);
+  simulation expressions may name the simulated device's own tags.
+* **Production definitions**: `count_above`, and `scale` on time aggregates.
+
 ## v0.71.0
 
 Nothing needs action. New and changed ([templates.md](templates.md)):

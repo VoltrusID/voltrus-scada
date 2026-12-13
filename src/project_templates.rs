@@ -61,6 +61,27 @@ static TEMPLATES: &[ProjectTemplate] = &[
         start_screen: "refinery",
         yaml: include_str!("../templates/physical-refinery/project.yaml"),
     },
+    ProjectTemplate {
+        id: "liquid-food",
+        name: "Liquid-food plant: CIP and ammonia refrigeration",
+        industry: "Food & beverage (dairy, drinks)",
+        description: "Dairy or beverage plant: tanker receiving and raw milk silos, a recipe mixing tank \
+                  with ingredient dosing, an HTST pasteuriser with regeneration, holding tube and \
+                  flow-diversion valve, buffer tanks and a filler; a CIP station with two circuits and a \
+                  program per object type; an ammonia plant with screw compressors, evaporative \
+                  condenser, receiver, pumped recirculator, ice-water and glycol chillers and leak \
+                  detection with ESD. Simulated; product recipes and CIP program sets move it.",
+        highlights: &[
+            "Silos SI-101…103, mixing tank MX-201 (batches with dosing), pasteuriser PS-301 with divert on low temperature",
+            "CIP-1/CIP-2: pre-rinse, caustic, rinse, acid, final rinse, sanitise; conductivity phase changes and recovery",
+            "Every CIP run checked against temperature × time × concentration; one run a day fails, to show the record",
+            "Ammonia: C-701…703 slide valves, saturation temperature from pressure, HP cutout, LPR-740, E-750/E-760",
+            "5 ammonia detectors: warning 25 ppm, alarm 150 ppm with emergency ventilation, ESD at 300 ppm",
+            "9 screens and 9 popups; CIP run records, CIP and divert logs, refrigeration daily report in Integrator",
+        ],
+        start_screen: "food",
+        yaml: include_str!("../templates/liquid-food/project.yaml"),
+    },
 ];
 
 /// Every built-in template.
@@ -339,7 +360,11 @@ mod tests {
     /// every step value.
     #[test]
     fn batch_definitions_point_at_template_tags() {
-        for (id, n) in [("dry-fractionation", 9), ("physical-refinery", 2)] {
+        for (id, n) in [
+            ("dry-fractionation", 9),
+            ("physical-refinery", 2),
+            ("liquid-food", 4),
+        ] {
             assert_eq!(batch_units(get(id).unwrap()), n, "{id}");
         }
     }
@@ -370,6 +395,24 @@ mod tests {
             for v in seq(batch, "values") {
                 assert!(refs.contains(s(&v, "tag")), "{v:?}");
                 assert!(["first", "last", "min", "max", "avg", "delta"].contains(&s(&v, "agg")));
+            }
+            for c in seq(batch, "checks") {
+                let step = c.get("step").and_then(|v| v.as_f64()).unwrap() as usize;
+                assert!(step >= 1 && step <= max, "{c:?}");
+                for key in ["hold_tag", "required"] {
+                    if let Some(r) = c.get(key).and_then(|v| v.as_str()) {
+                        assert!(refs.contains(r), "{key} {r}");
+                    }
+                }
+                assert!(!seq(&c, "conditions").is_empty());
+                for cond in seq(&c, "conditions") {
+                    assert!(refs.contains(s(&cond, "tag")), "{cond:?}");
+                    for key in ["min_tag", "max_tag"] {
+                        if let Some(r) = cond.get(key).and_then(|v| v.as_str()) {
+                            assert!(refs.contains(r), "{key} {r}");
+                        }
+                    }
+                }
             }
         }
         units
@@ -409,10 +452,11 @@ mod tests {
     fn simulation_bindings_name_template_tags() {
         for t in all() {
             let d = doc(t);
+            // Recipe tags, or tags of the simulated device a PLC would compute
+            // from (a saturation temperature from its pressure).
             let internal: std::collections::HashSet<String> = seq(&d, "tags")
                 .iter()
-                .filter(|t| s(t, "device") == "internal")
-                .map(|t| format!("internal/{}", s(t, "key")))
+                .map(|t| format!("{}/{}", s(t, "device"), s(t, "key")))
                 .collect();
             let profile =
                 serde_json::to_value(seq(&d, "sim_profiles")[0].get("config").unwrap()).unwrap();
@@ -548,11 +592,229 @@ mod tests {
         }
     }
 
+    /// A register's waveform with the recipe values bound and no noise.
+    fn clean(
+        d: &Value,
+        register: &str,
+        values: &std::collections::HashMap<String, f64>,
+    ) -> serde_json::Value {
+        let w = wave(d, register);
+        let mut w = crate::sim_engine::resolve_bindings(&w, values).unwrap_or(w);
+        w.as_object_mut().unwrap().remove("noise");
+        w
+    }
+
+    /// The liquid-food plant over a day: every CIP run goes through its
+    /// phases in order with a new run number, the food-safety checks (the
+    /// return temperature and concentration held for the program's time)
+    /// pass on every run but the two that are meant to fail, the pasteuriser
+    /// diverts whenever the holding tube is below the legal limit, the lag
+    /// compressor loads and unloads with demand, and the ammonia detectors
+    /// raise each stage.
+    #[test]
+    fn the_liquid_food_plant_cleans_pasteurises_and_cools() {
+        let d = doc(get("liquid-food").unwrap());
+        let mut vals = recipe_values(&d, 1);
+        vals.extend(recipe_values(&d, 5)); // CIP standard
+        let t0 = 1_796_083_200.0 + 10.0 * 86_400.0; // 00:00 UTC
+        let day = 86_400;
+        let series = |reg: &str| -> Vec<f64> {
+            let w = clean(&d, reg, &vals);
+            (0..day)
+                .map(|k| crate::sim_engine::register_value(&w, t0 + k as f64))
+                .collect()
+        };
+        for (line, runs, fail_step) in [("cip1", 14, 2), ("cip2", 10, 4)] {
+            let step = series(&format!("{line}_step"));
+            let run = series(&format!("{line}_run"));
+            let rt = series(&format!("{line}_return_tt"));
+            let conc = series(&format!("{line}_conc"));
+            let req_t = series(&format!("{line}_req_tt"));
+            let req_c = series(&format!("{line}_req_conc"));
+            let req_h = series(&format!("{line}_req_hold"));
+            let san = series(&format!("{line}_san_req"));
+            let result = series(&format!("{line}_result"));
+            let flag = series(&format!(
+                "{line}_{}",
+                if fail_step == 2 { "t_low" } else { "c_low" }
+            ));
+            // Split the day into runs (the day starts idle).
+            assert_eq!(step[0], 0.0);
+            let mut starts = vec![];
+            for k in 1..day as usize {
+                if step[k] == 1.0 && step[k - 1] == 0.0 {
+                    starts.push(k);
+                    assert_eq!(run[k], run[k - 1] + 1.0, "{line}: a new run number at {k}");
+                } else {
+                    assert_eq!(
+                        run[k],
+                        run[k - 1],
+                        "{line}: run number only moves at a start ({k})"
+                    );
+                }
+            }
+            assert_eq!(starts.len(), runs, "{line}");
+            let mut failed = vec![];
+            for (i, &a) in starts.iter().enumerate() {
+                let b = (a..day as usize).find(|&k| step[k] == 0.0).unwrap();
+                assert!(
+                    starts.get(i + 1).is_none_or(|&n| n > b),
+                    "{line}: runs overlap"
+                );
+                let mut order: Vec<i64> = vec![];
+                for &x in &step[a..b] {
+                    if order.last() != Some(&(x as i64)) {
+                        order.push(x as i64);
+                    }
+                }
+                let full: Vec<i64> = if san[a] >= 1.0 {
+                    (1..=6).collect()
+                } else {
+                    (1..=5).collect()
+                };
+                assert_eq!(order, full, "{line} run {i}: phases in order");
+                // The checks as the Integrator computes them.
+                let mut ok = true;
+                for (ph, with_conc) in [(2, true), (4, true), (6, false)] {
+                    if ph == 6 && san[a] < 1.0 {
+                        continue;
+                    }
+                    let ks: Vec<usize> = (a..b).filter(|&k| step[k] == ph as f64).collect();
+                    let held = ks
+                        .iter()
+                        .filter(|&&k| rt[k] >= req_t[k] && (!with_conc || conc[k] >= req_c[k]))
+                        .count() as f64;
+                    let need = req_h[ks[0]] * 60.0;
+                    assert!(need > 0.0, "{line}: a required hold in phase {ph}");
+                    if held < need {
+                        ok = false;
+                        assert_eq!(
+                            ph, fail_step,
+                            "{line} run {i}: only the planned phase fails"
+                        );
+                    }
+                }
+                if !ok {
+                    failed.push(i);
+                    assert!(
+                        (a..b).any(|k| flag[k] >= 1.0),
+                        "{line}: the alarm flag is raised"
+                    );
+                }
+                assert_eq!(
+                    result[b + 5],
+                    if ok { 2.0 } else { 3.0 },
+                    "{line} run {i}: result shown"
+                );
+            }
+            assert_eq!(failed.len(), 1, "{line}: one failed run a day ({failed:?})");
+        }
+
+        // Pasteuriser: six diverts a day; the valve diverts whenever the
+        // holding tube is below the legal limit in production.
+        let fdv = series("fdv301_pos");
+        let hold = series("tt304_tt");
+        let state = series("ps301_state");
+        let limit = vals["internal/rcp_hold_limit"];
+        let diverts = (1..day as usize)
+            .filter(|&k| fdv[k] >= 1.0 && fdv[k - 1] < 1.0)
+            .count();
+        assert_eq!(diverts, 6);
+        for k in 0..day as usize {
+            if (state[k] == 2.0 || state[k] == 3.0) && hold[k] < limit - 0.1 {
+                assert_eq!(fdv[k], 1.0, "below the limit at {k} without diverting");
+            }
+        }
+
+        // Compressors load and unload: the lag runs part of the day.
+        let frac =
+            |reg: &str| series(reg).iter().filter(|&&x| x >= 1.0).count() as f64 / day as f64;
+        let (c1, c2, c3) = (frac("c701_run"), frac("c702_run"), frac("c703_run"));
+        assert!(c1 > 0.95, "lead {c1}");
+        assert!((0.2..0.8).contains(&c2), "lag {c2}");
+        assert!(c3 > 0.0 && c3 < 0.05, "standby {c3}");
+        let slide = series("c701_slide");
+        let (lo, hi) = slide
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+        assert!(hi - lo > 30.0, "slide {lo}..{hi}");
+
+        // Ammonia: two warnings, one alarm (ventilation) and one ESD a day.
+        let stage = series("nh3_stage");
+        let vent = series("ef780_run");
+        let rises = |lvl: f64| {
+            (1..day as usize)
+                .filter(|&k| stage[k] >= lvl && stage[k - 1] < lvl)
+                .count()
+        };
+        assert_eq!(rises(3.0), 1, "one ESD");
+        assert_eq!(rises(2.0), 2, "alarm stage: the chiller leak and the ESD");
+        assert!(rises(1.0) >= 4, "warnings {}", rises(1.0));
+        for k in 0..day as usize {
+            if stage[k] >= 2.0 {
+                assert_eq!(vent[k], 1.0, "ventilation at the alarm stage ({k})");
+            }
+        }
+        assert!(
+            series("c701_run")
+                .iter()
+                .zip(&stage)
+                .all(|(r, s)| *s < 3.0 || *r == 0.0),
+            "ESD stops the compressors"
+        );
+
+        // The saturated suction temperature follows from the pressure.
+        let p = series("rf_suct_pt")[3600];
+        let tsat = wave(&d, "rf_suct_tsat");
+        let expr = tsat["value"]["expr"].as_str().unwrap();
+        let t = crate::expression::evaluate(
+            expr,
+            &std::collections::HashMap::from([("food/rf_suct_pt".to_string(), p)]),
+        )
+        .unwrap();
+        assert!((t - -8.0).abs() < 1.5, "{p} bar -> {t} °C (setpoint -8 °C)");
+    }
+
+    /// The longest holds a CIP program accepts still fit every run into the
+    /// schedule (the idle time after a run never goes negative).
+    #[test]
+    fn the_longest_cip_programs_fit_the_schedule() {
+        let d = doc(get("liquid-food").unwrap());
+        let mut vals = recipe_values(&d, 1);
+        vals.extend(recipe_values(&d, 6));
+        for t in seq(&d, "tags") {
+            let key = s(&t, "key");
+            if s(&t, "device") == "internal" && key.starts_with("cip_") && key.ends_with('h') {
+                vals.insert(
+                    format!("internal/{key}"),
+                    t.get("max").and_then(|v| v.as_f64()).unwrap(),
+                );
+            }
+        }
+        for reg in ["cip1_step", "cip2_step", "cip1_return_tt", "cip2_hold_min"] {
+            let w = clean(&d, reg, &vals);
+            let segs = w["segments"].as_array().unwrap();
+            let mut total = 0.0;
+            for g in segs {
+                let dur = g[0].as_f64().unwrap();
+                assert!(dur > -1e-6, "{reg}: {dur}");
+                total += dur;
+            }
+            assert!((total - 86_400.0).abs() < 1e-6, "{reg}: {total}");
+        }
+    }
+
     /// The production definition names template tags and its derived figures
     /// name its own values.
     #[test]
     fn production_definitions_point_at_template_tags() {
-        let d = doc(get("physical-refinery").unwrap());
+        for (id, n) in [("physical-refinery", 1), ("liquid-food", 2)] {
+            production_lines(get(id).unwrap(), n);
+        }
+    }
+
+    fn production_lines(t: &ProjectTemplate, n: usize) {
+        let d = doc(t);
         let tags = seq(&d, "tags");
         let refs: std::collections::HashSet<String> = tags
             .iter()
@@ -562,8 +824,13 @@ mod tests {
             .iter()
             .filter_map(|t| t.get("source_config").and_then(|c| c.get("production")))
             .collect();
-        assert_eq!(lines.len(), 1);
-        let p = lines[0];
+        assert_eq!(lines.len(), n, "{}", t.id);
+        for p in lines {
+            production_line(p, &refs);
+        }
+    }
+
+    fn production_line(p: &Value, refs: &std::collections::HashSet<String>) {
         assert!(refs.contains(s(p, "running")));
         assert_eq!(seq(p, "shifts").len(), 3);
         let mut ids = std::collections::HashSet::new();
@@ -579,7 +846,8 @@ mod tests {
                     "delta",
                     "integral",
                     "time_above",
-                    "time_below"
+                    "time_below",
+                    "count_above"
                 ]
                 .contains(&s(&v, "agg")),
                 "{v:?}"

@@ -74,7 +74,13 @@ fn eval_expr(expr: &Expr, values: &HashMap<String, f64>) -> Result<f64, String> 
                     eval_expr(&args[2], values)
                 }
             }
-            _ => Err(format!("Unknown function: '{name}'")),
+            _ => {
+                let args = args
+                    .iter()
+                    .map(|a| eval_expr(a, values))
+                    .collect::<Result<Vec<_>, _>>()?;
+                math(name, &args)
+            }
         },
         Expr::BinOp { op, left, right } => {
             let l = eval_expr(left, values)?;
@@ -96,6 +102,41 @@ fn eval_expr(expr: &Expr, values: &HashMap<String, f64>) -> Result<f64, String> 
         Expr::LogicalAnd(_, _) | Expr::LogicalOr(_, _) => {
             Err("Logical operation not supported in numeric evaluation".into())
         }
+    }
+}
+
+/// The math functions beyond the basic ones: `ln`, `log10`, `exp`,
+/// `pow(x, y)`, `min(…)` and `max(…)` (an ammonia saturation temperature from
+/// a suction pressure needs a logarithm). A result that is not a finite
+/// number is an error, as a division by zero is.
+fn math(name: &str, args: &[f64]) -> Result<f64, String> {
+    let one = |f: fn(f64) -> f64| -> Result<f64, String> {
+        match args {
+            [x] => Ok(f(*x)),
+            _ => Err(format!("{name} expects 1 argument")),
+        }
+    };
+    let v = match name {
+        "ln" => one(f64::ln)?,
+        "log10" => one(f64::log10)?,
+        "exp" => one(f64::exp)?,
+        "pow" => match args {
+            [x, y] => x.powf(*y),
+            _ => return Err("pow expects 2 arguments".into()),
+        },
+        "min" | "max" => {
+            if args.is_empty() {
+                return Err(format!("{name} expects at least 1 argument"));
+            }
+            let f = if name == "min" { f64::min } else { f64::max };
+            args.iter().copied().reduce(f).unwrap_or(f64::NAN)
+        }
+        _ => return Err(format!("Unknown function: '{name}'")),
+    };
+    if v.is_finite() {
+        Ok(v)
+    } else {
+        Err(format!("{name}: no finite result"))
     }
 }
 
@@ -190,7 +231,16 @@ fn eval_expr_json(expr: &Expr, context: &Value) -> Result<Value, String> {
                     eval_expr_json(&args[2], context)
                 }
             }
-            _ => Err(format!("Unknown function: '{name}'")),
+            _ => {
+                let args = args
+                    .iter()
+                    .map(|a| eval_expr_json(a, context).and_then(|v| to_f64(&v)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let v = math(name, &args)?;
+                Ok(Value::Number(
+                    serde_json::Number::from_f64(v).unwrap_or_else(|| serde_json::Number::from(0)),
+                ))
+            }
         },
         Expr::BinOp { op, left, right } => {
             let l = to_f64(&eval_expr_json(left, context)?)?;

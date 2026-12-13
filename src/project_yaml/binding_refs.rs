@@ -209,6 +209,21 @@ pub fn rewrite_report_refs(config: &mut Value, f: &dyn Fn(&str) -> Option<String
                 fix(v.get_mut("tag"));
             }
         }
+        // Checks of a batch (CIP records): the hold and required tags, and
+        // each condition's tag and limit tags.
+        if let Some(checks) = def.get_mut("checks").and_then(Value::as_array_mut) {
+            for c in checks {
+                fix(c.get_mut("hold_tag"));
+                fix(c.get_mut("required"));
+                if let Some(conds) = c.get_mut("conditions").and_then(Value::as_array_mut) {
+                    for cond in conds {
+                        fix(cond.get_mut("tag"));
+                        fix(cond.get_mut("min_tag"));
+                        fix(cond.get_mut("max_tag"));
+                    }
+                }
+            }
+        }
     }
     changed
 }
@@ -401,5 +416,23 @@ mod tests {
         assert!(!rewrite_config(&mut c, &f));
         assert!(config_binding_refs(&json!({})).is_empty());
         assert!(config_binding_refs(&json!({"bindings": []}))[0].1.is_err());
+    }
+    #[test]
+    fn report_refs_follow_a_rename() {
+        let mut c = json!({"batch": {"number": "d/old", "values": [{"tag": "d/old"}],
+            "checks": [{"hold_tag": "d/old", "required": "d/old",
+                        "conditions": [{"tag": "d/old", "min_tag": "d/old", "max_tag": "d/keep"}]}]},
+            "production": {"running": "d/old", "values": [{"tag": "d/old"}]}});
+        let f = |r: &str| (r == "d/old").then(|| "d/new".to_string());
+        assert!(rewrite_report_refs(&mut c, &f));
+        let check = &c["batch"]["checks"][0];
+        assert_eq!(check["hold_tag"], "d/new");
+        assert_eq!(check["required"], "d/new");
+        assert_eq!(check["conditions"][0]["tag"], "d/new");
+        assert_eq!(check["conditions"][0]["min_tag"], "d/new");
+        assert_eq!(check["conditions"][0]["max_tag"], "d/keep");
+        assert_eq!(c["batch"]["number"], "d/new");
+        assert_eq!(c["production"]["values"][0]["tag"], "d/new");
+        assert!(!rewrite_report_refs(&mut c, &f));
     }
 }
