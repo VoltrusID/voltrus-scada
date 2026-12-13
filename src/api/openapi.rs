@@ -309,6 +309,9 @@ use utoipa::{Modify, OpenApi};
         crate::api::project::export_project,
         crate::api::project::import_project,
         crate::api::import_intouch::import_intouch,
+        crate::api::project_templates::list_templates,
+        crate::api::project_templates::template_yaml,
+        crate::api::project_templates::apply_template,
     ),
     components(schemas(
         crate::models::HealthResponse,

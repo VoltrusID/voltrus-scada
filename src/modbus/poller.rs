@@ -63,6 +63,12 @@ async fn try_poll(
                         .and_then(|r| Some((r.get(0)?.as_f64()?, r.get(1)?.as_f64()?)));
                     let bit = matches!(reg.register_area.as_str(), "coil" | "discrete");
                     crate::sim_engine::device_value(index, bit, range, elapsed)
+                } else if sim.data_type == crate::sim_engine::REGISTERS_SIM {
+                    // A register the profile leaves out is not simulated.
+                    let Some(spec) = sim.params.get(&reg.name) else {
+                        continue;
+                    };
+                    crate::sim_engine::register_value(spec, crate::sim_engine::wall_clock())
                 } else {
                     crate::sim_engine::generate_value(sim, elapsed)
                 };

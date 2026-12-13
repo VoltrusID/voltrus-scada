@@ -409,6 +409,13 @@ into such a project, with a migration report of everything skipped; the web
 client has the same as *InTouch Import*. See
 [`docs/import-intouch.md`](docs/import-intouch.md).
 
+`voltrus project template dry-fractionation frac.yaml` writes an **industry
+template**: a whole simulated plant (an edible-oil dry fractionation line with
+six crystallisers, three membrane filter presses, tanks and utilities: tags,
+alarms, screens, popups, recipes) that runs with no PLC. The web client offers
+the same under System › Wizard › *Industry templates*. See
+[`docs/templates.md`](docs/templates.md).
+
 ### Local station / run as a service
 
 One PC can run the server and the native console together, like a classic HMI

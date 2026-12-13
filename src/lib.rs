@@ -82,6 +82,7 @@ pub mod oee;
 pub mod opcua;
 pub mod poller_manager;
 pub mod project_export;
+pub mod project_templates;
 pub mod project_yaml;
 pub mod quality;
 pub mod recipe;
