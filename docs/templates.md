@@ -108,7 +108,7 @@ the same step.
 
 | Wave | Fields | Use |
 |---|---|---|
-| `sequence` | `segments` (`[seconds, from, to]` or `{d, from, to, ease}`, `ease: exp` for a cooling curve), `phase`, `vary` + `seed` (a value per cycle) | step numbers, temperatures, pressures, levels |
+| `sequence` | `segments` (`[seconds, from, to]` or `{d, from, to, ease}`, `ease: exp` for a cooling curve), `phase`, `vary` + `seed` (a value per cycle; `scale: true` makes it proportional) | step numbers, temperatures, pressures, levels |
 | `count` | `period`, `epoch`, `phase`, `start` | batch and cycle numbers |
 | `counter` | `rate_per_hour`, `epoch`, `start` | energy meters |
 | `constant`, `sinusoidal`, `square_wave`, `step`, `random_walk` | as the whole-device types | utilities, trips |

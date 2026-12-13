@@ -286,7 +286,8 @@ sim_profiles:
       - [180, 0, 30.0]
       - [1980, 30.0, 30.0]
       phase: 0
-      vary: 0.4
+      vary: 0.013
+      scale: true
       seed: 101
       min: 0
     cr101_olein_t:
@@ -295,7 +296,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 22.8]
       phase: 0
-      vary: 0.6
+      vary: 0.02631578947368421
+      scale: true
       seed: 101
       min: 0
     cr101_stearin_t:
@@ -304,7 +306,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 7.199999999999999]
       phase: 0
-      vary: -0.6
+      vary: -0.08333333333333334
+      scale: true
       seed: 101
       min: 0
     cr101_yield:
@@ -436,7 +439,8 @@ sim_profiles:
       - [180, 0, 30.0]
       - [1980, 30.0, 30.0]
       phase: -360
-      vary: 0.4
+      vary: 0.013
+      scale: true
       seed: 102
       min: 0
     cr102_olein_t:
@@ -445,7 +449,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 22.8]
       phase: -360
-      vary: 0.6
+      vary: 0.02631578947368421
+      scale: true
       seed: 102
       min: 0
     cr102_stearin_t:
@@ -454,7 +459,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 7.199999999999999]
       phase: -360
-      vary: -0.6
+      vary: -0.08333333333333334
+      scale: true
       seed: 102
       min: 0
     cr102_yield:
@@ -586,7 +592,8 @@ sim_profiles:
       - [180, 0, 30.0]
       - [1980, 30.0, 30.0]
       phase: -720
-      vary: 0.4
+      vary: 0.013
+      scale: true
       seed: 103
       min: 0
     cr103_olein_t:
@@ -595,7 +602,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 22.8]
       phase: -720
-      vary: 0.6
+      vary: 0.02631578947368421
+      scale: true
       seed: 103
       min: 0
     cr103_stearin_t:
@@ -604,7 +612,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 7.199999999999999]
       phase: -720
-      vary: -0.6
+      vary: -0.08333333333333334
+      scale: true
       seed: 103
       min: 0
     cr103_yield:
@@ -736,7 +745,8 @@ sim_profiles:
       - [180, 0, 30.0]
       - [1980, 30.0, 30.0]
       phase: -1080
-      vary: 0.4
+      vary: 0.013
+      scale: true
       seed: 104
       min: 0
     cr104_olein_t:
@@ -745,7 +755,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 22.8]
       phase: -1080
-      vary: 0.6
+      vary: 0.02631578947368421
+      scale: true
       seed: 104
       min: 0
     cr104_stearin_t:
@@ -754,7 +765,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 7.199999999999999]
       phase: -1080
-      vary: -0.6
+      vary: -0.08333333333333334
+      scale: true
       seed: 104
       min: 0
     cr104_yield:
@@ -886,7 +898,8 @@ sim_profiles:
       - [180, 0, 30.0]
       - [1980, 30.0, 30.0]
       phase: -1440
-      vary: 0.4
+      vary: 0.013
+      scale: true
       seed: 105
       min: 0
     cr105_olein_t:
@@ -895,7 +908,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 22.8]
       phase: -1440
-      vary: 0.6
+      vary: 0.02631578947368421
+      scale: true
       seed: 105
       min: 0
     cr105_stearin_t:
@@ -904,7 +918,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 7.199999999999999]
       phase: -1440
-      vary: -0.6
+      vary: -0.08333333333333334
+      scale: true
       seed: 105
       min: 0
     cr105_yield:
@@ -1036,7 +1051,8 @@ sim_profiles:
       - [180, 0, 30.0]
       - [1980, 30.0, 30.0]
       phase: -1800
-      vary: 0.4
+      vary: 0.013
+      scale: true
       seed: 106
       min: 0
     cr106_olein_t:
@@ -1045,7 +1061,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 22.8]
       phase: -1800
-      vary: 0.6
+      vary: 0.02631578947368421
+      scale: true
       seed: 106
       min: 0
     cr106_stearin_t:
@@ -1054,7 +1071,8 @@ sim_profiles:
       - [1800, 0, 0]
       - [360, 0, 7.199999999999999]
       phase: -1800
-      vary: -0.6
+      vary: -0.08333333333333334
+      scale: true
       seed: 106
       min: 0
     cr106_yield:

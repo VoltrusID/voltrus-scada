@@ -81,7 +81,9 @@ pub const REGISTERS_SIM: &str = "registers";
 ///   curve). `phase` shifts the program (seconds), `vary` adds a fixed
 ///   offset per cycle, the same for the whole cycle and different from cycle
 ///   to cycle (a batch's yield), within ±`vary`; two registers with the same
-///   `seed` and phase get the same draw (a negative `vary` mirrors it).
+///   `seed` and phase get the same draw (a negative `vary` mirrors it). With
+///   `scale: true` the variation is a fraction of the value instead (±`vary`
+///   × value), so a value that is 0 stays 0.
 /// * `count`: completed cycles of `period` seconds since `epoch` (Unix s),
 ///   shifted by `phase`, plus `start` (a batch number).
 /// * `counter`: a meter reading, `start + rate_per_hour × hours since epoch`.
@@ -190,7 +192,12 @@ fn sequence_value(spec: &serde_json::Value, t: f64) -> f64 {
         let seed = spec.get("seed").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let x = ((cycle + seed * 7.31) * 12.9898 + 78.233).sin() * 43758.5453;
         let r = x - x.floor();
-        value += (r * 2.0 - 1.0) * vary;
+        if spec.get("scale").and_then(|v| v.as_bool()) == Some(true) {
+            // Proportional: zero stays zero (a tonnage before filtration).
+            value *= 1.0 + (r * 2.0 - 1.0) * vary;
+        } else {
+            value += (r * 2.0 - 1.0) * vary;
+        }
     }
     value
 }
@@ -313,6 +320,14 @@ mod tests {
             values.insert((ya * 1000.0) as i64);
         }
         assert!(values.len() > 10, "cycles differ");
+        // scale: proportional, zero stays zero.
+        let olein = serde_json::json!({"wave": "sequence", "segments": [[50, 0, 0], [50, 22.8, 22.8]], "vary": 0.03, "scale": true, "seed": 4});
+        for cycle in 0..20 {
+            let t = cycle as f64 * 100.0;
+            assert_eq!(register_value(&olein, t + 10.0), 0.0);
+            let v = register_value(&olein, t + 60.0);
+            assert!((22.8 * 0.97..=22.8 * 1.03).contains(&v), "{v}");
+        }
     }
 
     #[test]
