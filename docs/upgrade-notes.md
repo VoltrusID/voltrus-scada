@@ -4,6 +4,27 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.71.0
+
+Nothing needs action. New and changed ([templates.md](templates.md)):
+
+* **Second industry template: edible-oil physical refinery** (`physical-refinery`):
+  crude receiving, degumming, bleaching, leaf filters, deodoriser/deacidifier,
+  ice-condensing vacuum, FAD scrubber, RBD storage and utilities; 8 screens,
+  7 popups, 4 feedstock grades, alarms for vacuum loss, temperature and FFA.
+* **Recipes move the simulation**: a number in a `registers` simulation can be
+  `{tag: <ref>, or: <default>}` or `{expr: '<expression>', or: <default>}`.
+  The dry fractionation template now follows its recipe's temperatures,
+  agitator speed and squeeze pressure. Its crystalliser low-temperature
+  warning moved from 14 °C to 8 °C (the super olein recipe cools to 12 °C),
+  and the Olein IV 58 recipe squeezes at 15.5 bar instead of 16.
+* **Production definitions** (`source_config.production` on a tag): shifts,
+  a running tag, values and derived figures, read by the Integrator shift and
+  daily production reports.
+* **Tag renames reach report definitions**: renaming a tag rewrites the refs
+  to it in `source_config.batch` (`number`, `values[].tag`) and
+  `source_config.production` (`running`, `values[].tag`) of every tag.
+
 ## v0.70.0
 
 Nothing needs action. New ([templates.md](templates.md)):

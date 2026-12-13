@@ -186,6 +186,33 @@ pub fn rewrite_config(config: &mut Value, f: &dyn Fn(&str) -> Option<String>) ->
     changed
 }
 
+/// Rewrite the tag refs of the report definitions in a tag's `source_config`
+/// (docs/templates.md): `batch.number`, `batch.values[].tag`,
+/// `production.running` and `production.values[].tag`. True when changed.
+pub fn rewrite_report_refs(config: &mut Value, f: &dyn Fn(&str) -> Option<String>) -> bool {
+    let mut changed = false;
+    let mut fix = |slot: Option<&mut Value>| {
+        if let Some(slot) = slot
+            && let Some(new) = slot.as_str().and_then(|t| f(t).filter(|n| n != t))
+        {
+            *slot = Value::String(new);
+            changed = true;
+        }
+    };
+    for (section, single) in [("batch", "number"), ("production", "running")] {
+        let Some(def) = config.get_mut(section).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        fix(def.get_mut(single));
+        if let Some(values) = def.get_mut("values").and_then(Value::as_array_mut) {
+            for v in values {
+                fix(v.get_mut("tag"));
+            }
+        }
+    }
+    changed
+}
+
 /// After tags were renamed (key or device changed): rewrite every binding
 /// ref whose tag kept its id but whose ref text changed, in all SCADA widget
 /// configs. `before` is [`super::export::tag_refs`] taken before the change.
@@ -209,6 +236,26 @@ pub fn rewrite_after_rename(
         return Ok(0);
     }
     let f = |r: &str| renamed.get(r).map(|n| n.to_string());
+    // Report definitions on tags (batch units, production lines) name other
+    // tags by ref too: they follow the rename.
+    let configs: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, source_config FROM data_sources WHERE source_config LIKE '%\"batch\"%' OR source_config LIKE '%\"production\"%'",
+        )?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?
+    };
+    for (id, text) in configs {
+        let Ok(mut v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        if rewrite_report_refs(&mut v, &f) {
+            conn.execute(
+                "UPDATE data_sources SET source_config = ?2 WHERE id = ?1",
+                rusqlite::params![id, v.to_string()],
+            )?;
+        }
+    }
     use crate::storage::design_history as h;
     // The draft is logged in the design history; the published copy and the
     // saved versions follow too (a rename is a ref fix-up, not a design

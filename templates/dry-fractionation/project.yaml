@@ -202,22 +202,44 @@ sim_profiles:
       wave: sequence
       segments:
       - [180, 62, 64.5]
-      - [180, 64.5, 70]
-      - [600, 70, 38, exp]
-      - [600, 38, 21, exp]
-      - [240, 21, 20.6]
-      - [360, 20.6, 21.2]
+      - - 180
+        - 64.5
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - exp
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - exp
+      - - 240
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+      - - 360
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+        - {expr: '{internal/rcp_final_temp} + 0.7', or: 21.2}
       phase: 0
       noise: 0.08
     cr101_tic_sp:
       wave: sequence
       segments:
       - [180, 65, 65]
-      - [180, 70, 70]
-      - [600, 70, 38]
-      - [600, 38, 20.5]
-      - [240, 20.5, 20.5]
-      - [360, 20.5, 20.5]
+      - - 180
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 240
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 360
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
       phase: 0
     cr101_tic_cv:
       wave: sequence
@@ -262,8 +284,12 @@ sim_profiles:
       - [180, 10, 35]
       - [180, 35, 35]
       - [600, 35, 28]
-      - [600, 28, 22]
-      - [240, 18, 18]
+      - - 600
+        - 28
+        - {tag: internal/rcp_agit_rpm, or: 22}
+      - - 240
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
       - [360, 12, 12]
       phase: 0
       noise: 0.2
@@ -355,22 +381,44 @@ sim_profiles:
       wave: sequence
       segments:
       - [180, 62, 64.5]
-      - [180, 64.5, 70]
-      - [600, 70, 38, exp]
-      - [600, 38, 21, exp]
-      - [240, 21, 20.6]
-      - [360, 20.6, 21.2]
+      - - 180
+        - 64.5
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - exp
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - exp
+      - - 240
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+      - - 360
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+        - {expr: '{internal/rcp_final_temp} + 0.7', or: 21.2}
       phase: -360
       noise: 0.08
     cr102_tic_sp:
       wave: sequence
       segments:
       - [180, 65, 65]
-      - [180, 70, 70]
-      - [600, 70, 38]
-      - [600, 38, 20.5]
-      - [240, 20.5, 20.5]
-      - [360, 20.5, 20.5]
+      - - 180
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 240
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 360
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
       phase: -360
     cr102_tic_cv:
       wave: sequence
@@ -415,8 +463,12 @@ sim_profiles:
       - [180, 10, 35]
       - [180, 35, 35]
       - [600, 35, 28]
-      - [600, 28, 22]
-      - [240, 18, 18]
+      - - 600
+        - 28
+        - {tag: internal/rcp_agit_rpm, or: 22}
+      - - 240
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
       - [360, 12, 12]
       phase: -360
       noise: 0.2
@@ -508,22 +560,44 @@ sim_profiles:
       wave: sequence
       segments:
       - [180, 62, 64.5]
-      - [180, 64.5, 70]
-      - [600, 70, 38, exp]
-      - [600, 38, 21, exp]
-      - [240, 21, 20.6]
-      - [360, 20.6, 21.2]
+      - - 180
+        - 64.5
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - exp
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - exp
+      - - 240
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+      - - 360
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+        - {expr: '{internal/rcp_final_temp} + 0.7', or: 21.2}
       phase: -720
       noise: 0.08
     cr103_tic_sp:
       wave: sequence
       segments:
       - [180, 65, 65]
-      - [180, 70, 70]
-      - [600, 70, 38]
-      - [600, 38, 20.5]
-      - [240, 20.5, 20.5]
-      - [360, 20.5, 20.5]
+      - - 180
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 240
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 360
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
       phase: -720
     cr103_tic_cv:
       wave: sequence
@@ -568,8 +642,12 @@ sim_profiles:
       - [180, 10, 35]
       - [180, 35, 35]
       - [600, 35, 28]
-      - [600, 28, 22]
-      - [240, 18, 18]
+      - - 600
+        - 28
+        - {tag: internal/rcp_agit_rpm, or: 22}
+      - - 240
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
       - [360, 12, 12]
       phase: -720
       noise: 0.2
@@ -661,22 +739,44 @@ sim_profiles:
       wave: sequence
       segments:
       - [180, 62, 64.5]
-      - [180, 64.5, 70]
-      - [600, 70, 38, exp]
-      - [600, 38, 21, exp]
-      - [240, 21, 20.6]
-      - [360, 20.6, 21.2]
+      - - 180
+        - 64.5
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - exp
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - exp
+      - - 240
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+      - - 360
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+        - {expr: '{internal/rcp_final_temp} + 0.7', or: 21.2}
       phase: -1080
       noise: 0.08
     cr104_tic_sp:
       wave: sequence
       segments:
       - [180, 65, 65]
-      - [180, 70, 70]
-      - [600, 70, 38]
-      - [600, 38, 20.5]
-      - [240, 20.5, 20.5]
-      - [360, 20.5, 20.5]
+      - - 180
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 240
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 360
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
       phase: -1080
     cr104_tic_cv:
       wave: sequence
@@ -721,8 +821,12 @@ sim_profiles:
       - [180, 10, 35]
       - [180, 35, 35]
       - [600, 35, 28]
-      - [600, 28, 22]
-      - [240, 18, 18]
+      - - 600
+        - 28
+        - {tag: internal/rcp_agit_rpm, or: 22}
+      - - 240
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
       - [360, 12, 12]
       phase: -1080
       noise: 0.2
@@ -814,22 +918,44 @@ sim_profiles:
       wave: sequence
       segments:
       - [180, 62, 64.5]
-      - [180, 64.5, 70]
-      - [600, 70, 38, exp]
-      - [600, 38, 21, exp]
-      - [240, 21, 20.6]
-      - [360, 20.6, 21.2]
+      - - 180
+        - 64.5
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - exp
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - exp
+      - - 240
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+      - - 360
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+        - {expr: '{internal/rcp_final_temp} + 0.7', or: 21.2}
       phase: -1440
       noise: 0.08
     cr105_tic_sp:
       wave: sequence
       segments:
       - [180, 65, 65]
-      - [180, 70, 70]
-      - [600, 70, 38]
-      - [600, 38, 20.5]
-      - [240, 20.5, 20.5]
-      - [360, 20.5, 20.5]
+      - - 180
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 240
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 360
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
       phase: -1440
     cr105_tic_cv:
       wave: sequence
@@ -874,8 +1000,12 @@ sim_profiles:
       - [180, 10, 35]
       - [180, 35, 35]
       - [600, 35, 28]
-      - [600, 28, 22]
-      - [240, 18, 18]
+      - - 600
+        - 28
+        - {tag: internal/rcp_agit_rpm, or: 22}
+      - - 240
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
       - [360, 12, 12]
       phase: -1440
       noise: 0.2
@@ -967,22 +1097,44 @@ sim_profiles:
       wave: sequence
       segments:
       - [180, 62, 64.5]
-      - [180, 64.5, 70]
-      - [600, 70, 38, exp]
-      - [600, 38, 21, exp]
-      - [240, 21, 20.6]
-      - [360, 20.6, 21.2]
+      - - 180
+        - 64.5
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - exp
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - exp
+      - - 240
+        - {expr: '{internal/rcp_final_temp} + 0.5', or: 21.0}
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+      - - 360
+        - {expr: '{internal/rcp_final_temp} + 0.1', or: 20.6}
+        - {expr: '{internal/rcp_final_temp} + 0.7', or: 21.2}
       phase: -1800
       noise: 0.08
     cr106_tic_sp:
       wave: sequence
       segments:
       - [180, 65, 65]
-      - [180, 70, 70]
-      - [600, 70, 38]
-      - [600, 38, 20.5]
-      - [240, 20.5, 20.5]
-      - [360, 20.5, 20.5]
+      - - 180
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_heat_temp, or: 70}
+      - - 600
+        - {tag: internal/rcp_heat_temp, or: 70}
+        - {tag: internal/rcp_cool1_end, or: 38}
+      - - 600
+        - {tag: internal/rcp_cool1_end, or: 38}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 240
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
+      - - 360
+        - {tag: internal/rcp_final_temp, or: 20.5}
+        - {tag: internal/rcp_final_temp, or: 20.5}
       phase: -1800
     cr106_tic_cv:
       wave: sequence
@@ -1027,8 +1179,12 @@ sim_profiles:
       - [180, 10, 35]
       - [180, 35, 35]
       - [600, 35, 28]
-      - [600, 28, 22]
-      - [240, 18, 18]
+      - - 600
+        - 28
+        - {tag: internal/rcp_agit_rpm, or: 22}
+      - - 240
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
+        - {expr: '{internal/rcp_agit_rpm} - 4', or: 18}
       - [360, 12, 12]
       phase: -1800
       noise: 0.2
@@ -1129,7 +1285,10 @@ sim_profiles:
       wave: sequence
       segments:
       - [360, 0, 0]
-      - [300, 0.5, 15.0, exp]
+      - - 300
+        - 0.5
+        - {tag: internal/rcp_squeeze_bar, or: 15.0}
+        - exp
       - [120, 1.0, 0.2]
       - [180, 0, 0]
       - [120, 0, 0]
@@ -1222,7 +1381,10 @@ sim_profiles:
       wave: sequence
       segments:
       - [360, 0, 0]
-      - [300, 0.5, 15.0, exp]
+      - - 300
+        - 0.5
+        - {tag: internal/rcp_squeeze_bar, or: 15.0}
+        - exp
       - [120, 1.0, 0.2]
       - [180, 0, 0]
       - [120, 0, 0]
@@ -1315,7 +1477,10 @@ sim_profiles:
       wave: sequence
       segments:
       - [360, 0, 0]
-      - [300, 0.5, 15.0, exp]
+      - - 300
+        - 0.5
+        - {tag: internal/rcp_squeeze_bar, or: 15.0}
+        - exp
       - [120, 1.0, 0.2]
       - [180, 0, 0]
       - [120, 0, 0]
@@ -1487,7 +1652,7 @@ tags:
   source_type: modbus
   path: frac/crystallisers/cr101/tic/pv
   source_config: {history_deadband: 0.2}
-  alarm: {warn: 75.0, crit: 82.0, low_warn: 14.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
+  alarm: {warn: 75.0, crit: 82.0, low_warn: 8.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
       heating if the temperature still rises.}
 - key: cr101_tic_sp
   device: frac
@@ -1651,7 +1816,7 @@ tags:
   source_type: modbus
   path: frac/crystallisers/cr102/tic/pv
   source_config: {history_deadband: 0.2}
-  alarm: {warn: 75.0, crit: 82.0, low_warn: 14.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
+  alarm: {warn: 75.0, crit: 82.0, low_warn: 8.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
       heating if the temperature still rises.}
 - key: cr102_tic_sp
   device: frac
@@ -1815,7 +1980,7 @@ tags:
   source_type: modbus
   path: frac/crystallisers/cr103/tic/pv
   source_config: {history_deadband: 0.2}
-  alarm: {warn: 75.0, crit: 82.0, low_warn: 14.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
+  alarm: {warn: 75.0, crit: 82.0, low_warn: 8.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
       heating if the temperature still rises.}
 - key: cr103_tic_sp
   device: frac
@@ -1979,7 +2144,7 @@ tags:
   source_type: modbus
   path: frac/crystallisers/cr104/tic/pv
   source_config: {history_deadband: 0.2}
-  alarm: {warn: 75.0, crit: 82.0, low_warn: 14.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
+  alarm: {warn: 75.0, crit: 82.0, low_warn: 8.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
       heating if the temperature still rises.}
 - key: cr104_tic_sp
   device: frac
@@ -2143,7 +2308,7 @@ tags:
   source_type: modbus
   path: frac/crystallisers/cr105/tic/pv
   source_config: {history_deadband: 0.2}
-  alarm: {warn: 75.0, crit: 82.0, low_warn: 14.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
+  alarm: {warn: 75.0, crit: 82.0, low_warn: 8.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
       heating if the temperature still rises.}
 - key: cr105_tic_sp
   device: frac
@@ -2307,7 +2472,7 @@ tags:
   source_type: modbus
   path: frac/crystallisers/cr106/tic/pv
   source_config: {history_deadband: 0.2}
-  alarm: {warn: 75.0, crit: 82.0, low_warn: 14.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
+  alarm: {warn: 75.0, crit: 82.0, low_warn: 8.0, deadband: 0.5, on_delay_secs: 5, action: Check the hot-water valve and the TIC in manual; stop
       heating if the temperature still rises.}
 - key: cr106_tic_sp
   device: frac
@@ -3459,7 +3624,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/tk101_lt}, 0, 100)'}
         label: TK-101
-        actions: &id001
+        actions:
         - {do: open, screen: tank_farm, as: replace}
         z: 23
     - equipment_id: tk101_cone
@@ -3479,7 +3644,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: TK-101
-        actions: *id001
+        actions:
+        - {do: open, screen: tank_farm, as: replace}
         z: 24
     - equipment_id: tk101_n
       equipment_type: text
@@ -3603,7 +3769,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr101_lt}, 0, 100)'}
         label: CR-101
-        actions: &id002
+        actions:
         - {do: open, screen: cr101_faceplate, as: popup}
         z: 32
     - equipment_id: cr101_cone
@@ -3623,7 +3789,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-101
-        actions: *id002
+        actions:
+        - {do: open, screen: cr101_faceplate, as: popup}
         z: 33
     - equipment_id: cr101_m
       equipment_type: shape
@@ -3650,7 +3817,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id002
+        actions:
+        - {do: open, screen: cr101_faceplate, as: popup}
         label: CR-101 agitator
         blinkFill: '#f6c9c9'
         z: 34
@@ -3830,7 +3998,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr102_lt}, 0, 100)'}
         label: CR-102
-        actions: &id003
+        actions:
         - {do: open, screen: cr102_faceplate, as: popup}
         z: 44
     - equipment_id: cr102_cone
@@ -3850,7 +4018,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-102
-        actions: *id003
+        actions:
+        - {do: open, screen: cr102_faceplate, as: popup}
         z: 45
     - equipment_id: cr102_m
       equipment_type: shape
@@ -3877,7 +4046,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id003
+        actions:
+        - {do: open, screen: cr102_faceplate, as: popup}
         label: CR-102 agitator
         blinkFill: '#f6c9c9'
         z: 46
@@ -4057,7 +4227,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr103_lt}, 0, 100)'}
         label: CR-103
-        actions: &id004
+        actions:
         - {do: open, screen: cr103_faceplate, as: popup}
         z: 56
     - equipment_id: cr103_cone
@@ -4077,7 +4247,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-103
-        actions: *id004
+        actions:
+        - {do: open, screen: cr103_faceplate, as: popup}
         z: 57
     - equipment_id: cr103_m
       equipment_type: shape
@@ -4104,7 +4275,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id004
+        actions:
+        - {do: open, screen: cr103_faceplate, as: popup}
         label: CR-103 agitator
         blinkFill: '#f6c9c9'
         z: 58
@@ -4284,7 +4456,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr104_lt}, 0, 100)'}
         label: CR-104
-        actions: &id005
+        actions:
         - {do: open, screen: cr104_faceplate, as: popup}
         z: 68
     - equipment_id: cr104_cone
@@ -4304,7 +4476,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-104
-        actions: *id005
+        actions:
+        - {do: open, screen: cr104_faceplate, as: popup}
         z: 69
     - equipment_id: cr104_m
       equipment_type: shape
@@ -4331,7 +4504,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id005
+        actions:
+        - {do: open, screen: cr104_faceplate, as: popup}
         label: CR-104 agitator
         blinkFill: '#f6c9c9'
         z: 70
@@ -4511,7 +4685,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr105_lt}, 0, 100)'}
         label: CR-105
-        actions: &id006
+        actions:
         - {do: open, screen: cr105_faceplate, as: popup}
         z: 80
     - equipment_id: cr105_cone
@@ -4531,7 +4705,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-105
-        actions: *id006
+        actions:
+        - {do: open, screen: cr105_faceplate, as: popup}
         z: 81
     - equipment_id: cr105_m
       equipment_type: shape
@@ -4558,7 +4733,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id006
+        actions:
+        - {do: open, screen: cr105_faceplate, as: popup}
         label: CR-105 agitator
         blinkFill: '#f6c9c9'
         z: 82
@@ -4738,7 +4914,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr106_lt}, 0, 100)'}
         label: CR-106
-        actions: &id007
+        actions:
         - {do: open, screen: cr106_faceplate, as: popup}
         z: 92
     - equipment_id: cr106_cone
@@ -4758,7 +4934,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-106
-        actions: *id007
+        actions:
+        - {do: open, screen: cr106_faceplate, as: popup}
         z: 93
     - equipment_id: cr106_m
       equipment_type: shape
@@ -4785,7 +4962,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id007
+        actions:
+        - {do: open, screen: cr106_faceplate, as: popup}
         label: CR-106 agitator
         blinkFill: '#f6c9c9'
         z: 94
@@ -4990,7 +5168,7 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: &id008
+        actions:
         - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 107
@@ -5006,7 +5184,8 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 108
     - equipment_id: fpa_pl0
@@ -5029,7 +5208,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 109
     - equipment_id: fpa_pl1
@@ -5052,7 +5232,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 110
     - equipment_id: fpa_pl2
@@ -5075,7 +5256,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 111
     - equipment_id: fpa_pl3
@@ -5098,7 +5280,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 112
     - equipment_id: fpa_pl4
@@ -5121,7 +5304,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 113
     - equipment_id: fpa_pl5
@@ -5144,7 +5328,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 114
     - equipment_id: fpa_pl6
@@ -5167,7 +5352,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 115
     - equipment_id: fpa_pl7
@@ -5190,7 +5376,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 116
     - equipment_id: fpa_pl8
@@ -5213,7 +5400,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 117
     - equipment_id: fpa_pl9
@@ -5236,7 +5424,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 118
     - equipment_id: fpa_pl10
@@ -5259,7 +5448,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 119
     - equipment_id: fpa_pl11
@@ -5282,7 +5472,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 120
     - equipment_id: fpa_pl12
@@ -5305,7 +5496,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 121
     - equipment_id: fpa_pl13
@@ -5328,7 +5520,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 122
     - equipment_id: fpa_pl14
@@ -5351,7 +5544,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 123
     - equipment_id: fpa_pl15
@@ -5374,7 +5568,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id008
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 124
     - equipment_id: fpa_n
@@ -5492,7 +5687,7 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: &id009
+        actions:
         - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 132
@@ -5508,7 +5703,8 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 133
     - equipment_id: fpb_pl0
@@ -5531,7 +5727,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 134
     - equipment_id: fpb_pl1
@@ -5554,7 +5751,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 135
     - equipment_id: fpb_pl2
@@ -5577,7 +5775,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 136
     - equipment_id: fpb_pl3
@@ -5600,7 +5799,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 137
     - equipment_id: fpb_pl4
@@ -5623,7 +5823,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 138
     - equipment_id: fpb_pl5
@@ -5646,7 +5847,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 139
     - equipment_id: fpb_pl6
@@ -5669,7 +5871,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 140
     - equipment_id: fpb_pl7
@@ -5692,7 +5895,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 141
     - equipment_id: fpb_pl8
@@ -5715,7 +5919,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 142
     - equipment_id: fpb_pl9
@@ -5738,7 +5943,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 143
     - equipment_id: fpb_pl10
@@ -5761,7 +5967,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 144
     - equipment_id: fpb_pl11
@@ -5784,7 +5991,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 145
     - equipment_id: fpb_pl12
@@ -5807,7 +6015,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 146
     - equipment_id: fpb_pl13
@@ -5830,7 +6039,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 147
     - equipment_id: fpb_pl14
@@ -5853,7 +6063,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 148
     - equipment_id: fpb_pl15
@@ -5876,7 +6087,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id009
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 149
     - equipment_id: fpb_n
@@ -5994,7 +6206,7 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: &id010
+        actions:
         - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 157
@@ -6010,7 +6222,8 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 158
     - equipment_id: fpc_pl0
@@ -6033,7 +6246,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 159
     - equipment_id: fpc_pl1
@@ -6056,7 +6270,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 160
     - equipment_id: fpc_pl2
@@ -6079,7 +6294,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 161
     - equipment_id: fpc_pl3
@@ -6102,7 +6318,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 162
     - equipment_id: fpc_pl4
@@ -6125,7 +6342,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 163
     - equipment_id: fpc_pl5
@@ -6148,7 +6366,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 164
     - equipment_id: fpc_pl6
@@ -6171,7 +6390,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 165
     - equipment_id: fpc_pl7
@@ -6194,7 +6414,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 166
     - equipment_id: fpc_pl8
@@ -6217,7 +6438,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 167
     - equipment_id: fpc_pl9
@@ -6240,7 +6462,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 168
     - equipment_id: fpc_pl10
@@ -6263,7 +6486,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 169
     - equipment_id: fpc_pl11
@@ -6286,7 +6510,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 170
     - equipment_id: fpc_pl12
@@ -6309,7 +6534,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 171
     - equipment_id: fpc_pl13
@@ -6332,7 +6558,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 172
     - equipment_id: fpc_pl14
@@ -6355,7 +6582,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 173
     - equipment_id: fpc_pl15
@@ -6378,7 +6606,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id010
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 174
     - equipment_id: fpc_n
@@ -6478,7 +6707,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/tk301_lt}, 0, 100)'}
         label: TK-301 olein
-        actions: &id011
+        actions:
         - {do: open, screen: tank_farm, as: replace}
         z: 180
     - equipment_id: tk301_cone
@@ -6498,7 +6727,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: TK-301 olein
-        actions: *id011
+        actions:
+        - {do: open, screen: tank_farm, as: replace}
         z: 181
     - equipment_id: tk301_n
       equipment_type: text
@@ -6558,7 +6788,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/tk302_lt}, 0, 100)'}
         label: TK-302 stearin
-        actions: &id012
+        actions:
         - {do: open, screen: tank_farm, as: replace}
         z: 185
     - equipment_id: tk302_cone
@@ -6578,7 +6808,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: TK-302 stearin
-        actions: *id012
+        actions:
+        - {do: open, screen: tank_farm, as: replace}
         z: 186
     - equipment_id: tk302_n
       equipment_type: text
@@ -7382,7 +7613,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr101_lt}, 0, 100)'}
         label: CR-101
-        actions: &id013
+        actions:
         - {do: open, screen: cr101_faceplate, as: popup}
         z: 23
     - equipment_id: c101_cone
@@ -7402,7 +7633,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-101
-        actions: *id013
+        actions:
+        - {do: open, screen: cr101_faceplate, as: popup}
         z: 24
     - equipment_id: c101_m
       equipment_type: shape
@@ -7429,7 +7661,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id013
+        actions:
+        - {do: open, screen: cr101_faceplate, as: popup}
         label: CR-101 agitator
         blinkFill: '#f6c9c9'
         z: 25
@@ -7608,7 +7841,8 @@ screens:
         fill: '#ffffff'
         stroke: '#4a5059'
         strokeWidth: 1
-        actions: *id013
+        actions:
+        - {do: open, screen: cr101_faceplate, as: popup}
         label: TIC-101
         z: 36
     - equipment_id: c101_tic_tag
@@ -8116,7 +8350,8 @@ screens:
         strokeWidth: 1
         group: g_c101_fp
         label: Faceplate
-        actions: *id013
+        actions:
+        - {do: open, screen: cr101_faceplate, as: popup}
         z: 70
     - equipment_id: c101_fp_t
       equipment_type: text
@@ -8198,7 +8433,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr102_lt}, 0, 100)'}
         label: CR-102
-        actions: &id014
+        actions:
         - {do: open, screen: cr102_faceplate, as: popup}
         z: 76
     - equipment_id: c102_cone
@@ -8218,7 +8453,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-102
-        actions: *id014
+        actions:
+        - {do: open, screen: cr102_faceplate, as: popup}
         z: 77
     - equipment_id: c102_m
       equipment_type: shape
@@ -8245,7 +8481,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id014
+        actions:
+        - {do: open, screen: cr102_faceplate, as: popup}
         label: CR-102 agitator
         blinkFill: '#f6c9c9'
         z: 78
@@ -8424,7 +8661,8 @@ screens:
         fill: '#ffffff'
         stroke: '#4a5059'
         strokeWidth: 1
-        actions: *id014
+        actions:
+        - {do: open, screen: cr102_faceplate, as: popup}
         label: TIC-102
         z: 89
     - equipment_id: c102_tic_tag
@@ -8932,7 +9170,8 @@ screens:
         strokeWidth: 1
         group: g_c102_fp
         label: Faceplate
-        actions: *id014
+        actions:
+        - {do: open, screen: cr102_faceplate, as: popup}
         z: 123
     - equipment_id: c102_fp_t
       equipment_type: text
@@ -9014,7 +9253,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr103_lt}, 0, 100)'}
         label: CR-103
-        actions: &id015
+        actions:
         - {do: open, screen: cr103_faceplate, as: popup}
         z: 129
     - equipment_id: c103_cone
@@ -9034,7 +9273,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-103
-        actions: *id015
+        actions:
+        - {do: open, screen: cr103_faceplate, as: popup}
         z: 130
     - equipment_id: c103_m
       equipment_type: shape
@@ -9061,7 +9301,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id015
+        actions:
+        - {do: open, screen: cr103_faceplate, as: popup}
         label: CR-103 agitator
         blinkFill: '#f6c9c9'
         z: 131
@@ -9240,7 +9481,8 @@ screens:
         fill: '#ffffff'
         stroke: '#4a5059'
         strokeWidth: 1
-        actions: *id015
+        actions:
+        - {do: open, screen: cr103_faceplate, as: popup}
         label: TIC-103
         z: 142
     - equipment_id: c103_tic_tag
@@ -9748,7 +9990,8 @@ screens:
         strokeWidth: 1
         group: g_c103_fp
         label: Faceplate
-        actions: *id015
+        actions:
+        - {do: open, screen: cr103_faceplate, as: popup}
         z: 176
     - equipment_id: c103_fp_t
       equipment_type: text
@@ -9830,7 +10073,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr104_lt}, 0, 100)'}
         label: CR-104
-        actions: &id016
+        actions:
         - {do: open, screen: cr104_faceplate, as: popup}
         z: 182
     - equipment_id: c104_cone
@@ -9850,7 +10093,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-104
-        actions: *id016
+        actions:
+        - {do: open, screen: cr104_faceplate, as: popup}
         z: 183
     - equipment_id: c104_m
       equipment_type: shape
@@ -9877,7 +10121,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id016
+        actions:
+        - {do: open, screen: cr104_faceplate, as: popup}
         label: CR-104 agitator
         blinkFill: '#f6c9c9'
         z: 184
@@ -10056,7 +10301,8 @@ screens:
         fill: '#ffffff'
         stroke: '#4a5059'
         strokeWidth: 1
-        actions: *id016
+        actions:
+        - {do: open, screen: cr104_faceplate, as: popup}
         label: TIC-104
         z: 195
     - equipment_id: c104_tic_tag
@@ -10564,7 +10810,8 @@ screens:
         strokeWidth: 1
         group: g_c104_fp
         label: Faceplate
-        actions: *id016
+        actions:
+        - {do: open, screen: cr104_faceplate, as: popup}
         z: 229
     - equipment_id: c104_fp_t
       equipment_type: text
@@ -10646,7 +10893,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr105_lt}, 0, 100)'}
         label: CR-105
-        actions: &id017
+        actions:
         - {do: open, screen: cr105_faceplate, as: popup}
         z: 235
     - equipment_id: c105_cone
@@ -10666,7 +10913,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-105
-        actions: *id017
+        actions:
+        - {do: open, screen: cr105_faceplate, as: popup}
         z: 236
     - equipment_id: c105_m
       equipment_type: shape
@@ -10693,7 +10941,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id017
+        actions:
+        - {do: open, screen: cr105_faceplate, as: popup}
         label: CR-105 agitator
         blinkFill: '#f6c9c9'
         z: 237
@@ -10872,7 +11121,8 @@ screens:
         fill: '#ffffff'
         stroke: '#4a5059'
         strokeWidth: 1
-        actions: *id017
+        actions:
+        - {do: open, screen: cr105_faceplate, as: popup}
         label: TIC-105
         z: 248
     - equipment_id: c105_tic_tag
@@ -11380,7 +11630,8 @@ screens:
         strokeWidth: 1
         group: g_c105_fp
         label: Faceplate
-        actions: *id017
+        actions:
+        - {do: open, screen: cr105_faceplate, as: popup}
         z: 282
     - equipment_id: c105_fp_t
       equipment_type: text
@@ -11462,7 +11713,7 @@ screens:
         bindings:
           fillPercent: {kind: expr, expr: 'clamp({frac/cr106_lt}, 0, 100)'}
         label: CR-106
-        actions: &id018
+        actions:
         - {do: open, screen: cr106_faceplate, as: popup}
         z: 288
     - equipment_id: c106_cone
@@ -11482,7 +11733,8 @@ screens:
         stroke: '#4a5059'
         strokeWidth: 2
         label: CR-106
-        actions: *id018
+        actions:
+        - {do: open, screen: cr106_faceplate, as: popup}
         z: 289
     - equipment_id: c106_m
       equipment_type: shape
@@ -11509,7 +11761,8 @@ screens:
             cases:
             - {op: '>=', v: 1, out: '#c62828'}
             else: '#4a5059'
-        actions: *id018
+        actions:
+        - {do: open, screen: cr106_faceplate, as: popup}
         label: CR-106 agitator
         blinkFill: '#f6c9c9'
         z: 290
@@ -11688,7 +11941,8 @@ screens:
         fill: '#ffffff'
         stroke: '#4a5059'
         strokeWidth: 1
-        actions: *id018
+        actions:
+        - {do: open, screen: cr106_faceplate, as: popup}
         label: TIC-106
         z: 301
     - equipment_id: c106_tic_tag
@@ -12196,7 +12450,8 @@ screens:
         strokeWidth: 1
         group: g_c106_fp
         label: Faceplate
-        actions: *id018
+        actions:
+        - {do: open, screen: cr106_faceplate, as: popup}
         z: 335
     - equipment_id: c106_fp_t
       equipment_type: text
@@ -12518,7 +12773,7 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: &id019
+        actions:
         - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 24
@@ -12534,7 +12789,8 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 25
     - equipment_id: fa_pl0
@@ -12557,7 +12813,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 26
     - equipment_id: fa_pl1
@@ -12580,7 +12837,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 27
     - equipment_id: fa_pl2
@@ -12603,7 +12861,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 28
     - equipment_id: fa_pl3
@@ -12626,7 +12885,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 29
     - equipment_id: fa_pl4
@@ -12649,7 +12909,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 30
     - equipment_id: fa_pl5
@@ -12672,7 +12933,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 31
     - equipment_id: fa_pl6
@@ -12695,7 +12957,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 32
     - equipment_id: fa_pl7
@@ -12718,7 +12981,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 33
     - equipment_id: fa_pl8
@@ -12741,7 +13005,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 34
     - equipment_id: fa_pl9
@@ -12764,7 +13029,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 35
     - equipment_id: fa_pl10
@@ -12787,7 +13053,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 36
     - equipment_id: fa_pl11
@@ -12810,7 +13077,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 37
     - equipment_id: fa_pl12
@@ -12833,7 +13101,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 38
     - equipment_id: fa_pl13
@@ -12856,7 +13125,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 39
     - equipment_id: fa_pl14
@@ -12879,7 +13149,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 40
     - equipment_id: fa_pl15
@@ -12902,7 +13173,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         label: FP-201A
         z: 41
     - equipment_id: fa_prog_s1
@@ -13341,7 +13613,8 @@ screens:
         strokeWidth: 1
         group: g_fa_fp
         label: Faceplate
-        actions: *id019
+        actions:
+        - {do: open, screen: fp201a_faceplate, as: popup}
         z: 71
     - equipment_id: fa_fp_t
       equipment_type: text
@@ -13424,7 +13697,7 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: &id020
+        actions:
         - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 78
@@ -13440,7 +13713,8 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 79
     - equipment_id: fb_pl0
@@ -13463,7 +13737,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 80
     - equipment_id: fb_pl1
@@ -13486,7 +13761,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 81
     - equipment_id: fb_pl2
@@ -13509,7 +13785,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 82
     - equipment_id: fb_pl3
@@ -13532,7 +13809,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 83
     - equipment_id: fb_pl4
@@ -13555,7 +13833,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 84
     - equipment_id: fb_pl5
@@ -13578,7 +13857,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 85
     - equipment_id: fb_pl6
@@ -13601,7 +13881,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 86
     - equipment_id: fb_pl7
@@ -13624,7 +13905,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 87
     - equipment_id: fb_pl8
@@ -13647,7 +13929,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 88
     - equipment_id: fb_pl9
@@ -13670,7 +13953,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 89
     - equipment_id: fb_pl10
@@ -13693,7 +13977,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 90
     - equipment_id: fb_pl11
@@ -13716,7 +14001,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 91
     - equipment_id: fb_pl12
@@ -13739,7 +14025,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 92
     - equipment_id: fb_pl13
@@ -13762,7 +14049,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 93
     - equipment_id: fb_pl14
@@ -13785,7 +14073,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 94
     - equipment_id: fb_pl15
@@ -13808,7 +14097,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         label: FP-201B
         z: 95
     - equipment_id: fb_prog_s1
@@ -14247,7 +14537,8 @@ screens:
         strokeWidth: 1
         group: g_fb_fp
         label: Faceplate
-        actions: *id020
+        actions:
+        - {do: open, screen: fp201b_faceplate, as: popup}
         z: 125
     - equipment_id: fb_fp_t
       equipment_type: text
@@ -14330,7 +14621,7 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: &id021
+        actions:
         - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 132
@@ -14346,7 +14637,8 @@ screens:
         fill: '#d5d9de'
         stroke: '#4a5059'
         strokeWidth: 2
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 133
     - equipment_id: fc_pl0
@@ -14369,7 +14661,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 134
     - equipment_id: fc_pl1
@@ -14392,7 +14685,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 135
     - equipment_id: fc_pl2
@@ -14415,7 +14709,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 136
     - equipment_id: fc_pl3
@@ -14438,7 +14733,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 137
     - equipment_id: fc_pl4
@@ -14461,7 +14757,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 138
     - equipment_id: fc_pl5
@@ -14484,7 +14781,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 139
     - equipment_id: fc_pl6
@@ -14507,7 +14805,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 140
     - equipment_id: fc_pl7
@@ -14530,7 +14829,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 141
     - equipment_id: fc_pl8
@@ -14553,7 +14853,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 142
     - equipment_id: fc_pl9
@@ -14576,7 +14877,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 143
     - equipment_id: fc_pl10
@@ -14599,7 +14901,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 144
     - equipment_id: fc_pl11
@@ -14622,7 +14925,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 145
     - equipment_id: fc_pl12
@@ -14645,7 +14949,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 146
     - equipment_id: fc_pl13
@@ -14668,7 +14973,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 147
     - equipment_id: fc_pl14
@@ -14691,7 +14997,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 148
     - equipment_id: fc_pl15
@@ -14714,7 +15021,8 @@ screens:
             - {op: ==, v: 2, out: '#b9c3cf'}
             - {op: ==, v: 1, out: '#c9ab5a'}
             else: '#f5f6f8'
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         label: FP-201C
         z: 149
     - equipment_id: fc_prog_s1
@@ -15153,7 +15461,8 @@ screens:
         strokeWidth: 1
         group: g_fc_fp
         label: Faceplate
-        actions: *id021
+        actions:
+        - {do: open, screen: fp201c_faceplate, as: popup}
         z: 179
     - equipment_id: fc_fp_t
       equipment_type: text
@@ -17252,13 +17561,13 @@ screens:
         bindings:
           fill:
             kind: map
-            expr: '({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#c62828'}
             - {op: '>=', v: 1, out: '#e0a526'}
             else: '#ffffff'
-          blink: {kind: expr, expr: '(({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 14.0) ? 1 :
-              0)) >= 2'}
+          blink: {kind: expr, expr: '(({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 8.0) ? 1 : 0))
+              >= 2'}
         z: 19
     - equipment_id: an0_t
       equipment_type: text
@@ -17273,7 +17582,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#1f2328'
@@ -17293,7 +17602,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr101_tic_pv} >= 82.0) ? 2 : (({frac/cr101_tic_pv} >= 75.0 || {frac/cr101_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#5b636e'
@@ -17583,13 +17892,13 @@ screens:
         bindings:
           fill:
             kind: map
-            expr: '({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#c62828'}
             - {op: '>=', v: 1, out: '#e0a526'}
             else: '#ffffff'
-          blink: {kind: expr, expr: '(({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 14.0) ? 1 :
-              0)) >= 2'}
+          blink: {kind: expr, expr: '(({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 8.0) ? 1 : 0))
+              >= 2'}
         z: 34
     - equipment_id: an5_t
       equipment_type: text
@@ -17604,7 +17913,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#1f2328'
@@ -17624,7 +17933,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr102_tic_pv} >= 82.0) ? 2 : (({frac/cr102_tic_pv} >= 75.0 || {frac/cr102_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#5b636e'
@@ -17914,13 +18223,13 @@ screens:
         bindings:
           fill:
             kind: map
-            expr: '({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#c62828'}
             - {op: '>=', v: 1, out: '#e0a526'}
             else: '#ffffff'
-          blink: {kind: expr, expr: '(({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 14.0) ? 1 :
-              0)) >= 2'}
+          blink: {kind: expr, expr: '(({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 8.0) ? 1 : 0))
+              >= 2'}
         z: 49
     - equipment_id: an10_t
       equipment_type: text
@@ -17935,7 +18244,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#1f2328'
@@ -17955,7 +18264,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr103_tic_pv} >= 82.0) ? 2 : (({frac/cr103_tic_pv} >= 75.0 || {frac/cr103_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#5b636e'
@@ -18245,13 +18554,13 @@ screens:
         bindings:
           fill:
             kind: map
-            expr: '({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#c62828'}
             - {op: '>=', v: 1, out: '#e0a526'}
             else: '#ffffff'
-          blink: {kind: expr, expr: '(({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 14.0) ? 1 :
-              0)) >= 2'}
+          blink: {kind: expr, expr: '(({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 8.0) ? 1 : 0))
+              >= 2'}
         z: 64
     - equipment_id: an15_t
       equipment_type: text
@@ -18266,7 +18575,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#1f2328'
@@ -18286,7 +18595,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr104_tic_pv} >= 82.0) ? 2 : (({frac/cr104_tic_pv} >= 75.0 || {frac/cr104_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#5b636e'
@@ -18576,13 +18885,13 @@ screens:
         bindings:
           fill:
             kind: map
-            expr: '({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#c62828'}
             - {op: '>=', v: 1, out: '#e0a526'}
             else: '#ffffff'
-          blink: {kind: expr, expr: '(({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 14.0) ? 1 :
-              0)) >= 2'}
+          blink: {kind: expr, expr: '(({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 8.0) ? 1 : 0))
+              >= 2'}
         z: 79
     - equipment_id: an20_t
       equipment_type: text
@@ -18597,7 +18906,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#1f2328'
@@ -18617,7 +18926,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr105_tic_pv} >= 82.0) ? 2 : (({frac/cr105_tic_pv} >= 75.0 || {frac/cr105_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#5b636e'
@@ -18907,13 +19216,13 @@ screens:
         bindings:
           fill:
             kind: map
-            expr: '({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#c62828'}
             - {op: '>=', v: 1, out: '#e0a526'}
             else: '#ffffff'
-          blink: {kind: expr, expr: '(({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 14.0) ? 1 :
-              0)) >= 2'}
+          blink: {kind: expr, expr: '(({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 8.0) ? 1 : 0))
+              >= 2'}
         z: 94
     - equipment_id: an25_t
       equipment_type: text
@@ -18928,7 +19237,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#1f2328'
@@ -18948,7 +19257,7 @@ screens:
         bindings:
           color:
             kind: map
-            expr: '({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 14.0) ? 1 : 0)'
+            expr: '({frac/cr106_tic_pv} >= 82.0) ? 2 : (({frac/cr106_tic_pv} >= 75.0 || {frac/cr106_tic_pv} <= 8.0) ? 1 : 0)'
             cases:
             - {op: '>=', v: 2, out: '#ffffff'}
             else: '#5b636e'
@@ -27294,7 +27603,7 @@ recipes:
   version: 1
   description: Lower final temperature and a longer hold for a softer olein.
   values: {rcp_heat_temp: 70, rcp_cool1_end: 36, rcp_final_temp: 18, rcp_cool1_min: 150, rcp_cool2_min: 300, rcp_hold_min: 180, rcp_agit_rpm: 20,
-    rcp_squeeze_bar: 16, rcp_squeeze_min: 14, rcp_blow_min: 4, rcp_number: 2}
+    rcp_squeeze_bar: 15.5, rcp_squeeze_min: 14, rcp_blow_min: 4, rcp_number: 2}
 - name: Super olein IV 64, second stage
   category: Dry fractionation
   device_id: internal

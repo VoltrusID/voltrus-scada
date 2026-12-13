@@ -134,6 +134,88 @@ pub fn register_value(spec: &serde_json::Value, t: f64) -> f64 {
     if lo <= hi { value.clamp(lo, hi) } else { value }
 }
 
+/// A number of a [`REGISTERS_SIM`] spec that follows other tags: an object
+/// `{"tag": "internal/rcp_final_temp", "or": 20.5}` (the tag's value) or
+/// `{"expr": "{internal/rcp_feed_tph} * 0.95", "or": 23.8}` (an expression of
+/// tag refs, as in calculated tags). `or` is used while a tag has no value or
+/// the expression fails. A recipe loaded into internal tags so moves the
+/// simulated plant: a new final temperature bends the cooling curve from the
+/// next poll on. Durations can be bound too, but a waveform runs on the wall
+/// clock, so a new duration moves the program to another point of its cycle.
+fn binding(v: &serde_json::Value) -> Option<(&serde_json::Value, f64)> {
+    let m = v.as_object()?;
+    if m.contains_key("wave") {
+        return None;
+    }
+    let or = m.get("or").and_then(|x| x.as_f64()).unwrap_or(0.0);
+    if let Some(t) = m.get("tag").filter(|t| t.is_string()) {
+        return Some((t, or));
+    }
+    m.get("expr").filter(|e| e.is_string()).map(|e| (e, or))
+}
+
+/// The tag refs a spec's bindings read (see [`resolve_bindings`]).
+pub fn binding_refs(spec: &serde_json::Value, out: &mut Vec<String>) {
+    if let Some((b, _)) = binding(spec) {
+        let s = b.as_str().unwrap_or_default();
+        if spec.get("tag").is_some() {
+            out.push(s.to_string());
+        } else {
+            let mut rest = s;
+            while let Some(i) = rest.find('{') {
+                let Some(j) = rest[i..].find('}') else { break };
+                out.push(rest[i + 1..i + j].trim().to_string());
+                rest = &rest[i + j + 1..];
+            }
+        }
+        return;
+    }
+    match spec {
+        serde_json::Value::Array(a) => a.iter().for_each(|x| binding_refs(x, out)),
+        serde_json::Value::Object(m) => m.values().for_each(|x| binding_refs(x, out)),
+        _ => {}
+    }
+}
+
+/// `spec` with every binding replaced by its number, from `values` (tag ref →
+/// value). `None` when the spec has no binding (use it as it is).
+pub fn resolve_bindings(
+    spec: &serde_json::Value,
+    values: &HashMap<String, f64>,
+) -> Option<serde_json::Value> {
+    fn walk(
+        v: &serde_json::Value,
+        values: &HashMap<String, f64>,
+        hit: &mut bool,
+    ) -> serde_json::Value {
+        if let Some((b, or)) = binding(v) {
+            *hit = true;
+            let s = b.as_str().unwrap_or_default();
+            let x = if v.get("tag").is_some() {
+                values.get(s).copied()
+            } else {
+                crate::expression::evaluate(s, values).ok()
+            };
+            let x = x.filter(|x| x.is_finite()).unwrap_or(or);
+            return serde_json::json!(x);
+        }
+        match v {
+            serde_json::Value::Array(a) => {
+                serde_json::Value::Array(a.iter().map(|x| walk(x, values, hit)).collect())
+            }
+            serde_json::Value::Object(m) => serde_json::Value::Object(
+                m.iter()
+                    .map(|(k, x)| (k.clone(), walk(x, values, hit)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    let mut hit = false;
+    let out = walk(spec, values, &mut hit);
+    hit.then_some(out)
+}
+
 /// Unix time in seconds, the clock of [`REGISTERS_SIM`] waveforms.
 pub fn wall_clock() -> f64 {
     std::time::SystemTime::now()
@@ -328,6 +410,35 @@ mod tests {
             let v = register_value(&olein, t + 60.0);
             assert!((22.8 * 0.97..=22.8 * 1.03).contains(&v), "{v}");
         }
+    }
+
+    #[test]
+    fn register_values_can_follow_tags() {
+        let spec = serde_json::json!({"wave": "sequence", "segments": [
+            [10, 70, {"tag": "internal/final", "or": 20}],
+            {"d": 10, "from": {"tag": "internal/final", "or": 20}, "to": {"expr": "{internal/final} - 1", "or": 19}}
+        ], "noise": 0});
+        let mut refs = vec![];
+        binding_refs(&spec, &mut refs);
+        assert_eq!(
+            refs,
+            vec!["internal/final", "internal/final", "internal/final"]
+        );
+        // No value yet: the defaults.
+        let r = resolve_bindings(&spec, &HashMap::new()).unwrap();
+        assert_eq!(register_value(&r, 10.0), 20.0);
+        assert_eq!(register_value(&r, 19.999).round(), 19.0);
+        // A recipe value moves the curve.
+        let vals = HashMap::from([("internal/final".to_string(), 12.0)]);
+        let r = resolve_bindings(&spec, &vals).unwrap();
+        assert_eq!(register_value(&r, 10.0), 12.0);
+        assert!((register_value(&r, 19.999) - 11.0).abs() < 0.01);
+        // A spec with no binding is left alone; a wave object is not a binding.
+        let plain = serde_json::json!({"wave": "constant", "value": 3});
+        assert!(resolve_bindings(&plain, &vals).is_none());
+        let classic = serde_json::json!({"wave": "sinusoidal", "center": {"tag": "internal/final", "or": 1}, "amplitude": 0, "period_sec": 60});
+        let r = resolve_bindings(&classic, &vals).unwrap();
+        assert_eq!(register_value(&r, 0.0), 12.0);
     }
 
     #[test]

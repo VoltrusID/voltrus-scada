@@ -44,9 +44,13 @@ describe('WidgetShell at runtime', () => {
     const w = inst('w', config)
     const { rerender } = render(shell(w, values(0, 25)))
     const box = () => screen.getByTestId('probe-w').closest('.react-draggable') as HTMLElement
-    expect(box().style.display).toBe('none')
+    expect(box().style.visibility).toBe('hidden')
+    expect(box().style.pointerEvents).toBe('none')
+    // Laid out while hidden, so react-rnd places it right when it shows.
+    expect(box().style.display).toBe('flex')
     expect(box().style.opacity).toBe('0.5')
     rerender(shell(w, values(1, 80)))
+    expect(box().style.visibility).toBe('')
     expect(box().style.display).toBe('flex')
     expect(box().style.opacity).toBe('1')
   })

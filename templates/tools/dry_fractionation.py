@@ -122,6 +122,29 @@ def steps_of(program, values):
     return [[d, v, v] for (_, d), v in zip(program, values)]
 
 
+# Recipe values the simulation follows (internal tags): a loaded recipe moves
+# the temperatures of the program, the agitator speed and the squeeze pressure.
+# Step times stay fixed: the program runs on the wall clock, so a new duration
+# would jump every crystalliser to another point of its batch.
+def rv(key, default):
+    return {'tag': f'internal/{key}', 'or': default}
+
+
+def rx(e, default):
+    return {'expr': e, 'or': default}
+
+
+HEAT = rv('rcp_heat_temp', 70)
+COOL1 = rv('rcp_cool1_end', 38)
+FINAL = rv('rcp_final_temp', 20.5)
+AGIT = rv('rcp_agit_rpm', 22)
+SQUEEZE = rv('rcp_squeeze_bar', 15.0)
+
+
+def final_plus(dx):
+    return rx(f'{{internal/rcp_final_temp}} + {dx}', round(20.5 + dx, 2))
+
+
 # Crystallisers ---------------------------------------------------------------
 CR_SEQ = {}
 for i, n in enumerate(CRS):
@@ -151,13 +174,14 @@ for i, n in enumerate(CRS):
         batch=tag(f'{u}_batch', f'CR-{n} batch number', '', 0, 999999, path=f'{p}/batch', decimals=0,
                   sim_spec={'wave': 'count', 'period': CR_T, 'epoch': EPOCH, 'phase': ph, 'start': 1}),
         pv=tag(f'{u}_tic_pv', f'TIC-{n} oil temperature', '°C', 0, 90, path=f'{p}/tic/pv', history=0.2,
-               sim_spec=seq([[d[0], 62, 64.5], [d[1], 64.5, 70], [d[2], 70, 38, 'exp'], [d[3], 38, 21, 'exp'],
-                             [d[4], 21, 20.6], [d[5], 20.6, 21.2]], ph, noise=0.08),
-               alarm={'warn': 75.0, 'crit': 82.0, 'low_warn': 14.0, 'deadband': 0.5, 'on_delay_secs': 5,
+               sim_spec=seq([[d[0], 62, 64.5], [d[1], 64.5, HEAT], [d[2], HEAT, COOL1, 'exp'],
+                             [d[3], COOL1, final_plus(0.5), 'exp'], [d[4], final_plus(0.5), final_plus(0.1)],
+                             [d[5], final_plus(0.1), final_plus(0.7)]], ph, noise=0.08),
+               alarm={'warn': 75.0, 'crit': 82.0, 'low_warn': 8.0, 'deadband': 0.5, 'on_delay_secs': 5,
                       'action': 'Check the hot-water valve and the TIC in manual; stop heating if the temperature still rises.'}),
         sp=tag(f'{u}_tic_sp', f'TIC-{n} setpoint (program)', '°C', 0, 90, path=f'{p}/tic/sp', history=0.2,
-               sim_spec=seq([[d[0], 65, 65], [d[1], 70, 70], [d[2], 70, 38], [d[3], 38, 20.5], [d[4], 20.5, 20.5],
-                             [d[5], 20.5, 20.5]], ph)),
+               sim_spec=seq([[d[0], 65, 65], [d[1], HEAT, HEAT], [d[2], HEAT, COOL1], [d[3], COOL1, FINAL],
+                             [d[4], FINAL, FINAL], [d[5], FINAL, FINAL]], ph)),
         cv=tag(f'{u}_tic_cv', f'TIC-{n} water valve output', '%', 0, 100, path=f'{p}/tic/cv', decimals=0, history=1.0,
                sim_spec=seq([[d[0], 0, 0], [d[1], 65, 40], [d[2], 90, 45], [d[3], 95, 55], [d[4], 35, 30],
                              [d[5], 20, 20]], ph, noise=1.5, min=0, max=100)),
@@ -171,7 +195,8 @@ for i, n in enumerate(CRS):
                       'action': 'Stop the feed pump P-101; check the level transmitter and the fill valve.'}),
         rpm=tag(f'{u}_agit_rpm', f'CR-{n} agitator speed', 'rpm', 0, 60, path=f'{p}/agitator/speed', decimals=0,
                 history=0.5,
-                sim_spec=seq([[d[0], 10, 35], [d[1], 35, 35], [d[2], 35, 28], [d[3], 28, 22], [d[4], 18, 18],
+                sim_spec=seq([[d[0], 10, 35], [d[1], 35, 35], [d[2], 35, 28], [d[3], 28, AGIT],
+                              [d[4], rx('{internal/rcp_agit_rpm} - 4', 18), rx('{internal/rcp_agit_rpm} - 4', 18)],
                               [d[5], 12, 12]], ph, noise=0.2)),
         amps=tag(f'{u}_agit_a', f'CR-{n} agitator current', 'A', 0, 40, path=f'{p}/agitator/current', history=0.3,
                  sim_spec=seq([[d[0], 6, 14], [d[1], 14, 14], [d[2], 14, 17], [d[3], 17, 21], [d[4], 19, 19],
@@ -212,7 +237,7 @@ for k, x in enumerate(PRESSES):
     start = (k * CR_STAGGER + sum(s for _, s in CR_STEPS[:5])) % FP_T   # the crystalliser's filtration start
     ph = -start
     d = [s for _, s in FP_STEPS]
-    sq_peak = 15.0
+    sq_peak = SQUEEZE
     FP[x] = dict(
         name=name,
         step=tag(f'{u}_step', f'{name} step', '', 0, 5, path=f'{p}/step', decimals=0,
@@ -366,7 +391,7 @@ RECIPES = [
           rcp_agit_rpm=22, rcp_squeeze_bar=15, rcp_squeeze_min=12, rcp_blow_min=4)),
     ('Olein IV 58, single stage', 2, 'Lower final temperature and a longer hold for a softer olein.',
      dict(rcp_heat_temp=70, rcp_cool1_end=36, rcp_final_temp=18, rcp_cool1_min=150, rcp_cool2_min=300, rcp_hold_min=180,
-          rcp_agit_rpm=20, rcp_squeeze_bar=16, rcp_squeeze_min=14, rcp_blow_min=4)),
+          rcp_agit_rpm=20, rcp_squeeze_bar=15.5, rcp_squeeze_min=14, rcp_blow_min=4)),
     ('Super olein IV 64, second stage', 3, 'Second fractionation of IV 56 olein; slow cooling, long hold.',
      dict(rcp_heat_temp=50, rcp_cool1_end=25, rcp_final_temp=12, rcp_cool1_min=120, rcp_cool2_min=420, rcp_hold_min=360,
           rcp_agit_rpm=16, rcp_squeeze_bar=12, rcp_squeeze_min=15, rcp_blow_min=3)),
@@ -980,11 +1005,18 @@ HEADER = """\
 # `dry-fractionation`), time-compressed: a crystalliser batch takes 36 minutes.
 """
 
+class NoAliases(yaml.SafeDumper):
+    """Write a shared value out each time (no &anchors in the project file)."""
+
+    def ignore_aliases(self, data):
+        return True
+
+
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, 'w') as fh:
         fh.write(HEADER)
-        yaml.safe_dump(doc, fh, sort_keys=False, allow_unicode=True, width=140, default_flow_style=None)
+        yaml.dump(doc, fh, Dumper=NoAliases, sort_keys=False, allow_unicode=True, width=140, default_flow_style=None)
     n_rows = sum(len(s.rows) for s in screens)
     print(f'{out}: {len(tags)} tags, {len(registers)} registers, {len(screens)} screens, {n_rows} parts')
