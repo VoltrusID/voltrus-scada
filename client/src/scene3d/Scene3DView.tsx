@@ -18,6 +18,7 @@ import { kpiLive, modelLive, pipeLive, sceneOf, type Camera, type ModelLive, typ
 import { EquipmentModel } from './models'
 import { Pipe3D } from './Pipes'
 import { M, STATE, stateColor } from './materials'
+import { leaderEnd, placeLabels, type LabelIn, type Offset, type Rect } from '../scada2/labelLayout'
 
 // The runtime of a 3D screen (scada2/scene3d.ts): the plant to orbit, live
 // from the same bindings as the 2D parts. Clicking a model runs its actions,
@@ -128,6 +129,9 @@ function SceneCanvasView({ rows, screenName, area, isAdmin }: Props) {
   const [selected, setSelected] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const [labels, setLabels] = useState(true)
+  const labelReg = useMemo<LabelRegistry>(() => new Map(), [])
+  const [crowded, setCrowded] = useState(0)
+  const overlay = useRef<HTMLDivElement>(null)
   const [orbit, setOrbit] = useState(false)
   const [goal, setGoal] = useState<CameraGoal | null>(null)
   const [dpr, setDpr] = useState(1.5)
@@ -200,17 +204,19 @@ function SceneCanvasView({ rows, screenName, area, isAdmin }: Props) {
           maxPolarAngle={1.47} minDistance={2} maxDistance={shadow * 5} autoRotate={orbit} autoRotateSpeed={0.4} />
         <CameraRig goal={goal} onArrive={arrive} />
         <Probe into={probe} scene={scene} />
+        {labels && <LabelLayout reg={labelReg} overlay={overlay} onCrowded={setCrowded} />}
         {scene.areas.map(a => <AreaPad key={a.id} a={a} />)}
         <LivePipes scene={scene} />
         {scene.models.map(m => (
-          <LiveModel key={m.id} m={m} selected={selected === m.id} hovered={hovered === m.id} labels={labels} labelRange={scene.labelRange}
+          <LiveModel key={m.id} m={m} selected={selected === m.id} hovered={hovered === m.id} labels={labels} labelRange={scene.labelRange} labelReg={labelReg}
             onSelect={setSelected} onHover={setHovered} />
         ))}
       </Canvas>
 
+      <div ref={overlay} style={{ display: 'contents' }}>
       {/* Title and key figures */}
       <div style={{ position: 'absolute', zIndex: 20, top: 12, left: 14, right: 14, display: 'flex', alignItems: 'flex-start', gap: 12, pointerEvents: 'none' }}>
-        <div style={{ ...PANEL, padding: '8px 12px' }}>
+        <div data-scene3d-ui style={{ ...PANEL, padding: '8px 12px' }}>
           <div style={{ fontSize: 16, fontWeight: 700, color: INK }}>{scene.title}</div>
           <div style={{ marginTop: 3, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: MUTED }}>
             <span style={{ width: 7, height: 7, borderRadius: 4, background: STATE.running }} /> live · {scene.models.length} assets · {scene.pipes.length} pipe runs
@@ -221,7 +227,7 @@ function SceneCanvasView({ rows, screenName, area, isAdmin }: Props) {
       </div>
 
       {/* Camera presets, links to the 2D screens, view toggles */}
-      <div style={{ position: 'absolute', zIndex: 20, left: 14, top: 84, display: 'flex', flexDirection: 'column', gap: 4, width: 210 }}>
+      <div data-scene3d-ui style={{ position: 'absolute', zIndex: 20, left: 14, top: 84, display: 'flex', flexDirection: 'column', gap: 4, width: 210 }}>
         <div style={{ display: 'flex', gap: 4 }}>
           <NavBtn active={current === ''} onClick={() => flyTo(scene.camera, '')} testId="scene3d-area-overview">Plant overview</NavBtn>
           {scene.screen && <NavBtn small onClick={() => host?.open(scene.screen, 'replace')} title="Open the 2D plant overview" testId="scene3d-2d-overview">2D</NavBtn>}
@@ -233,15 +239,19 @@ function SceneCanvasView({ rows, screenName, area, isAdmin }: Props) {
           </div>
         ))}
         <div style={{ height: 6 }} />
-        <NavBtn active={labels} onClick={() => setLabels(v => !v)}>Value labels</NavBtn>
+        <NavBtn active={labels} onClick={() => setLabels(v => !v)}
+          title={labels && crowded ? `${crowded} labels have no room at this zoom: hover or click the equipment to see them, or zoom in` : undefined}>
+          Value labels{labels && crowded > 0 && <span style={{ fontWeight: 500, opacity: 0.75 }}> · {crowded} on hover</span>}
+        </NavBtn>
         <NavBtn active={orbit} onClick={() => setOrbit(v => !v)} testId="scene3d-orbit">Auto orbit</NavBtn>
         {isAdmin && <NavBtn onClick={copyView} title="Copy this camera for an area's camera preset">Copy camera</NavBtn>}
       </div>
 
-      <div style={{ position: 'absolute', zIndex: 20, left: 14, bottom: 12, display: 'flex', gap: 12, padding: '6px 10px', ...PANEL, fontSize: 11, color: MUTED }}>
+      <div data-scene3d-ui style={{ position: 'absolute', zIndex: 20, left: 14, bottom: 12, display: 'flex', gap: 12, padding: '6px 10px', ...PANEL, fontSize: 11, color: MUTED }}>
         <StateLegend models={scene.models} />
         <Legend color="#4f86c6">Flow</Legend>
         <span style={{ color: '#7b838c' }}>Drag to orbit · scroll to zoom · click equipment</span>
+      </div>
       </div>
     </>
   )
@@ -281,8 +291,9 @@ function Probe({ into, scene }: { into: React.MutableRefObject<{ camera: THREE.C
 }
 
 /** One model, subscribed to its own tags only. */
-const LiveModel = memo(function LiveModel({ m, selected, hovered, labels, labelRange, onSelect, onHover }: {
-  m: SceneModel; selected: boolean; hovered: boolean; labels: boolean; labelRange: number; onSelect: (id: string | null) => void; onHover: (id: string | null) => void
+const LiveModel = memo(function LiveModel({ m, selected, hovered, labels, labelRange, labelReg, onSelect, onHover }: {
+  m: SceneModel; selected: boolean; hovered: boolean; labels: boolean; labelRange: number; labelReg: LabelRegistry
+  onSelect: (id: string | null) => void; onHover: (id: string | null) => void
 }) {
   const { read, statusOf } = useLive()
   const activate = useActivate()
@@ -307,7 +318,8 @@ const LiveModel = memo(function LiveModel({ m, selected, hovered, labels, labelR
       )}
       {(live.alarm || live.state === 'fault') && <AlarmPulse radius={ring} y={m.elev} crit={live.alarm === 'crit' || live.state === 'fault'} />}
       {labels && (live.label || live.value) && (
-        <ValueLabel live={live} y={top + 0.45} range={typeof m.row.config?.labelRange === 'number' ? m.row.config.labelRange : labelRange} />
+        <ValueLabel id={m.id} reg={labelReg} pinned={selected || hovered} live={live} y={top + 0.45}
+          range={typeof m.row.config?.labelRange === 'number' ? m.row.config.labelRange : labelRange} />
       )}
     </group>
   )
@@ -334,32 +346,161 @@ function AlarmPulse({ radius, y, crit }: { radius: number; y: number; crit: bool
   )
 }
 
-/** Label over a model: tag, value lines, alarm-coloured; hidden when the camera is far away (`labelRange`, m). */
-function ValueLabel({ live, y, range }: { live: ModelLive; y: number; range: number }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const anchor = useRef<THREE.Group>(null)
-  const here = useMemo(() => new THREE.Vector3(), [])
-  const shown = useRef(true)
-  useFrame(({ camera }) => {
-    const el = ref.current, g = anchor.current
-    if (!el || !g) return
-    g.getWorldPosition(here)
-    const on = camera.position.distanceTo(here) < range
-    if (on !== shown.current) { shown.current = on; el.style.display = on ? 'flex' : 'none' }
+// ── Value labels ──
+// Each label registers itself; one LabelLayout pass per frame projects the
+// anchors, places the labels so none overlap (scada2/labelLayout.ts) and
+// writes the offsets, leader lines and visibility straight to the DOM.
+
+interface LabelEntry {
+  id: string
+  anchor: THREE.Object3D | null
+  box: HTMLDivElement | null
+  line: SVGLineElement | null
+  dot: SVGCircleElement | null
+  w: number
+  h: number
+  range: number
+  pinned: boolean
+  /** 2 critical, 1 warning, 0 none: alarms win the best spots. */
+  alarm: number
+  shown: boolean
+  target: Offset
+  cur: Offset
+  out: string
+}
+type LabelRegistry = Map<string, LabelEntry>
+
+function LabelLayout({ reg, overlay, onCrowded }: {
+  reg: LabelRegistry; overlay: React.RefObject<HTMLDivElement | null>; onCrowded: (n: number) => void
+}) {
+  const size = useThree(s => s.size)
+  const gl = useThree(s => s.gl)
+  const v = useMemo(() => new THREE.Vector3(), [])
+  const ui = useRef<{ at: number; rects: Rect[] }>({ at: -1, rects: [] })
+  const crowded = useRef(-1)
+  useEffect(() => () => onCrowded(0), [onCrowded])
+  useEffect(() => {
+    const w = window as any
+    // For scripts and tests: where each label is and whether it is shown.
+    w.__voltrusScene3dLabels = () => [...reg.values()].map(e => ({ id: e.id, shown: e.shown, dx: Math.round(e.target.dx), dy: Math.round(e.target.dy), w: e.w, h: e.h }))
+    return () => { delete w.__voltrusScene3dLabels }
+  }, [reg])
+  useFrame(({ camera, clock }, dt) => {
+    // Panels over the canvas (title, key figures, area buttons, legend), re-read twice a second.
+    if (clock.elapsedTime - ui.current.at > 0.5 || ui.current.at < 0) {
+      ui.current.at = clock.elapsedTime
+      const c = gl.domElement.getBoundingClientRect()
+      ui.current.rects = [...(overlay.current?.querySelectorAll('[data-scene3d-ui]') ?? [])].map(el => {
+        const r = el.getBoundingClientRect()
+        return { x0: r.left - c.left, y0: r.top - c.top, x1: r.right - c.left, y1: r.bottom - c.top }
+      })
+    }
+    const items: LabelIn[] = []
+    for (const e of reg.values()) {
+      if (!e.anchor || !e.box || !e.w) continue
+      e.anchor.getWorldPosition(v)
+      const dist = camera.position.distanceTo(v)
+      v.project(camera)
+      const onScreen = v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1
+      if (!onScreen || (dist > e.range && !e.pinned)) continue
+      items.push({
+        id: e.id, x: ((v.x + 1) / 2) * size.width, y: ((1 - v.y) / 2) * size.height, w: e.w, h: e.h,
+        // Alarms first, then labels already shown (steady while orbiting), then the nearest.
+        priority: e.alarm * 1000 + (e.shown ? 40 : 0) - dist,
+        pinned: e.pinned, prev: e.shown ? e.target : null,
+      })
+    }
+    const placed = placeLabels(items, { width: size.width, height: size.height, reserved: ui.current.rects })
+    const k = 1 - Math.exp(-dt * 14)
+    let hidden = 0
+    for (const e of reg.values()) {
+      const p = placed.get(e.id)
+      if (p && !p.shown) hidden++
+      const show = !!p?.shown
+      if (show) {
+        if (!e.shown) e.cur = { dx: p!.dx, dy: p!.dy }
+        else e.cur = { dx: e.cur.dx + (p!.dx - e.cur.dx) * k, dy: e.cur.dy + (p!.dy - e.cur.dy) * k }
+        e.target = { dx: p!.dx, dy: p!.dy }
+      }
+      e.shown = show
+      if (!e.box) continue
+      const end = show ? leaderEnd(e.cur, e.w, e.h) : null
+      const out = `${show}|${e.cur.dx.toFixed(1)}|${e.cur.dy.toFixed(1)}|${end ? `${end.dx.toFixed(1)},${end.dy.toFixed(1)}` : ''}`
+      if (out === e.out) continue
+      e.out = out
+      e.box.style.transform = `translate(${e.cur.dx.toFixed(1)}px,${e.cur.dy.toFixed(1)}px) translate(-50%,-50%)`
+      e.box.style.opacity = show ? '1' : '0'
+      e.box.style.visibility = show ? 'visible' : 'hidden'
+      if (e.line && e.dot) {
+        e.line.setAttribute('x2', end ? end.dx.toFixed(1) : '0')
+        e.line.setAttribute('y2', end ? end.dy.toFixed(1) : '0')
+        const vis = end ? '1' : '0'
+        e.line.style.opacity = vis
+        e.dot.style.opacity = vis
+      }
+    }
+    if (hidden !== crowded.current) { crowded.current = hidden; onCrowded(hidden) }
   })
+  return null
+}
+
+/**
+ * Label over a model: tag, value lines, alarm-coloured. Hidden when the camera
+ * is far away (`labelRange`, m) and, when labels crowd, placed off its anchor
+ * with a leader line, or hidden until the model is hovered or selected.
+ */
+function ValueLabel({ id, reg, pinned, live, y, range }: { id: string; reg: LabelRegistry; pinned: boolean; live: ModelLive; y: number; range: number }) {
+  const anchor = useRef<THREE.Group>(null)
   const alarm = live.alarm ?? (live.state === 'fault' ? 'crit' : null)
+  const entry = useMemo<LabelEntry>(() => ({
+    id, anchor: null, box: null, line: null, dot: null, w: 0, h: 0, range, pinned, alarm: 0,
+    shown: false, target: { dx: 0, dy: 0 }, cur: { dx: 0, dy: 0 }, out: '',
+  }), [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  entry.range = range
+  entry.pinned = pinned
+  entry.alarm = alarm === 'crit' ? 2 : alarm === 'warn' ? 1 : 0
+  // The label's DOM lives in the Html portal's own root, mounted after this
+  // component: callback refs hand the nodes over when they exist.
+  const ro = useRef<ResizeObserver | null>(null)
+  const boxRef = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect()
+    ro.current = null
+    entry.box = el
+    entry.out = ''
+    if (!el) return
+    const measure = () => { entry.w = el.offsetWidth; entry.h = el.offsetHeight; entry.out = '' }
+    measure()
+    ro.current = new ResizeObserver(measure)
+    ro.current.observe(el)
+  }, [entry])
+  const lineRef = useCallback((el: SVGLineElement | null) => { entry.line = el }, [entry])
+  const dotRef = useCallback((el: SVGCircleElement | null) => { entry.dot = el }, [entry])
+  useEffect(() => {
+    entry.anchor = anchor.current
+    reg.set(id, entry)
+    return () => { if (reg.get(id) === entry) reg.delete(id) }
+  }, [id, reg, entry])
+  useEffect(() => () => ro.current?.disconnect(), [])
   const border = alarm === 'crit' ? STATE.fault : alarm === 'warn' ? STATE.warn : '#c4c9cf'
   return (
     <group ref={anchor} position={[0, y, 0]}>
-    <Html center zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
-      <div ref={ref} className={alarm === 'crit' ? 'hmi-blink' : undefined} style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '3px 7px', borderRadius: 4, whiteSpace: 'nowrap',
-        background: 'rgba(255,255,255,.92)', border: `1px solid ${border}`, borderLeft: `3px solid ${live.state === 'idle' ? border : stateColor(live.state)}`,
-        boxShadow: '0 2px 6px rgba(31,35,40,.15)', fontFamily: 'Inter, sans-serif',
-      }}>
-        {live.label && <div style={{ fontSize: 11, fontWeight: 700, color: INK, letterSpacing: '.02em' }}>{live.label}</div>}
-        {live.value && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: alarm ? border : INK }}>{live.value}</div>}
-        {live.value2 && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: MUTED }}>{live.value2}</div>}
+    <Html zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+      <div style={{ position: 'relative', width: 0, height: 0 }}>
+        <svg width={1} height={1} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
+          <line ref={lineRef} x1={0} y1={0} x2={0} y2={0} stroke={MUTED} strokeWidth={1.25} style={{ opacity: 0 }} />
+          <circle ref={dotRef} r={2.5} fill={MUTED} style={{ opacity: 0 }} />
+        </svg>
+        <div ref={boxRef} className={alarm === 'crit' ? 'hmi-blink' : undefined} style={{
+          position: 'absolute', left: 0, top: 0, width: 'max-content', visibility: 'hidden', opacity: 0, transform: 'translate(-50%,-50%)',
+          transition: 'opacity .18s, visibility .18s',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '3px 7px', borderRadius: 4, whiteSpace: 'nowrap',
+          background: 'rgba(255,255,255,.92)', border: `1px solid ${border}`, borderLeft: `3px solid ${live.state === 'idle' ? border : stateColor(live.state)}`,
+          boxShadow: '0 2px 6px rgba(31,35,40,.15)', fontFamily: 'Inter, sans-serif',
+        }}>
+          {live.label && <div style={{ fontSize: 11, fontWeight: 700, color: INK, letterSpacing: '.02em' }}>{live.label}</div>}
+          {live.value && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: alarm ? border : INK }}>{live.value}</div>}
+          {live.value2 && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: MUTED }}>{live.value2}</div>}
+        </div>
       </div>
     </Html>
     </group>
@@ -415,7 +556,7 @@ function KpiTile({ row }: { row: SceneRow }) {
   const { read } = useLive()
   const k = kpiLive(row, read)
   return (
-    <div style={{ ...PANEL, minWidth: 120, padding: '6px 11px' }}>
+    <div data-scene3d-ui style={{ ...PANEL, minWidth: 120, padding: '6px 11px' }}>
       <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '.08em', color: MUTED, textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 170 }}>{k.label}</div>
       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 19, fontWeight: 700, color: INK }}>
         {k.value} <span style={{ fontSize: 11, color: MUTED, fontWeight: 500 }}>{k.unit}</span>
