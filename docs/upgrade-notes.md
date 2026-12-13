@@ -4,6 +4,20 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.70.0
+
+Nothing needs action. New ([templates.md](templates.md)):
+
+* **Industry templates**: whole simulated plants applied as a merge import.
+  The first is an edible-oil dry fractionation line. `voltrus project
+  templates`, `voltrus project template <ID> [OUT.yaml]`,
+  `GET /api/v1/project-templates`, `GET …/{id}/project.yaml`,
+  `POST …/{id}/apply?dry_run=true|publish=true` (admin); web: System › Wizard ›
+  *Industry templates*.
+* **Simulation data type `registers`**: a waveform per register of a simulated
+  Modbus device (`sequence` programs with ramps, holds and cooling curves,
+  `count`, `counter`, and the classic waves), on the wall clock.
+
 ## v0.68.0
 
 Nothing needs action. New ([screen-format.md](screen-format.md)):

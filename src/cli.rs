@@ -38,6 +38,10 @@ USAGE:
                                             Import a YAML project (one transaction)
     voltrus project validate <PATH>    Check a YAML project without touching a database
     voltrus project schema [OUT.json]  Print (or write) the JSON Schema of the project format
+    voltrus project templates          List the built-in industry templates
+    voltrus project template <ID> [OUT.yaml]
+                                            Print (or write) a template's project file; apply it
+                                            with project import (docs/templates.md)
     voltrus config export|import|validate [PATH]
                                             Older spelling of the project commands
     voltrus discover --range <CIDR>    Scan subnet for Modbus TCP devices
@@ -624,7 +628,9 @@ async fn handle_project(args: &[String], legacy_config: bool) -> bool {
              {0} {cmd} import <PATH> [--mode merge|replace] [--dry-run] [--publish] [--config <PATH>]\n       \
              {0} {cmd} validate <PATH>\n       \
              {0} {cmd} inspect <PATH> [--config <PATH>] [--json] [--strict]\n       \
-             {0} {cmd} schema [OUT.json]\n\n\
+             {0} {cmd} schema [OUT.json]\n       \
+             {0} {cmd} templates\n       \
+             {0} {cmd} template <ID> [OUT.yaml]\n\n\
              PATH is a directory (one file per entity) or a single .yaml file.\n\
              --published exports each screen's published rows (what operators see);\n\
              --publish publishes the screens an import touched, or files publish requests\n\
@@ -655,6 +661,44 @@ async fn handle_project(args: &[String], legacy_config: bool) -> bool {
     }
     if sub == "inspect" {
         std::process::exit(handle_project_inspect(&args[3..]).await);
+    }
+    if sub == "templates" {
+        for t in crate::project_templates::all() {
+            let c = t.counts();
+            println!(
+                "{:<20} {} ({}): {} tags, {} screens, {} popups, {} recipes",
+                t.id, t.name, t.industry, c.tags, c.screens, c.popups, c.recipes
+            );
+        }
+        std::process::exit(0);
+    }
+    if sub == "template" {
+        let Some(t) = args.get(3).and_then(|id| crate::project_templates::get(id)) else {
+            eprintln!(
+                "Usage: {} {cmd} template <ID> [OUT.yaml]\nTemplates: {}",
+                args[0],
+                crate::project_templates::all()
+                    .iter()
+                    .map(|t| t.id)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            std::process::exit(1);
+        };
+        match args.get(4) {
+            Some(out) => {
+                if let Err(e) = std::fs::write(out, t.yaml) {
+                    eprintln!("Error: writing {out}: {e}");
+                    std::process::exit(1);
+                }
+                println!(
+                    "Wrote the {} template to {out}. Apply it with: {} project import {out} --publish",
+                    t.name, args[0]
+                );
+            }
+            None => print!("{}", t.yaml),
+        }
+        std::process::exit(0);
     }
     if !matches!(sub, "export" | "import" | "validate") {
         usage(1);

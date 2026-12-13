@@ -55,6 +55,7 @@ mod opcua_devices;
 #[cfg(feature = "openapi")]
 pub(crate) mod openapi;
 pub(crate) mod project;
+mod project_templates;
 /// A project import as `POST /api/v1/project/import` runs it (rollback
 /// snapshot, live design sessions, audit), for editions' own importers.
 pub use project::{ImportError, ImportOptions, run_import};
@@ -1876,6 +1877,18 @@ pub fn create_router(state: AppState) -> Router {
             post(import_intouch::import_intouch),
         )
         .route("/api/v1/import/excel", post(excel_import::import_excel))
+        .route(
+            "/api/v1/project-templates",
+            get(project_templates::list_templates),
+        )
+        .route(
+            "/api/v1/project-templates/{id}/project.yaml",
+            get(project_templates::template_yaml),
+        )
+        .route(
+            "/api/v1/project-templates/{id}/apply",
+            post(project_templates::apply_template),
+        )
         .layer(DefaultBodyLimit::max(50 * 1024 * 1024)) // 50MB for file upload
         .layer(middleware::from_fn(admin_only_middleware))
         .layer(middleware::from_fn_with_state(

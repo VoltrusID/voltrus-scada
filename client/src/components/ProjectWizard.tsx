@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useFeedTemplates, useFeedTemplate, useWizardCreate } from '../queries/wizard'
 import type { FeedDetail, WizardResult } from '../queries/wizard'
 import { QuickStartGuide } from '../QuickStartGuide'
+import { IndustryTemplates } from './IndustryTemplates'
 
 const industries = [
   { id: 'Water/Wastewater', name: 'Water/Wastewater' },
@@ -26,7 +27,7 @@ const protocols = [
 type Step = 'industry' | 'template' | 'device' | 'scan' | 'review' | 'result'
 
 export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
-  const [mode, setMode] = useState<'quickstart' | 'wizard'>('quickstart')
+  const [mode, setMode] = useState<'quickstart' | 'templates' | 'wizard'>('quickstart')
   const [step, setStep] = useState<Step>('industry')
 
   // Step 1: Industry
@@ -139,6 +140,9 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
         <button onClick={() => setMode('quickstart')} style={tabBtn('Quick Start', mode === 'quickstart')}>
           Quick Start
         </button>
+        <button onClick={() => setMode('templates')} style={tabBtn('Industry templates', mode === 'templates')}>
+          Industry templates
+        </button>
         <button onClick={() => setMode('wizard')} style={tabBtn('Full Wizard', mode === 'wizard')}>
           Full Wizard
         </button>
@@ -146,6 +150,8 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
 
       {mode === 'quickstart' ? (
         <QuickStartGuide onComplete={onClose ?? (() => window.location.reload())} />
+      ) : mode === 'templates' ? (
+        <IndustryTemplates />
       ) : (
       <>
       <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 4px' }}>Project Creation Wizard</h2>

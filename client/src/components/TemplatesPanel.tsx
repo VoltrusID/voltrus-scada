@@ -1,6 +1,7 @@
 import { TabList } from './TabList'
 import { useRole } from '../RoleContext'
 import { useState } from 'react'
+import { IndustryTemplates } from './IndustryTemplates'
 import { useTemplates, useTemplate, usePreviewTemplate, useInstantiateTemplate } from '../queries/templates'
 import type { TemplateSummary } from '../queries/templates'
 
@@ -100,6 +101,8 @@ export function TemplatesPanel() {
 
       {!templatesQ.isLoading && tab === 'browse' && (
         <>
+          <IndustryTemplates />
+          <h3 style={{ fontSize: 15, fontWeight: 600, margin: '20px 0 8px' }}>Tag templates</h3>
           <select value={selectedIndustry} onChange={e => setSelectedIndustry(e.target.value)} style={{
             padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13, marginBottom: 12,
           }}>

@@ -41,6 +41,7 @@ mod outbound_webhooks;
 mod password_change_gate;
 mod poll_interval;
 mod project;
+mod project_templates;
 mod protocol_routes;
 mod roles;
 mod scada_layout;
