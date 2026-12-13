@@ -162,3 +162,54 @@ async fn the_fractionation_template_is_listed_planned_and_applied() {
         18.0
     );
 }
+
+/// Report definitions name other tags by ref; renaming those tags rewrites
+/// the refs, so the Integrator reports keep finding them.
+#[tokio::test]
+async fn renaming_a_tag_rewrites_the_batch_definitions_that_name_it() {
+    let state = seeded_admin_app_state().await;
+    let app = create_router(state.clone());
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/project-templates/dry-fractionation/apply",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let find = |tags: &[crate::models::DataSource], key: &str| {
+        tags.iter()
+            .find(|t| t.device_id == "frac" && t.key == key)
+            .cloned()
+            .unwrap()
+    };
+    let tags = state.storage.list_data_sources(None).await.unwrap();
+    for (old, new) in [
+        ("cr101_batch", "cr101_batch_no"),
+        ("cr101_yield", "cr101_olein_yield"),
+    ] {
+        let id = find(&tags, old).id;
+        let (status, body) = send_request(
+            &app,
+            "PUT",
+            &format!("/api/v1/data-sources/{id}"),
+            None,
+            Some(&cookie),
+            Some(serde_json::json!({"key": new})),
+        )
+        .await;
+        assert!(status.is_success(), "{body}");
+    }
+    let tags = state.storage.list_data_sources(None).await.unwrap();
+    let cfg: serde_json::Value =
+        serde_json::from_str(&find(&tags, "cr101_step").source_config).unwrap();
+    assert_eq!(cfg["batch"]["number"], "frac/cr101_batch_no");
+    let values = cfg["batch"]["values"].as_array().unwrap();
+    assert!(values.iter().any(|v| v["tag"] == "frac/cr101_olein_yield"));
+    assert!(!values.iter().any(|v| v["tag"] == "frac/cr101_yield"));
+    // Other units' definitions are untouched.
+    let cfg: serde_json::Value =
+        serde_json::from_str(&find(&tags, "cr102_step").source_config).unwrap();
+    assert_eq!(cfg["batch"]["number"], "frac/cr102_batch");
+}

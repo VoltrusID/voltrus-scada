@@ -198,7 +198,10 @@ function WidgetShellInner({
       resizeHandleStyles={selected ? HANDLES : undefined}
       // A drawing part that does nothing on a click lets clicks through to what is under it
       // (the label on a button shape, a frame drawn over controls).
-      style={{ display: hidden ? 'none' : 'flex', zIndex: selected ? 5 : 2, opacity, pointerEvents: !editMode && passThrough ? 'none' : undefined }}
+      // Hidden by visibility, not display: react-rnd measures its offset from the parent when it
+      // mounts, and a part mounted with display none (a bound visible that starts false) showed up
+      // far from its place once it became visible.
+      style={{ display: 'flex', visibility: hidden ? 'hidden' : undefined, zIndex: selected ? 5 : 2, opacity, pointerEvents: (!editMode && passThrough) || hidden ? 'none' : undefined }}
     >
       <div
         onMouseDown={editMode ? () => onSelect(instance.id) : undefined}

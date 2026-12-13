@@ -50,10 +50,27 @@ async fn try_poll(
     tracing::info!("Polling device {} at {}", config.id, addr);
 
     let sim_start = std::time::Instant::now();
+    // Tags that waveforms of a registers simulation follow (recipe values).
+    let mut bound: Vec<String> = Vec::new();
+    if let Some(sim) = sim_config.filter(|s| s.data_type == crate::sim_engine::REGISTERS_SIM) {
+        for spec in sim.params.values() {
+            crate::sim_engine::binding_refs(spec, &mut bound);
+        }
+        bound.sort();
+        bound.dedup();
+    }
 
     loop {
         if let Some(sim) = sim_config {
             let elapsed = sim_start.elapsed().as_secs_f64();
+            let mut bound_values = HashMap::new();
+            for r in &bound {
+                if let Some((device, key)) = r.split_once('/')
+                    && let Some(v) = cache.get_device_metric(device, key).await
+                {
+                    bound_values.insert(r.clone(), v);
+                }
+            }
             let mut metrics = HashMap::new();
             for (index, reg) in config.registers.iter().enumerate() {
                 let value = if sim.data_type == crate::sim_engine::DEVICE_SIM {
@@ -68,7 +85,11 @@ async fn try_poll(
                     let Some(spec) = sim.params.get(&reg.name) else {
                         continue;
                     };
-                    crate::sim_engine::register_value(spec, crate::sim_engine::wall_clock())
+                    let t = crate::sim_engine::wall_clock();
+                    match crate::sim_engine::resolve_bindings(spec, &bound_values) {
+                        Some(resolved) => crate::sim_engine::register_value(&resolved, t),
+                        None => crate::sim_engine::register_value(spec, t),
+                    }
                 } else {
                     crate::sim_engine::generate_value(sim, elapsed)
                 };

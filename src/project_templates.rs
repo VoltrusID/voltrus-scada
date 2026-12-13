@@ -21,25 +21,47 @@ pub struct ProjectTemplate {
     pub yaml: &'static str,
 }
 
-static TEMPLATES: &[ProjectTemplate] = &[ProjectTemplate {
-    id: "dry-fractionation",
-    name: "Edible-oil dry fractionation",
-    industry: "Food & edible oils",
-    description: "Palm oil dry fractionation line: feed/melt tank, six batch crystallisers with \
+static TEMPLATES: &[ProjectTemplate] = &[
+    ProjectTemplate {
+        id: "dry-fractionation",
+        name: "Edible-oil dry fractionation",
+        industry: "Food & edible oils",
+        description: "Palm oil dry fractionation line: feed/melt tank, six batch crystallisers with \
                   cooling-water and chilled-water programs, three membrane filter presses \
                   (fill, squeeze, blow, cake discharge), olein and stearin tanks and utilities. \
                   Simulated, so batches run with no PLC (time-compressed: 36 minutes a batch).",
-    highlights: &[
-        "6 crystallisers CR-101…106: temperature program, TIC PV/SV/CV, agitator, batch number and energy",
-        "3 membrane filter presses FP-201A/B/C with cycle steps, feed and squeeze pressure, filtrate",
-        "Tanks TK-101, TK-301, TK-302 and utilities: cooling tower, chiller, hot water, air, power meter",
-        "6 screens and 10 popups drawn from screen parts, ISA-101 light",
-        "Alarms with operator actions, history, 3 recipes (olein IV 56/58, super olein)",
-        "Per-batch and daily reports in Integrator (yield, cycle times, energy)",
-    ],
-    start_screen: "frac",
-    yaml: include_str!("../templates/dry-fractionation/project.yaml"),
-}];
+        highlights: &[
+            "6 crystallisers CR-101…106: temperature program, TIC PV/SV/CV, agitator, batch number and energy",
+            "3 membrane filter presses FP-201A/B/C with cycle steps, feed and squeeze pressure, filtrate",
+            "Tanks TK-101, TK-301, TK-302 and utilities: cooling tower, chiller, hot water, air, power meter",
+            "6 screens and 10 popups drawn from screen parts, ISA-101 light",
+            "Alarms with operator actions, history, 3 recipes (olein IV 56/58, super olein)",
+            "Per-batch and daily reports in Integrator (yield, cycle times, energy)",
+        ],
+        start_screen: "frac",
+        yaml: include_str!("../templates/dry-fractionation/project.yaml"),
+    },
+    ProjectTemplate {
+        id: "physical-refinery",
+        name: "Edible-oil physical refinery",
+        industry: "Food & edible oils",
+        description: "Continuous physical refining line: crude receiving and day tank, acid degumming, \
+                  bleaching under vacuum, two alternating leaf filters and a polishing filter, a packed-column \
+                  deodoriser/deacidifier with heat recovery and a thermal-oil heater, ice-condensing vacuum, \
+                  FAD scrubber, RBD oil cooling and storage, utilities. Simulated; the feedstock grade \
+                  (recipe) moves the simulation.",
+        highlights: &[
+            "Crude day tank, FIC-111 feed, acid degumming, bleaching earth dosing, bleacher B-301 under vacuum",
+            "Leaf filters F-401A/B with a filtration cycle (time-compressed: 40 minutes), polishing filter F-402",
+            "Deodoriser C-501/D-502: TIC-502 thermal-oil heater, stripping steam, heat recovery, FFA analyser",
+            "Vacuum: ice condensers IC-601A/B, booster ejector, barometric condenser, vacuum pump; FAD scrubber",
+            "8 screens and 7 popups, ISA-101 light; alarms for vacuum loss, temperature and FFA high",
+            "4 feedstock grades (CPO, high-FFA CPO, CPKO, CNO); shift and daily production reports in Integrator",
+        ],
+        start_screen: "refinery",
+        yaml: include_str!("../templates/physical-refinery/project.yaml"),
+    },
+];
 
 /// Every built-in template.
 pub fn all() -> &'static [ProjectTemplate] {
@@ -214,7 +236,12 @@ mod tests {
     /// waveform, and every tag of that device has a register.
     #[test]
     fn the_simulation_covers_every_register() {
-        let t = get("dry-fractionation").unwrap();
+        for t in all() {
+            simulation_covers_every_register(t);
+        }
+    }
+
+    fn simulation_covers_every_register(t: &ProjectTemplate) {
         let d = doc(t);
         let profile = &seq(&d, "sim_profiles")[0];
         assert_eq!(s(profile, "data_type"), crate::sim_engine::REGISTERS_SIM);
@@ -312,7 +339,14 @@ mod tests {
     /// every step value.
     #[test]
     fn batch_definitions_point_at_template_tags() {
-        let d = doc(get("dry-fractionation").unwrap());
+        for (id, n) in [("dry-fractionation", 9), ("physical-refinery", 2)] {
+            assert_eq!(batch_units(get(id).unwrap()), n, "{id}");
+        }
+    }
+
+    /// Checks the template's batch definitions; answers how many units.
+    fn batch_units(t: &ProjectTemplate) -> usize {
+        let d = doc(t);
         let tags = seq(&d, "tags");
         let refs: std::collections::HashSet<String> = tags
             .iter()
@@ -338,6 +372,225 @@ mod tests {
                 assert!(["first", "last", "min", "max", "avg", "delta"].contains(&s(&v, "agg")));
             }
         }
-        assert_eq!(units, 9, "6 crystallisers and 3 filter presses");
+        units
+    }
+
+    /// Values of the template's recipe `n` (1-based) as the simulation reads
+    /// them (`internal/<key>` → value).
+    fn recipe_values(d: &Value, n: usize) -> std::collections::HashMap<String, f64> {
+        let r = &seq(d, "recipes")[n - 1];
+        r.get("values")
+            .and_then(|v| v.as_mapping())
+            .unwrap()
+            .iter()
+            .map(|(k, v)| {
+                (
+                    format!("internal/{}", k.as_str().unwrap()),
+                    v.as_f64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    fn at(
+        d: &Value,
+        register: &str,
+        values: &std::collections::HashMap<String, f64>,
+        t: f64,
+    ) -> f64 {
+        let w = wave(d, register);
+        let w = crate::sim_engine::resolve_bindings(&w, values).unwrap_or(w);
+        crate::sim_engine::register_value(&w, t)
+    }
+
+    /// Every binding of every template's simulation names a recipe tag of the
+    /// template, and its default is that tag's starting value's result.
+    #[test]
+    fn simulation_bindings_name_template_tags() {
+        for t in all() {
+            let d = doc(t);
+            let internal: std::collections::HashSet<String> = seq(&d, "tags")
+                .iter()
+                .filter(|t| s(t, "device") == "internal")
+                .map(|t| format!("internal/{}", s(t, "key")))
+                .collect();
+            let profile =
+                serde_json::to_value(seq(&d, "sim_profiles")[0].get("config").unwrap()).unwrap();
+            let mut refs = vec![];
+            crate::sim_engine::binding_refs(&profile, &mut refs);
+            assert!(
+                !refs.is_empty(),
+                "{}: the recipe moves the simulation",
+                t.id
+            );
+            for r in refs {
+                assert!(internal.contains(&r), "{}: {r}", t.id);
+            }
+            // With the first recipe loaded, bound values equal their defaults.
+            let values = recipe_values(&d, 1);
+            for (reg, w) in profile.as_object().unwrap() {
+                let Some(resolved) = crate::sim_engine::resolve_bindings(w, &values) else {
+                    continue;
+                };
+                let defaults = crate::sim_engine::resolve_bindings(w, &Default::default()).unwrap();
+                for k in 0..50 {
+                    let tt = 1_800_000_000.0 + k as f64 * 97.0;
+                    let mut a = resolved.clone();
+                    let mut b = defaults.clone();
+                    // compare without noise
+                    a.as_object_mut().unwrap().remove("noise");
+                    b.as_object_mut().unwrap().remove("noise");
+                    let (x, y) = (
+                        crate::sim_engine::register_value(&a, tt),
+                        crate::sim_engine::register_value(&b, tt),
+                    );
+                    assert!(
+                        (x - y).abs() < 1e-6 * (1.0 + y.abs()),
+                        "{}: {reg} {x} vs {y}",
+                        t.id
+                    );
+                }
+            }
+        }
+    }
+
+    /// The fractionation recipe moves the simulated crystalliser: a lower final
+    /// temperature cools the oil further, a higher squeeze pressure presses harder.
+    #[test]
+    fn the_fractionation_recipe_drives_the_simulation() {
+        let d = doc(get("dry-fractionation").unwrap());
+        let t0 = 1_800_000_000.0_f64;
+        let lowest = |values: &std::collections::HashMap<String, f64>, reg: &str| {
+            (0..2160)
+                .map(|k| at(&d, reg, values, t0 + k as f64))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let highest = |values: &std::collections::HashMap<String, f64>, reg: &str| {
+            (0..2160)
+                .map(|k| at(&d, reg, values, t0 + k as f64))
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        let olein56 = recipe_values(&d, 1);
+        let super_olein = recipe_values(&d, 3);
+        assert!((lowest(&olein56, "cr101_tic_sp") - 20.5).abs() < 0.01);
+        assert!((lowest(&super_olein, "cr101_tic_sp") - 12.0).abs() < 0.01);
+        // Heat erases the crystal memory at the recipe's temperature.
+        let heat = (0..2160)
+            .map(|k| t0 + k as f64)
+            .find(|&t| at(&d, "cr101_step", &super_olein, t) as i64 == 2)
+            .unwrap();
+        assert_eq!(at(&d, "cr101_tic_sp", &super_olein, heat), 50.0);
+        assert_eq!(at(&d, "cr101_tic_sp", &olein56, heat), 70.0);
+        assert!(lowest(&super_olein, "cr101_tic_pv") < 13.0);
+        assert!(highest(&olein56, "fp201a_sq_pt") > 14.5);
+        assert!(highest(&super_olein, "fp201a_sq_pt") < 12.5);
+    }
+
+    /// The refinery runs continuously: one leaf filter is always filtering, the
+    /// cycle number moves on at each fill, the vacuum upset raises an alarm and
+    /// FFA follows it, and every grade gives a plausible loss and RBD rate.
+    #[test]
+    fn the_refinery_runs_continuously() {
+        let d = doc(get("physical-refinery").unwrap());
+        let t0 = 1_800_000_000.0_f64;
+        let cpo = recipe_values(&d, 1);
+        let (mut both_off, mut cycles, mut last_cycle) = (0, 0, at(&d, "f401a_cycle", &cpo, t0));
+        let (mut vac_bad, mut ffa_bad, mut hot) = (0, 0, 0);
+        for k in 0..=(4 * 3600) {
+            let t = t0 + k as f64;
+            let a = at(&d, "f401a_step", &cpo, t) as i64;
+            let b = at(&d, "f401b_step", &cpo, t) as i64;
+            if a != 3 && b != 3 {
+                both_off += 1;
+            }
+            let c = at(&d, "f401a_cycle", &cpo, t);
+            if c != last_cycle {
+                assert_eq!(c, last_cycle + 1.0);
+                assert_eq!(a, 1, "a new cycle starts with Fill");
+                cycles += 1;
+                last_cycle = c;
+            }
+            if at(&d, "c501_top_pt", &cpo, t) >= 4.0 {
+                vac_bad += 1;
+            }
+            if at(&d, "at505_ffa", &cpo, t) >= 0.08 {
+                ffa_bad += 1;
+            }
+            if at(&d, "tic502_pv", &cpo, t) >= 268.0 {
+                hot += 1;
+            }
+        }
+        // Two filters, 20 minutes of filtration each per 40-minute cycle.
+        assert!(both_off < 60, "{both_off} s with no filter on line");
+        assert_eq!(cycles, 6, "4 hours of 40-minute cycles");
+        assert!((300..1200).contains(&vac_bad), "{vac_bad} s of vacuum loss");
+        assert!((200..900).contains(&ffa_bad), "{ffa_bad} s of high FFA");
+        assert!((120..900).contains(&hot), "{hot} s above 268 °C");
+        for n in 1..=4 {
+            let g = recipe_values(&d, n);
+            let feed = g["internal/rcp_feed_tph"];
+            let mean = |reg: &str| {
+                (0..600)
+                    .map(|k| at(&d, reg, &g, t0 + k as f64 * 6.0))
+                    .sum::<f64>()
+                    / 600.0
+            };
+            let rbd = mean("ft801_tph");
+            let loss = 100.0 * (1.0 - rbd / mean("fic111_pv"));
+            assert!((1.5..8.0).contains(&loss), "grade {n}: loss {loss}");
+            assert!((mean("fic111_pv") - feed).abs() < 0.2, "grade {n}");
+            let be = mean("sc301_kgh") / feed;
+            assert!(
+                (be - 10.0 * g["internal/rcp_be_pct"]).abs() < 0.3,
+                "grade {n}: earth {be} kg/t"
+            );
+            assert!((mean("tic502_sp") - g["internal/rcp_deo_temp"]).abs() < 1e-6);
+        }
+    }
+
+    /// The production definition names template tags and its derived figures
+    /// name its own values.
+    #[test]
+    fn production_definitions_point_at_template_tags() {
+        let d = doc(get("physical-refinery").unwrap());
+        let tags = seq(&d, "tags");
+        let refs: std::collections::HashSet<String> = tags
+            .iter()
+            .map(|t| format!("{}/{}", s(t, "device"), s(t, "key")))
+            .collect();
+        let lines: Vec<&Value> = tags
+            .iter()
+            .filter_map(|t| t.get("source_config").and_then(|c| c.get("production")))
+            .collect();
+        assert_eq!(lines.len(), 1);
+        let p = lines[0];
+        assert!(refs.contains(s(p, "running")));
+        assert_eq!(seq(p, "shifts").len(), 3);
+        let mut ids = std::collections::HashSet::new();
+        for v in seq(p, "values") {
+            assert!(refs.contains(s(&v, "tag")), "{v:?}");
+            assert!(
+                [
+                    "first",
+                    "last",
+                    "min",
+                    "max",
+                    "avg",
+                    "delta",
+                    "integral",
+                    "time_above",
+                    "time_below"
+                ]
+                .contains(&s(&v, "agg")),
+                "{v:?}"
+            );
+            assert!(ids.insert(s(&v, "id").to_string()), "unique ids");
+        }
+        for x in seq(p, "derived") {
+            assert!(["ratio", "pct_drop"].contains(&s(&x, "op")));
+            for id in seq(&x, "of") {
+                assert!(ids.contains(id.as_str().unwrap()), "{x:?}");
+            }
+        }
     }
 }
