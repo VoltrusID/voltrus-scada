@@ -15,8 +15,9 @@ other PDF reports.
 |---|---|---|
 | Edible-oil dry fractionation | `dry-fractionation` | feed/melt tank TK-101, six batch crystallisers CR-101…106, three membrane filter presses FP-201A/B/C, olein and stearin tanks TK-301/TK-302, utilities (cooling tower, chiller, hot water, compressed air, plant meter) |
 | Edible-oil physical refinery | `physical-refinery` | crude tanks and day tank TK-111, acid degumming, bleaching (earth dosing, bleacher B-301 under vacuum), leaf filters F-401A/B and polishing filter F-402, deodoriser/deacidifier C-501/D-502 with heat recovery and thermal-oil heater, ice-condensing vacuum system, FAD scrubber, RBD oil cooling and storage, utilities (steam, thermal oil, cooling water, nitrogen, air, power) |
+| Liquid-food plant: CIP and ammonia refrigeration | `liquid-food` | tanker receiving and raw milk silos SI-101…103, recipe mixing tank MX-201 with ingredient dosing, HTST pasteuriser PS-301 (regeneration, heating, holding tube, flow-diversion valve FDV-301, ice-water cooling, homogeniser), buffer tanks and filler; CIP station (caustic, acid, hot-water and recovered-water tanks, circuits CIP-1/CIP-2); ammonia plant (screw compressors C-701…703, evaporative condenser EC-720, receiver HPR-730, pumped recirculator LPR-740, ice-water and glycol chillers E-750/E-760, five leak detectors with ventilation and ESD) |
 
-Planned next: CIP with ammonia refrigeration.
+Planned next: a 3D view of the templates.
 
 ## Creating a project from a template
 
@@ -261,11 +262,134 @@ source_config:
 
 `agg` is `integral` (a rate per hour summed over time: t/h gives t, kW gives
 kWh, times `scale`), `avg` (time-weighted), `min`, `max`, `first`, `last`,
-`delta` (a meter) or `time_above`/`time_below` (minutes past `limit`).
+`delta` (a meter), `time_above`/`time_below` (minutes past `limit`, times
+`scale`) or `count_above` (how many times the value rose above `limit`).
 `derived` figures use the period's values by `id`: `ratio` (a / b × `scale`)
 or `pct_drop` (100 × (a − b) / a). The production day starts with the first
 shift. Give the tags a history heartbeat (`history_max_interval_secs`): the
 reports hold a sample for at most 15 minutes.
+
+## Liquid-food plant: CIP and ammonia refrigeration
+
+A dairy or drinks plant in three parts, on one simulated PLC (device and
+overview screen `food`). Its schedule repeats daily (00:00 UTC), most of it
+every 12 hours.
+
+**Process.** Tankers unload through P-101 and the plate cooler E-101 into
+three 30 m³ raw milk silos SI-101…103 (each filled, held, emptied, then
+cleaned). The mixing tank MX-201 runs hour-long batches: fill base liquid,
+dose ingredients (sugar, flavour or concentrate, stabiliser from the powder
+feeder SC-201), mix, QC hold, transfer. The HTST pasteuriser PS-301 runs
+from its balance tank BT-301 through regeneration E-301, homogeniser H-301,
+the hot-water heating section E-302 and the holding tube; the flow-diversion
+valve FDV-301 sends product back to the balance tank whenever the holding
+tube outlet TT-304 is below the legal limit (three dips every 12 hours, so
+the divert, its alarm and the divert log can be seen), else forward through
+regeneration and the ice-water section E-303 to the buffer tanks BT-401/402
+and the filler F-501. The pasteuriser stops for its own CIP twice a day.
+
+**CIP station.** Caustic TK-601, acid TK-602, hot-water TK-603 and
+recovered-water TK-604 tanks with concentrate dosing; two circuits, CIP-1
+for the silos, mixer and buffer tanks and CIP-2 for the pasteuriser and the
+receiving and filler lines, each with a supply pump, a steam heater, a
+return pump, return temperature and conductivity. The program depends on
+the object type (silo, tank, pasteuriser, line):
+
+| Phase | What happens | Return route |
+|---|---|---|
+| 1 Pre-rinse | recovered water pushes product out | drain |
+| 2 Caustic wash | heated caustic; the phase timer starts when the return conductivity shows the front | drain, then the caustic tank (recovery) |
+| 3 Intermediate rinse | water pushes the caustic out | caustic tank until the conductivity drops, then drain |
+| 4 Acid wash | heated acid, as the caustic | drain, then the acid tank |
+| 5 Final rinse | water until the conductivity is clean | acid tank, then the recovered-water tank |
+| 6 Hot-water sanitise | tanks, pasteuriser and lines only (silos skip it) | hot-water tank |
+
+While a phase runs the PLC publishes the active program's requirement
+(`cipN_req_tt`, `cipN_req_conc`, `cipN_req_hold`) and a hold timer that counts
+only while every condition is met. Each CIP circuit's phase tag carries a
+batch definition with **checks**, so the Integrator writes a CIP run record
+per run with a pass or fail against temperature × time × concentration:
+
+```yaml
+source_config:
+  batch:
+    unit: CIP-1
+    kind: cip
+    title: CIP run                 # what one record is called
+    report_title: Daily CIP summary
+    steps: [Idle, Pre-rinse, Caustic wash, Intermediate rinse, Acid wash, Final rinse, Hot-water sanitise]
+    start_step: 1
+    number: food/cip1_run
+    values:
+    - {name: Object, tag: food/cip1_object, agg: last, names: ['-', SI-101 Raw milk silo 1, ...]}
+    - {name: Water used, tag: food/cip1_water_l, agg: max, unit: L, daily: sum}
+    checks:
+    - name: Caustic wash
+      step: 2
+      hold_tag: food/cip1_req_hold          # minutes; or hold_min: 10
+      conditions:
+      - {name: Return temperature, tag: food/cip1_return_tt, min_tag: food/cip1_req_tt}   # or min: 75
+      - {name: Caustic concentration, tag: food/cip1_conc, min_tag: food/cip1_req_conc}
+    - name: Hot-water sanitise
+      step: 6
+      required: food/cip1_san_req           # required when this reads 1 (or true/false)
+      hold_tag: food/cip1_req_hold
+      conditions: [{name: Return temperature, tag: food/cip1_return_tt, min_tag: food/cip1_req_tt}]
+```
+
+A check passes when, during its step, every condition held (each value at
+or above its `min`/`min_tag`, at or below its `max`/`max_tag`) for at least
+the hold time (cumulative; `continuous: true` counts the longest unbroken
+stretch). A required step that never ran fails; one that is not required is
+"not in program". `names` turns a code into text in the reports. The same
+keys work on any batch definition. One run a day misses its caustic
+temperature (CIP-1, SI-102 in the afternoon) and one its acid concentration
+(CIP-2, filler line L-501), so the alarms and a failed record can be seen.
+
+The pasteuriser's FDV-301 carries a batch definition too (`kind: divert`,
+`title: Divert`, `report_title: Pasteuriser divert log`): each divert is a
+record with its lowest holding temperature, the legal limit and the volume
+diverted. MX-201's step tag gives the mixing batches.
+
+**Ammonia refrigeration.** Screw compressors C-701 (lead), C-702 (lag) and
+C-703 (standby) with slide valves, motor power, suction and discharge
+pressure, discharge and oil temperature and oil pressure; the lag starts
+when the load needs more than one machine. The saturated suction and
+condensing temperatures are computed from the pressures (Antoine equation for
+ammonia, `log10` in an expression), and the refrigeration screen plots both
+points on the saturation curve. The suction setpoint is a saturated
+temperature (`rf_suct_sp`, −8 °C); its pressure follows. The evaporative
+condenser EC-720, HP receiver HPR-730 and pumped recirculator LPR-740 feed
+the ice-water chiller E-750 (pasteuriser cooling, raw milk cooler) and the
+glycol chiller E-760 (silo and buffer tank jackets). Once a day the condenser
+spray pump trips and the discharge pressure climbs until C-702 cuts out at
+16.5 bar and C-703 takes over.
+
+**Ammonia detection.** AT-701…705 (machine room, pump room, process
+chillers, roof): warning at 25 ppm, alarm at 150 ppm with emergency
+ventilation EF-780, ESD at 300 ppm (compressors and ammonia pumps stop,
+latched until reset). Each day has two small seal leaks (warning), one
+chiller-area leak (alarm and ventilation) and one machine-room release that
+trips the ESD.
+
+**Recipes.** Four products (whole milk, chocolate milk, strawberry milk,
+fruit juice drink: flow, holding temperature, legal limit, holding time,
+dosing amounts) and two CIP program sets (standard daily, intensive weekly:
+temperature, concentration and hold per phase and object type). Both move the
+simulation, including the hold times: a longer hold lengthens the simulated
+phase and the idle time after the run shrinks, so the schedule keeps its
+length.
+
+**Integrator reports.** CIP run record PDF per run (result, checks, sign-off
+lines for operator and QA), the daily CIP summary and the divert log (batch
+reports filtered by kind), mixing batches, and two production lines: the
+process line (received, pasteurised, diverted, filled, diverts) and the
+ammonia refrigeration daily report (run hours and starts per compressor,
+electricity, cooling delivered, COP, saturated temperatures, HP cutouts,
+ammonia warnings, alarms and ESD trips, time above 25 ppm).
+`agg: count_above` counts the times a value rose above `limit`, and
+`scale` also applies to `time_above`/`time_below` (`scale: 0.016667` gives
+hours).
 
 ## Recipes move the simulation
 
@@ -283,7 +407,12 @@ fic111_pv:
 
 `{tag: <ref>, or: <default>}` is the tag's value, `{expr: '<expression>',
 or: <default>}` an expression of tag refs (as in calculated tags); `or` is
-used while a tag has no value. The values are read on every poll, so loading
+used while a tag has no value. An expression may also name a tag of the
+simulated device itself (a saturation temperature computed from its
+pressure); expressions have `log10`, `ln`, `exp`, `pow`, `min` and `max`
+besides `sqrt`, `abs`, `round`, `clamp`, `avg` and `if`. A `count` wave with
+`marks` (offsets in its period) moves on at each mark, for several runs a
+cycle. The values are read on every poll, so loading
 a recipe or typing a setpoint moves the simulated plant at once. Bind levels,
 temperatures and rates rather than durations: a waveform runs on the wall
 clock, so a new duration jumps the program to another point of its cycle.
@@ -295,5 +424,5 @@ Templates live in `templates/<id>/project.yaml`, generated by a script in
 in `src/project_templates.rs`. Names, tag lists, screens and figures must be
 our own: never copy them from a customer project. The unit tests check that
 every template imports cleanly, that its simulation covers every register,
-that its bindings name its own recipe tags, and that its batch and production
-definitions point at its own tags.
+that its bindings name its own tags, and that its batch and production
+definitions (and checks) point at its own tags.

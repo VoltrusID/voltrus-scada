@@ -213,3 +213,54 @@ async fn renaming_a_tag_rewrites_the_batch_definitions_that_name_it() {
         serde_json::from_str(&find(&tags, "cr102_step").source_config).unwrap();
     assert_eq!(cfg["batch"]["number"], "frac/cr102_batch");
 }
+
+/// The liquid-food template applies: its screens publish, the simulation is
+/// on for its device and the CIP program and product recipe tags start at the
+/// first sets' values.
+#[tokio::test]
+async fn the_liquid_food_template_applies() {
+    let state = seeded_admin_app_state().await;
+    let app = create_router(state.clone());
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    let (status, body) = call(&app, "GET", "/api/v1/project-templates", Some(&cookie)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let t = v["templates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "liquid-food")
+        .expect("listed");
+    assert_eq!(t["counts"]["screens"], 9);
+    assert_eq!(t["counts"]["popups"], 9);
+    assert_eq!(t["counts"]["recipes"], 6);
+    assert!(t["counts"]["alarms"].as_u64().unwrap() > 50);
+
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/project-templates/liquid-food/apply?publish=true",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["plan"]["published"].as_array().unwrap().len(),
+        18,
+        "{body}"
+    );
+    let (on, profile, _) = state
+        .storage
+        .get_device_simulation("food")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(on && profile.is_some());
+    let values = state.storage.list_internal_values().await.unwrap();
+    let get = |k: &str| values.iter().find(|(x, ..)| x == k).map(|v| v.1);
+    assert_eq!(get("cip_past_ct"), Some(80.0));
+    assert_eq!(get("rcp_hold_temp"), Some(75.0));
+    assert_eq!(get("rf_suct_sp"), Some(-8.0));
+    assert_eq!(get("cip_program_set"), Some(1.0));
+}

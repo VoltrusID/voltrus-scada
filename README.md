@@ -411,10 +411,13 @@ client has the same as *InTouch Import*. See
 
 `voltrus project template dry-fractionation frac.yaml` writes an **industry
 template**: a whole simulated plant (tags, alarms, screens, popups, recipes)
-that runs with no PLC. Two ship today: an edible-oil dry fractionation line
-(six crystallisers, three membrane filter presses, tanks and utilities) and an
+that runs with no PLC. Three ship today: an edible-oil dry fractionation line
+(six crystallisers, three membrane filter presses, tanks and utilities), an
 edible-oil physical refinery (`physical-refinery`: degumming, bleaching, leaf
-filters, deodoriser, vacuum system, FAD scrubber, RBD storage, utilities). The web client offers
+filters, deodoriser, vacuum system, FAD scrubber, RBD storage, utilities) and
+a liquid-food plant (`liquid-food`: silos, mixing, HTST pasteuriser with
+divert, CIP station with checked run records, ammonia refrigeration with leak
+detection and ESD). The web client offers
 the same under System › Wizard › *Industry templates*. See
 [`docs/templates.md`](docs/templates.md).
 

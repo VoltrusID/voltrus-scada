@@ -85,7 +85,9 @@ pub const REGISTERS_SIM: &str = "registers";
 ///   `scale: true` the variation is a fraction of the value instead (±`vary`
 ///   × value), so a value that is 0 stays 0.
 /// * `count`: completed cycles of `period` seconds since `epoch` (Unix s),
-///   shifted by `phase`, plus `start` (a batch number).
+///   shifted by `phase`, plus `start` (a batch number). With `marks`
+///   (offsets in the period, seconds) it moves on at each mark instead, so a
+///   cycle can hold several runs (a CIP station's runs of a schedule).
 /// * `counter`: a meter reading, `start + rate_per_hour × hours since epoch`.
 /// * `constant`, `sinusoidal`, `square_wave`, `step`, `random_walk`: as the
 ///   whole-device types, with their fields; `phase` shifts them too.
@@ -104,7 +106,22 @@ pub fn register_value(spec: &serde_json::Value, t: f64) -> f64 {
         "sequence" => sequence_value(spec, t + phase),
         "count" => {
             let period = num("period", 60.0).max(1.0);
-            num("start", 0.0) + ((t - epoch + phase) / period).floor().max(0.0)
+            let x = t - epoch + phase;
+            let n = (x / period).floor().max(0.0);
+            // `marks`: offsets in the period where the count moves on (several
+            // runs a cycle); without them it moves on once, at the start.
+            let marks: Vec<f64> = spec
+                .get("marks")
+                .and_then(|m| m.as_array())
+                .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
+                .unwrap_or_default();
+            if marks.is_empty() || x < 0.0 {
+                num("start", 0.0) + n
+            } else {
+                let rem = x - n * period;
+                let done = marks.iter().filter(|&&m| m <= rem).count() as f64;
+                num("start", 0.0) + n * marks.len() as f64 + done
+            }
         }
         "counter" => {
             num("start", 0.0) + num("rate_per_hour", 0.0) * ((t - epoch).max(0.0) / 3600.0)
@@ -448,6 +465,14 @@ mod tests {
         assert_eq!(register_value(&count, 659.0), 1.0);
         assert_eq!(register_value(&count, 660.0), 2.0);
         assert_eq!(register_value(&count, 100.0), 1.0, "never before start");
+        // Three runs a cycle: the count moves on at each mark.
+        let runs = serde_json::json!({"wave": "count", "period": 100, "epoch": 0, "start": 1, "marks": [0, 30, 70]});
+        assert_eq!(register_value(&runs, 0.0), 2.0);
+        assert_eq!(register_value(&runs, 29.0), 2.0);
+        assert_eq!(register_value(&runs, 30.0), 3.0);
+        assert_eq!(register_value(&runs, 99.0), 4.0);
+        assert_eq!(register_value(&runs, 100.0), 5.0);
+        assert_eq!(register_value(&runs, 135.0), 6.0);
         let counter =
             serde_json::json!({"wave": "counter", "rate_per_hour": 360, "epoch": 0, "start": 10});
         assert_eq!(register_value(&counter, 3600.0), 370.0);
