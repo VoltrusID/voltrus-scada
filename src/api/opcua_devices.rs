@@ -366,7 +366,10 @@ pub async fn remove_node(
 /// POST /api/v1/opcua/devices/{id}/browse
 ///
 /// Connects to the OPC-UA server using the device's stored config and returns
-/// the objects and variables in the ObjectsFolder. The server certificate is
+/// the variables under the Objects folder, also inside its folders and
+/// objects (8 levels, 20,000 variables; `truncated` says when there were
+/// more). Each comes with a suggested tag name (`name`, its browse path with
+/// dots), its `path` and built-in `data_type`. The server certificate is
 /// checked as the poller checks it, and the session is closed afterwards.
 #[utoipa::path(
     post,
@@ -401,15 +404,21 @@ pub async fn browse_device(
     // A short-lived session with the poller's certificate trust: a secure
     // endpoint whose certificate is not in pki/trusted is refused, and the
     // error says where the refused certificate went.
-    let nodes = browse_objects(&ServerTarget::from(device), std::path::Path::new(PKI_DIR)).await?;
-    let nodes: Vec<_> = nodes
+    let browsed =
+        browse_objects(&ServerTarget::from(device), std::path::Path::new(PKI_DIR)).await?;
+    let nodes: Vec<_> = browsed
+        .nodes
         .into_iter()
         .map(|n| {
             json!({
                 "node_id": n.node_id,
+                // A tag name: the browse path, unique on the server.
+                "name": n.path.replace('/', "."),
                 "browse_name": n.browse_name,
                 "display_name": n.display_name,
                 "node_class": n.node_class,
+                "path": n.path,
+                "data_type": n.data_type,
             })
         })
         .collect();
@@ -417,6 +426,7 @@ pub async fn browse_device(
     Ok(Json(json!({
         "nodes": nodes,
         "count": nodes.len(),
+        "truncated": browsed.truncated,
     })))
 }
 

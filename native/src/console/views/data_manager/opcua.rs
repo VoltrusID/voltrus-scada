@@ -57,20 +57,42 @@ fn browse_decode(answer: Value, _: &Values) -> Result<ProbeAnswer, String> {
     let browse: OpcUaBrowse = serde_json::from_value(answer).map_err(|error| error.to_string())?;
     Ok(ProbeAnswer {
         note: Some(format!(
-            "{} nodes under Objects; ↵ adds one to monitor.",
-            browse.count
+            "{} variables under Objects{}; ↵ adds one to monitor.",
+            browse.count,
+            if browse.truncated {
+                " (more not listed)"
+            } else {
+                ""
+            }
         )),
         rows: browse
             .nodes
             .into_iter()
-            .map(|node| ProbeRow {
-                label: node.node_id.clone(),
-                detail: format!("{} · {}", node.display_name, node.node_class),
-                payload: json!({
-                    "node_id": node.node_id,
-                    "name": node.browse_name,
-                    "display_name": node.display_name,
-                }),
+            .map(|node| {
+                let name = if node.name.is_empty() {
+                    node.browse_name
+                } else {
+                    node.name
+                };
+                let place = if node.path.is_empty() {
+                    node.display_name.clone()
+                } else {
+                    node.path
+                };
+                let kind = if node.data_type.is_empty() {
+                    node.node_class
+                } else {
+                    node.data_type
+                };
+                ProbeRow {
+                    label: node.node_id.clone(),
+                    detail: format!("{place} · {kind}"),
+                    payload: json!({
+                        "node_id": node.node_id,
+                        "name": name,
+                        "display_name": node.display_name,
+                    }),
+                }
             })
             .collect(),
     })
@@ -91,7 +113,7 @@ static BROWSE: ProbeSpec = ProbeSpec {
     multi: false,
     pick_label: "Add node",
     on_pick: device_form::pick_child,
-    empty: "The server has no nodes under Objects.",
+    empty: "The server has no variables under Objects.",
     auto: true,
 };
 
@@ -241,5 +263,21 @@ mod tests {
         assert_eq!(values["node_id"], "ns=2;s=Foo");
         assert_eq!(values["name"], "2:Foo");
         assert_eq!(values["display_name"], "Foo");
+    }
+
+    #[test]
+    fn nested_variables_are_named_by_their_path() {
+        let answer = browse_decode(
+            json!({"nodes": [{"node_id": "ns=3;i=1001", "name": "Simulation.Counter",
+                "browse_name": "3:Counter", "display_name": "Counter", "node_class": "Variable",
+                "path": "Simulation/Counter", "data_type": "Int32"}], "count": 1,
+                "truncated": true}),
+            &Values::new(),
+        )
+        .unwrap();
+        assert_eq!(answer.rows[0].detail, "Simulation/Counter · Int32");
+        assert!(answer.note.unwrap().contains("more not listed"));
+        let values = device_form::prefill(NODES.fields, &answer.rows[0].payload);
+        assert_eq!(values["name"], "Simulation.Counter");
     }
 }
