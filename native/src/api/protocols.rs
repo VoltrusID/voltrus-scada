@@ -259,23 +259,32 @@ pub struct OpcUaNodeRow {
     pub created_at: i64,
 }
 
-/// `POST /api/v1/opcua/devices/{id}/browse`: one level under the Objects
-/// folder.
+/// `POST /api/v1/opcua/devices/{id}/browse`: the variables under the Objects
+/// folder, also inside its folders and objects.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct OpcUaBrowse {
     pub nodes: Vec<OpcUaBrowsedNode>,
     pub count: usize,
+    /// The server had more variables or levels than were listed.
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct OpcUaBrowsedNode {
     pub node_id: String,
+    /// Suggested tag name, the browse path with dots (empty from servers
+    /// before v0.74).
+    pub name: String,
     pub browse_name: String,
     pub display_name: String,
-    /// `Variable` or `Object`.
+    /// `Variable` (`Object` from servers before v0.74).
     pub node_class: String,
+    /// Browse names from under Objects, `Simulation/Counter`.
+    pub path: String,
+    /// Built-in type of the value, `Double`; empty when not a built-in one.
+    pub data_type: String,
 }
 
 // ── S7 ───────────────────────────────────────────────────────────────────

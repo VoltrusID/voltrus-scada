@@ -29,9 +29,14 @@ export interface OpcUaNode {
 
 export interface BrowseResult {
   node_id: string
+  /** Suggested tag name: the browse path with dots (servers before v0.74 sent none). */
+  name?: string
   browse_name: string
   display_name: string
   node_class: string
+  /** Browse names from under Objects, `Simulation/Counter`. */
+  path?: string
+  data_type?: string
 }
 
 export function useOpcUaDevices() {

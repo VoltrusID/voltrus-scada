@@ -82,9 +82,9 @@ export function OpcUaDeviceManager({ onClose, embedded }: { onClose: () => void;
           deviceId: browseDeviceId,
           node: {
             node_id: result.node_id,
-            name: result.browse_name,
+            name: result.name || result.browse_name,
             display_name: result.display_name,
-            data_type: '',
+            data_type: result.data_type ?? '',
           },
         })
       }
@@ -419,8 +419,8 @@ function BrowseDialog({ isLoading, error, results, selectedNodes, onToggleNode, 
                 <tr>
                   <th style={{ ...thStyleForBrowse(), width: 40 }}></th>
                   <th style={thStyleForBrowse()}>Node ID</th>
-                  <th style={thStyleForBrowse()}>Display Name</th>
-                  <th style={thStyleForBrowse()}>Node Class</th>
+                  <th style={thStyleForBrowse()}>Path</th>
+                  <th style={thStyleForBrowse()}>Type</th>
                 </tr>
               </thead>
               <tbody>
@@ -435,10 +435,10 @@ function BrowseDialog({ isLoading, error, results, selectedNodes, onToggleNode, 
                       />
                     </td>
                     <td style={{ ...tdStyleForBrowse(), fontFamily: "var(--font-mono)", fontSize: 11 }}>{r.node_id}</td>
-                    <td style={tdStyleForBrowse()}>{r.display_name}</td>
+                    <td style={tdStyleForBrowse()}>{r.path || r.display_name}</td>
                     <td style={tdStyleForBrowse()}>
                       <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: 'rgba(139,92,246,.1)', color: '#a78bfa' }}>
-                        {r.node_class}
+                        {r.data_type || r.node_class}
                       </span>
                     </td>
                   </tr>

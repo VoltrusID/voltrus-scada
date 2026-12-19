@@ -4,6 +4,59 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.0
+
+OPC UA client fixes, found testing against Prosys OPC UA Simulation Server
+2026.2.4, an asyncua server and a node-opcua server. What can need action:
+
+* **Values no longer freeze after a server restart.** Before, a restarted
+  server or a dropped network left every value of the device at its last
+  reading, still Good and Online, until Voltrus itself restarted. Now a lost
+  connection (or a subscription with no publish response for 90 intervals, at
+  least 30 s) ends the session: the device goes Offline, its values
+  BadCommFailure, and a new session with new subscriptions starts with
+  backoff (first retry after 1 s). A silent network (no TCP reset) counts as
+  lost after 3 missed keep-alives (about 30 s).
+* **Nodes that hold no number show BadConfigError** instead of no value at
+  all: strings, arrays, structures, DateTime, empty values, and nodes the
+  server refuses to monitor (BadNodeIdUnknown and the like). The log says
+  once per tag what the node holds. A tag is one number or boolean, as before.
+* **GUID node ids** (`ns=2;g=...`) are sent in the standard byte order. Before,
+  a GUID copied from the server's documentation or another client named
+  another node (BadNodeIdUnknown), and Browse showed GUIDs byte-swapped. Node
+  ids saved from an older Browse still work (the log says so once); browse and
+  add them again to store the standard form.
+
+Fixed, no action needed:
+
+* **Secure connections by IP address or through NAT** work. The server
+  certificate's host names are no longer checked against the address; the
+  certificate must still be in `pki/trusted`. An untrusted server certificate
+  is now refused before any session is made, with the file it was saved to; a
+  copy left in `pki/rejected` after trusting it no longer blocks the
+  connection.
+* **A server that rejects the Voltrus client certificate** says so
+  (BadSecurityChecksFailed: trust `pki/own/cert.der` on the server, Prosys:
+  Certificates tab) instead of the server certificate being blamed, and a
+  wrong password or a refused anonymous login says so at once instead of
+  being retried silently.
+* **URLs without the server's path** (`opc.tcp://host:53530`) connect: the
+  endpoint's path comes from the server, asked with FindServers when the root
+  only answers for discovery (Prosys). The session keeps the host and port
+  typed, so a server advertising a computer name this host cannot resolve, or
+  a port forward, works too. `localhost` falls through to the address that
+  listens (IPv4 or IPv6).
+* **Large values and responses** no longer drop the session: responses up to
+  64 MiB in any number of chunks, arrays up to 1,048,576 elements, strings up
+  to 16 MiB (async-opcua's defaults were 320 KiB, 1,000 and 64 KiB in
+  places).
+* **Browse** lists the variables inside folders and objects below Objects (8
+  levels, 20,000 variables, every child past the server's per-call limit),
+  each with its path, data type and a suggested tag name (`Simulation.Counter`).
+  It no longer lists objects as nodes to add. `POST
+  /api/v1/opcua/devices/{id}/browse` adds `name`, `path`, `data_type` and
+  `truncated`.
+
 ## v0.73.1
 
 Nothing needs action. Fixed ([scene-3d.md](scene-3d.md)):

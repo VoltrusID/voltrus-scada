@@ -1,22 +1,24 @@
 use std::collections::HashMap;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use opcua::client::{
     ClientBuilder, IdentityToken, MonitoredItemMap, OnSubscriptionNotificationCore, Session,
 };
 use opcua::types::{
     AttributeId, DataChangeNotification, DataValue, MessageSecurityMode, MonitoringMode,
     MonitoringParameters, NodeId, NotificationMessage, NumericRange, ReadValueId, StatusCode,
-    TimestampsToReturn, UserTokenPolicy, VariableId, Variant, WriteValue,
+    TimestampsToReturn, VariableId, Variant, WriteValue,
 };
 
 use crate::cache::DeviceCache;
 use crate::models::*;
 use crate::quality::Quality;
+
+mod connect;
 
 /// Main entry point for OPC-UA device polling.
 ///
@@ -70,8 +72,10 @@ const MAX_NOTIFICATIONS_PER_PUBLISH: u32 = 5000;
 
 /// Longest array the client decodes. async-opcua's default, 1000, made the
 /// session drop on the first publish response with more values (a device
-/// with more than 1000 tags never stayed connected).
-const MAX_ARRAY_LENGTH: usize = MAX_NOTIFICATIONS_PER_PUBLISH as usize;
+/// with more than 1000 tags never stayed connected), and the same on the
+/// first value of an array tag longer than the limit. Responses are bounded
+/// by [`MAX_MESSAGE_SIZE`] anyway.
+const MAX_ARRAY_LENGTH: usize = 1 << 20;
 
 /// Hooks for `scenarios/opcua-bench`, off unless their environment variables
 /// are set.
@@ -278,11 +282,29 @@ impl<'a> From<&'a OpcUaDevice> for ServerTarget<'a> {
 pub(crate) struct SessionGuard {
     session: Arc<Session>,
     event_loop: tokio::task::JoinHandle<StatusCode>,
+    /// Unix ms of the last publish response (data or keep-alive), 0 before
+    /// the first; see [`drive_session`].
+    last_publish: Arc<AtomicI64>,
     closed: bool,
 }
 
 /// How long closing a session may take before the event loop is stopped anyway.
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long the secure channel, CreateSession and ActivateSession may take
+/// together once the server's endpoints are known.
+const CONNECT_WAIT: Duration = Duration::from_secs(30);
+
+/// Largest response the client accepts, in any number of chunks.
+/// async-opcua's default (5 chunks of 64 KiB, 320 KiB) is smaller than a
+/// publish or read with a few large arrays or structures: the server then
+/// sends nothing at all and the request times out, or (for a too long
+/// array) the session drops on every first publish.
+const MAX_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
+
+/// Longest string or byte string the client decodes (async-opcua's default
+/// is 64 KiB; a longer one dropped the whole session).
+const MAX_STRING_LENGTH: usize = 16 * 1024 * 1024;
 
 impl SessionGuard {
     pub(crate) fn session(&self) -> &Arc<Session> {
@@ -318,234 +340,535 @@ impl Drop for SessionGuard {
     }
 }
 
-/// Whether a status code says the server's certificate was refused.
-fn is_certificate_error(code: StatusCode) -> bool {
-    let sub = code.sub_code();
-    [
-        StatusCode::BadCertificateUntrusted,
-        StatusCode::BadCertificateInvalid,
-        StatusCode::BadCertificateTimeInvalid,
-        StatusCode::BadCertificateHostNameInvalid,
-        StatusCode::BadCertificateUriInvalid,
-        StatusCode::BadCertificateUseNotAllowed,
-        StatusCode::BadCertificateRevoked,
-        StatusCode::BadCertificateIssuerRevoked,
-        StatusCode::BadCertificateRevocationUnknown,
-        StatusCode::BadCertificatePolicyCheckFailed,
-        StatusCode::BadSecurityChecksFailed,
-    ]
-    .iter()
-    .any(|c| c.sub_code() == sub)
+/// Run a session's event loop until the connection is lost, and return why.
+///
+/// The stack would reconnect by itself and move or recreate the
+/// subscriptions, but async-opcua 0.18 starts its new publish loop before
+/// that and the loop then never publishes: values froze while still Good and
+/// the device stayed Online. So a lost connection ends the session here; the
+/// poller marks the device offline (values BadCommFailure) and starts a new
+/// session with new subscriptions. The first connect also ends on its first
+/// refusal (the stack retries nothing: `session_retry_limit(0)`).
+async fn drive_session<T>(
+    event_loop: opcua::client::SessionEventLoop<T>,
+    last_publish: Arc<AtomicI64>,
+) -> StatusCode
+where
+    T: opcua::client::transport::Connector + Send + Sync + 'static,
+{
+    use futures_util::TryStreamExt;
+    use opcua::client::{SessionPollResult, SubscriptionActivity};
+    let stream = event_loop.enter();
+    futures_util::pin_mut!(stream);
+    loop {
+        match stream.try_next().await {
+            Ok(None) => return StatusCode::Good,
+            Err(status) => return status,
+            Ok(Some(SessionPollResult::ConnectionLost(status)))
+            | Ok(Some(SessionPollResult::ReconnectFailed(status))) => return status,
+            Ok(Some(SessionPollResult::Subscription(SubscriptionActivity::Publish))) => {
+                last_publish.store(crate::timeutil::now_millis(), Ordering::Relaxed);
+            }
+            Ok(Some(SessionPollResult::Subscription(SubscriptionActivity::FatalFailure(
+                status,
+            )))) => {
+                // The stack closes the connection next, which ends this loop
+                // (also how a session being closed on purpose ends).
+                tracing::debug!("OPC-UA subscription failed for good ({status})");
+            }
+            Ok(Some(_)) => {}
+        }
+    }
 }
 
-/// The error for a connection that failed with `code` (`detail` says more),
-/// telling an operator what to do when it is the server certificate that was
-/// refused.
-fn connection_error(
-    code: StatusCode,
-    detail: impl std::fmt::Display,
-    secure: bool,
+/// The OPC UA security policy URI of ours.
+fn policy_uri(policy: &OpcUaSecurityPolicy) -> &'static str {
+    security_policy_to_str(policy)
+}
+
+/// With message security, the server certificate is what proves the server
+/// is the right one, so it must be in `<pki_dir>/trusted` (an administrator
+/// put it there). An unknown one is saved to `<pki_dir>/rejected` and the
+/// connect stops here, before any session. A certificate both trusted and
+/// still in rejected is taken as trusted (async-opcua refuses anything in
+/// rejected, so the stale copy is removed).
+fn check_server_certificate(
+    endpoint: &opcua::types::EndpointDescription,
     pki_dir: &std::path::Path,
-) -> anyhow::Error {
-    let trusted = pki_dir.join("trusted");
-    let rejected = pki_dir.join("rejected");
-    if code.sub_code() == StatusCode::BadCertificateUntrusted.sub_code() {
-        anyhow::anyhow!(
-            "OPC-UA connection refused: the server certificate is not trusted ({detail}). \
-             It was saved to {}; check that it is this server's certificate, move it \
-             to {} and try again",
-            rejected.display(),
-            trusted.display()
-        )
-    } else if is_certificate_error(code) {
-        anyhow::anyhow!(
-            "OPC-UA connection refused: the server certificate failed validation ({detail}). \
-             Check its validity dates, host name and application URI"
-        )
-    } else if secure {
-        anyhow::anyhow!(
-            "OPC-UA connection failed: {detail} (a secure endpoint needs the server \
-             certificate in {}; a refused one is in {})",
-            trusted.display(),
-            rejected.display()
-        )
-    } else {
-        anyhow::anyhow!("OPC-UA connection failed: {detail}")
+) -> Result<()> {
+    use opcua::crypto::{CertificateStore, X509};
+    if endpoint.server_certificate.is_null_or_empty() {
+        // Nothing to check up front; the stack refuses it while connecting.
+        return Ok(());
+    }
+    let Ok(cert) = X509::from_byte_string(&endpoint.server_certificate) else {
+        return Ok(());
+    };
+    let store = CertificateStore::new(pki_dir);
+    store.ensure_pki_path().map_err(anyhow::Error::msg)?;
+    let file = CertificateStore::cert_file_name(&cert);
+    let trusted = store.trusted_certs_dir();
+    let rejected = store.rejected_certs_dir();
+    if trusted.join(&file).exists() {
+        let stale = rejected.join(&file);
+        if stale.exists() {
+            let _ = std::fs::remove_file(&stale);
+        }
+        return Ok(());
+    }
+    let _ = store.store_rejected_cert(&cert);
+    anyhow::bail!(
+        "OPC-UA connection refused: the server certificate is not trusted \
+         (BadCertificateUntrusted). It was saved to {}; check that it is this server's \
+         certificate, move it to {} and try again",
+        rejected.join(&file).display(),
+        trusted.display()
+    )
+}
+
+/// The server's endpoints, from GetEndpoints at `reached`. When a URL without
+/// a path gets discovery endpoints only (Prosys Simulation Server at
+/// opc.tcp://host:53530), FindServers names the server's path and the
+/// endpoints come from there, with that path in the returned URL.
+async fn server_endpoints(
+    client: &opcua::client::Client,
+    reached: &connect::OpcUrl,
+) -> Result<(Vec<opcua::types::EndpointDescription>, connect::OpcUrl)> {
+    let endpoints = client
+        .get_server_endpoints_from_url(reached.to_url().as_str())
+        .await
+        .map_err(|e| anyhow::anyhow!(connect::discovery_failed(reached, &e.to_string())))?;
+    if !reached.path.is_empty() || !connect::discovery_only(&endpoints) {
+        return Ok((endpoints, reached.clone()));
+    }
+    let path = match client
+        .find_servers(reached.to_url().as_str(), None, None)
+        .await
+    {
+        Ok(servers) => connect::server_path(&servers, reached.port),
+        Err(_) => None,
+    };
+    let Some(path) = path else {
+        return Ok((endpoints, reached.clone()));
+    };
+    let full = connect::OpcUrl {
+        path,
+        ..reached.clone()
+    };
+    match client
+        .get_server_endpoints_from_url(full.to_url().as_str())
+        .await
+    {
+        Ok(found) if !found.is_empty() => Ok((found, full)),
+        _ => Ok((endpoints, reached.clone())),
     }
 }
 
 /// Connect to an OPC UA server and wait until the session is up.
 ///
-/// Without message security the server certificate protects nothing, so any
-/// is accepted. With Sign or SignAndEncrypt the certificate is what proves
-/// the server is the right one: it must already be in `<pki_dir>/trusted`. An
-/// unknown one is refused and copied to `<pki_dir>/rejected`, from where an
-/// administrator moves it to `trusted`.
+/// GetEndpoints runs at the configured address, and the session goes to the
+/// server's endpoint with the configured security at that same host and port
+/// (servers advertise a computer name this host often cannot resolve).
 ///
-/// `single_attempt` gives up after the first failed attempt instead of
-/// retrying with backoff (for a request someone is waiting on).
+/// Without message security the server certificate protects nothing, so any
+/// is accepted. With Sign or SignAndEncrypt it must already be in
+/// `<pki_dir>/trusted`: see [`check_server_certificate`]. Its host names are
+/// not checked against the address (a certificate names the server's
+/// computer, so every connection by IP or through NAT would fail); the trust
+/// list pins the exact certificate.
+///
+/// One attempt: a refusal ends it at once with its status, in plain words.
+/// The poller retries with backoff.
 pub(crate) async fn connect(
     target: &ServerTarget<'_>,
     application_name: &str,
     pki_dir: &std::path::Path,
-    single_attempt: bool,
 ) -> Result<SessionGuard> {
     let secure = !matches!(target.security_mode, OpcUaSecurityMode::None);
-    let mut builder = ClientBuilder::new()
+    let typed = connect::OpcUrl::parse(target.url).map_err(anyhow::Error::msg)?;
+    let reached = connect::reach(&typed).await.map_err(anyhow::Error::msg)?;
+    let mut client = ClientBuilder::new()
         .application_name(application_name)
         .application_uri("urn:voltrus-lite")
         .pki_dir(pki_dir)
         .trust_server_certs(!secure)
+        .verify_server_certs(false)
         .create_sample_keypair(true)
-        .max_array_length(MAX_ARRAY_LENGTH);
-    if single_attempt {
-        builder = builder.session_retry_limit(0);
-    }
-    let mut client = builder
+        .session_retry_limit(0)
+        // A server that stops answering without closing the connection
+        // (a cable pulled, a VM paused) counts as lost after 3 keep-alives.
+        .max_failed_keep_alive_count(3)
+        .max_array_length(MAX_ARRAY_LENGTH)
+        .max_string_length(MAX_STRING_LENGTH)
+        .max_byte_string_length(MAX_STRING_LENGTH)
+        .max_message_size(MAX_MESSAGE_SIZE)
+        .max_chunk_count(0)
         .client()
         .map_err(|e| anyhow::anyhow!("Client build errors: {:?}", e))?;
 
-    let user_token_policy = match (target.username, target.password) {
-        (Some(_), Some(_)) => {
-            // UserTokenPolicy doesn't have a user_name() constructor in 0.18.0,
-            // so we build it directly for the endpoint description.
-            UserTokenPolicy {
-                policy_id: opcua::types::UAString::from("voltrus-credential"),
-                token_type: opcua::types::UserTokenType::UserName,
-                issued_token_type: opcua::types::UAString::null(),
-                issuer_endpoint_url: opcua::types::UAString::null(),
-                security_policy_uri: opcua::types::UAString::null(),
-            }
-        }
-        _ => UserTokenPolicy::anonymous(),
-    };
-
-    let endpoint = opcua::types::EndpointDescription::from((
-        target.url,
-        security_policy_to_str(target.security_policy),
+    let user_name = target.username.is_some_and(|u| !u.is_empty()) && target.password.is_some();
+    let (endpoints, reached) = server_endpoints(&client, &reached).await?;
+    let endpoint = connect::select_endpoint(
+        &endpoints,
+        &reached,
+        policy_uri(target.security_policy),
         security_mode_to_opcua(target.security_mode),
-        user_token_policy,
-    ));
+    )
+    .map_err(anyhow::Error::msg)?;
+    connect::check_login(&endpoint, user_name).map_err(anyhow::Error::msg)?;
+    if secure {
+        check_server_certificate(&endpoint, pki_dir)?;
+    }
 
     let identity_token = match (target.username, target.password) {
-        (Some(user), Some(pass)) => IdentityToken::new_user_name(user, pass),
+        (Some(user), Some(pass)) if user_name => IdentityToken::new_user_name(user, pass),
         _ => IdentityToken::Anonymous,
     };
-
     let (session, event_loop) = client
-        .connect_to_matching_endpoint(endpoint, identity_token)
-        .await
-        .map_err(|e| connection_error(e.status(), &e, secure, pki_dir))?;
+        .connect_to_endpoint_directly(endpoint, identity_token)
+        .map_err(|e| anyhow::anyhow!("OPC-UA connection failed: {e}"))?;
 
+    let last_publish = Arc::new(AtomicI64::new(0));
     let mut guard = SessionGuard {
         session: session.clone(),
-        event_loop: event_loop.spawn(),
+        event_loop: tokio::spawn(drive_session(event_loop, last_publish.clone())),
+        last_publish,
         closed: false,
     };
+    let address = reached.host_port();
+    let attempt = connect::Attempt {
+        address: &address,
+        secure,
+        user_name,
+        pki_dir,
+        server_trusted: true,
+    };
 
-    // The certificate check happens here, when the event loop creates the
-    // session; a refusal ends the loop with the status code.
-    tokio::select! {
-        connected = session.wait_for_connection() => {
-            if !connected {
-                anyhow::bail!("OPC-UA session failed to connect");
-            }
+    // A refusal ends the event loop with its status, so the wait ends with
+    // it instead of running into the timeout.
+    let outcome = tokio::time::timeout(CONNECT_WAIT, async {
+        tokio::select! {
+            connected = session.wait_for_connection() => Ok(connected),
+            ended = &mut guard.event_loop => Err(ended.unwrap_or(StatusCode::BadUnexpectedError)),
         }
-        event_result = &mut guard.event_loop => {
-            let code = event_result.context("OPC-UA event loop task panicked")?;
+    })
+    .await;
+    match outcome {
+        Ok(Ok(true)) => Ok(guard),
+        Ok(Ok(false)) => {
+            let status =
+                match tokio::time::timeout(Duration::from_secs(1), &mut guard.event_loop).await {
+                    Ok(Ok(status)) if !status.is_good() => status,
+                    _ => StatusCode::BadConnectionClosed,
+                };
+            Err(anyhow::anyhow!(connect::explain(status, &attempt)))
+        }
+        Ok(Err(status)) => {
             // The loop has ended: nothing to disconnect.
             guard.closed = true;
-            return Err(connection_error(code, code, secure, pki_dir));
+            Err(anyhow::anyhow!(connect::explain(status, &attempt)))
         }
+        Err(_) => Err(anyhow::anyhow!(
+            "OPC-UA connection failed: {address} took the connection but did not open a session \
+             within {} s. The server may be overloaded, or (on a secure connection) waiting for \
+             someone to trust the Voltrus client certificate",
+            CONNECT_WAIT.as_secs()
+        )),
     }
-    Ok(guard)
 }
 
-/// A node found by [`browse_objects`].
+// ── Node ids ──
+
+/// A Guid as the standard text other OPC UA tools show. On the wire its first
+/// three fields are little-endian; async-opcua 0.18 reads and writes all 16
+/// bytes in text order, so a GUID node id typed from the server's own list
+/// named another node (BadNodeIdUnknown) and browsed ones showed byte-swapped.
+fn swap_guid_fields(mut bytes: [u8; 16]) -> [u8; 16] {
+    bytes[..4].reverse();
+    bytes[4..6].reverse();
+    bytes[6..8].reverse();
+    bytes
+}
+
+fn swapped_guid(id: &NodeId) -> Option<NodeId> {
+    match &id.identifier {
+        opcua::types::Identifier::Guid(guid) => Some(NodeId::new(
+            id.namespace,
+            opcua::types::Guid::from_bytes(swap_guid_fields(*guid.as_bytes())),
+        )),
+        _ => None,
+    }
+}
+
+/// Parse a node id as servers and other tools print it (`ns=2;s=Temp`,
+/// `ns=1;g=72962b91-fa75-4ae6-8d28-b404dc7daf63`), for the wire.
+pub(crate) fn parse_node_id(text: &str) -> Result<NodeId, String> {
+    let id = NodeId::from_str(text.trim())
+        .map_err(|e| format!("Invalid OPC UA node id '{text}': {e:?}"))?;
+    Ok(swapped_guid(&id).unwrap_or(id))
+}
+
+/// A node id from the wire as servers and other tools print it.
+pub(crate) fn node_id_text(id: &NodeId) -> String {
+    swapped_guid(id).unwrap_or_else(|| id.clone()).to_string()
+}
+
+/// How a node id configured before v0.74 (copied from a browse that showed
+/// GUIDs byte-swapped) reaches the wire: the text's bytes as they are.
+fn legacy_node_id(text: &str) -> Option<NodeId> {
+    let id = NodeId::from_str(text.trim()).ok()?;
+    swapped_guid(&id).map(|_| id)
+}
+
+// ── Browse ──
+
+/// A variable found by [`browse_objects`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BrowsedNode {
     pub node_id: String,
+    /// The node's own browse name as the server has it (`3:Counter`).
     pub browse_name: String,
     pub display_name: String,
     pub node_class: &'static str,
+    /// Browse names from under Objects down to the node, `/`-separated,
+    /// without namespace prefixes (`Simulation/Counter`).
+    pub path: String,
+    /// The built-in type of its value (`Double`, `Int32`, ...), `""` when
+    /// not a built-in one.
+    pub data_type: String,
 }
 
-/// Connect once (same certificate trust as the poller), list the objects and
-/// variables directly under the Objects folder, and close the session again,
+/// What [`browse_objects`] found.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Browsed {
+    pub nodes: Vec<BrowsedNode>,
+    /// More variables or levels were there than are listed.
+    pub truncated: bool,
+}
+
+/// Folder and object levels below Objects that browse looks into.
+const BROWSE_DEPTH: usize = 8;
+/// The most variables browse lists.
+const BROWSE_LIMIT: usize = 20_000;
+/// Nodes per Browse call. Each node may leave a continuation point on the
+/// server, and servers allow only a few per session, so they are followed
+/// (BrowseNext) before the next call.
+const BROWSE_NODES_PER_CALL: usize = 10;
+/// Nodes per Read of data types.
+const READS_PER_CALL: usize = 1000;
+
+/// Connect once (same certificate trust as the poller), list the variables
+/// under the Objects folder, also inside folders and objects (breadth first,
+/// [`BROWSE_DEPTH`] levels, [`BROWSE_LIMIT`] variables, standard ns=0 objects
+/// and the properties of variables left out), and close the session again,
 /// whether the browse worked or not.
 pub(crate) async fn browse_objects(
     target: &ServerTarget<'_>,
     pki_dir: &std::path::Path,
-) -> Result<Vec<BrowsedNode>> {
-    let guard = connect(target, "Voltrus Browse", pki_dir, true).await?;
-    let result = browse_objects_folder(guard.session()).await;
+) -> Result<Browsed> {
+    let guard = connect(target, "Voltrus Browse", pki_dir).await?;
+    let result = browse_tree(guard.session()).await;
     guard.close().await;
     result
 }
 
-async fn browse_objects_folder(session: &Session) -> Result<Vec<BrowsedNode>> {
-    use opcua::client::{UARequest, services::Browse};
+/// Every reference of each node, also past a server's per-node limit
+/// (BrowseNext).
+async fn browse_all(
+    session: &Session,
+    nodes: &[NodeId],
+) -> Result<Vec<Vec<opcua::types::ReferenceDescription>>> {
     use opcua::types::{
-        BrowseDescription, BrowseDescriptionResultMask, BrowseDirection, NodeClass, NodeClassMask,
+        BrowseDescription, BrowseDirection, BrowseResultMask, NodeClassMask, ReferenceTypeId,
     };
-
-    let browse_desc = BrowseDescription {
-        node_id: NodeId::objects_folder_id(),
-        browse_direction: BrowseDirection::Forward,
-        reference_type_id: NodeId::null(),
-        include_subtypes: true,
-        node_class_mask: NodeClassMask::OBJECT.bits() | NodeClassMask::VARIABLE.bits(),
-        result_mask: BrowseDescriptionResultMask::RESULT_MASK_NODE_CLASS.bits()
-            | BrowseDescriptionResultMask::RESULT_MASK_BROWSE_NAME.bits()
-            | BrowseDescriptionResultMask::RESULT_MASK_DISPLAY_NAME.bits()
-            | BrowseDescriptionResultMask::RESULT_MASK_TYPE_DEFINITION.bits(),
-    };
-
-    let response = Browse::new(session)
-        .browse_node(browse_desc)
-        .send(session.channel())
-        .await
-        .map_err(|e| anyhow::anyhow!("Browse request failed: {e}"))?;
-
-    let mut nodes = Vec::new();
-    for result in response.results.iter().flatten() {
-        if !result.status_code.is_good() {
-            continue;
-        }
-        for reference in result.references.iter().flatten() {
-            // Objects may contain variables further down.
-            let node_class = match reference.node_class {
-                NodeClass::Variable => "Variable",
-                NodeClass::Object => "Object",
-                _ => continue,
+    let mut out = Vec::with_capacity(nodes.len());
+    for chunk in nodes.chunks(BROWSE_NODES_PER_CALL) {
+        let descriptions: Vec<BrowseDescription> = chunk
+            .iter()
+            .map(|node_id| BrowseDescription {
+                node_id: node_id.clone(),
+                browse_direction: BrowseDirection::Forward,
+                reference_type_id: ReferenceTypeId::HierarchicalReferences.into(),
+                include_subtypes: true,
+                node_class_mask: (NodeClassMask::OBJECT | NodeClassMask::VARIABLE).bits(),
+                result_mask: BrowseResultMask::All as u32,
+            })
+            .collect();
+        let results = session
+            .browse(&descriptions, 1000, None)
+            .await
+            .map_err(|e| anyhow::anyhow!("Browse request failed: {e}"))?;
+        for result in results {
+            let mut references = if result.status_code.is_good() {
+                result.references.unwrap_or_default()
+            } else {
+                Vec::new()
             };
-            // A node on another server cannot be read through this session.
-            if reference.node_id.server_index != 0 {
-                continue;
+            let mut point = result.continuation_point;
+            while !point.is_null_or_empty() {
+                let next = session
+                    .browse_next(false, std::slice::from_ref(&point))
+                    .await
+                    .map_err(|e| anyhow::anyhow!("BrowseNext request failed: {e}"))?;
+                let Some(next) = next.into_iter().next() else {
+                    break;
+                };
+                references.extend(next.references.unwrap_or_default());
+                point = next.continuation_point;
             }
-            nodes.push(BrowsedNode {
-                // The plain node id (`ns=2;s=Temp`), as the poller parses it;
-                // the expanded id would carry a `svr=0;` prefix it refuses.
-                node_id: reference.node_id.node_id.to_string(),
-                browse_name: reference.browse_name.to_string(),
-                display_name: reference.display_name.to_string(),
-                node_class,
-            });
+            out.push(references);
         }
     }
-    Ok(nodes)
+    Ok(out)
+}
+
+async fn browse_tree(session: &Session) -> Result<Browsed> {
+    use opcua::types::NodeClass;
+    let mut browsed = Browsed::default();
+    let mut found: Vec<(NodeId, opcua::types::ReferenceDescription, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::<NodeId>::new();
+    let mut frontier: Vec<(NodeId, String)> = vec![(NodeId::objects_folder_id(), String::new())];
+    for depth in 0..BROWSE_DEPTH {
+        if frontier.is_empty() {
+            break;
+        }
+        let ids: Vec<NodeId> = frontier.iter().map(|(id, _)| id.clone()).collect();
+        let results = match browse_all(session, &ids).await {
+            Ok(results) => results,
+            Err(e) if depth == 0 => return Err(e),
+            // A failure further down keeps what was found so far.
+            Err(e) => {
+                tracing::warn!("OPC-UA browse stopped at level {depth}: {e}");
+                browsed.truncated = true;
+                break;
+            }
+        };
+        let mut next = Vec::new();
+        for ((_, parent_path), references) in frontier.iter().zip(results) {
+            for reference in references {
+                // A node on another server cannot be read through this session.
+                if reference.node_id.server_index != 0 {
+                    continue;
+                }
+                let node_id = reference.node_id.node_id.clone();
+                if node_id.is_null() || !seen.insert(node_id.clone()) {
+                    continue;
+                }
+                let name = reference.browse_name.name.as_ref().to_string();
+                let path = if parent_path.is_empty() {
+                    name
+                } else {
+                    format!("{parent_path}/{name}")
+                };
+                match reference.node_class {
+                    NodeClass::Variable => {
+                        if found.len() < BROWSE_LIMIT {
+                            found.push((node_id, reference, path));
+                        } else {
+                            browsed.truncated = true;
+                        }
+                    }
+                    // Standard objects (Server, its diagnostics) are not plant data.
+                    NodeClass::Object if node_id.namespace != 0 => next.push((node_id, path)),
+                    _ => {}
+                }
+            }
+        }
+        if depth + 1 == BROWSE_DEPTH && !next.is_empty() {
+            browsed.truncated = true;
+        }
+        frontier = next;
+    }
+
+    // The data types, in reads of many nodes each.
+    let reads: Vec<ReadValueId> = found
+        .iter()
+        .map(|(node_id, _, _)| ReadValueId {
+            node_id: node_id.clone(),
+            attribute_id: AttributeId::DataType as u32,
+            index_range: NumericRange::None,
+            data_encoding: opcua::types::QualifiedName::null(),
+        })
+        .collect();
+    let mut types = Vec::with_capacity(reads.len());
+    for chunk in reads.chunks(READS_PER_CALL) {
+        match session.read(chunk, TimestampsToReturn::Neither, 0.0).await {
+            Ok(values) => types.extend(values),
+            Err(_) => break,
+        }
+    }
+
+    browsed.nodes = found
+        .into_iter()
+        .enumerate()
+        .map(|(i, (node_id, reference, path))| {
+            let data_type = types
+                .get(i)
+                .and_then(|dv| match &dv.value {
+                    Some(Variant::NodeId(id)) => Some(data_type_name(id)),
+                    _ => None,
+                })
+                .unwrap_or("");
+            BrowsedNode {
+                // The plain node id (`ns=2;s=Temp`), as the poller parses it;
+                // the expanded id would carry a `svr=0;` prefix it refuses.
+                node_id: node_id_text(&node_id),
+                browse_name: reference.browse_name.to_string(),
+                display_name: reference.display_name.to_string(),
+                node_class: "Variable",
+                path,
+                data_type: data_type.to_string(),
+            }
+        })
+        .collect();
+    Ok(browsed)
+}
+
+/// The name of a built-in data type (namespace 0), `""` for others.
+fn data_type_name(id: &NodeId) -> &'static str {
+    if id.namespace != 0 {
+        return "";
+    }
+    match id.as_u32() {
+        Some(1) => "Boolean",
+        Some(2) => "SByte",
+        Some(3) => "Byte",
+        Some(4) => "Int16",
+        Some(5) => "UInt16",
+        Some(6) => "Int32",
+        Some(7) => "UInt32",
+        Some(8) => "Int64",
+        Some(9) => "UInt64",
+        Some(10) => "Float",
+        Some(11) => "Double",
+        Some(12) => "String",
+        Some(13) => "DateTime",
+        Some(14) => "Guid",
+        Some(15) => "ByteString",
+        Some(16) => "XmlElement",
+        Some(17) => "NodeId",
+        Some(19) => "StatusCode",
+        Some(20) => "QualifiedName",
+        Some(21) => "LocalizedText",
+        Some(22) => "Structure",
+        Some(24) => "BaseDataType",
+        Some(26) => "Number",
+        Some(27) => "Integer",
+        Some(28) => "UInteger",
+        Some(29) => "Enumeration",
+        _ => "",
+    }
 }
 
 /// Attempts to connect to the OPC-UA server, create a subscription,
-/// and monitor nodes. Returns Ok(()) when the session/event-loop ends
-/// (e.g. connection drop), or Err on setup failure.
+/// and monitor nodes. Returns Ok(()) when the session ends (connection lost,
+/// or the subscription went silent), or Err on setup failure.
 async fn try_connect_and_subscribe(config: &OpcUaDeviceConfig, cache: &DeviceCache) -> Result<()> {
     let device_id = config.id.clone();
     let mut guard = connect(
         &ServerTarget::from(config),
         "Voltrus",
         std::path::Path::new(PKI_DIR),
-        false,
     )
     .await?;
     let session = guard.session().clone();
@@ -553,13 +876,19 @@ async fn try_connect_and_subscribe(config: &OpcUaDeviceConfig, cache: &DeviceCac
     tracing::info!("OPC-UA device {} connected to {}", device_id, config.url);
 
     // Queued writes go through this session while it lives.
-    let _registration = SessionRegistration::register(&device_id, session.clone());
+    let registration = SessionRegistration::register(&device_id, session.clone());
 
     // --- Tags: tag i is monitored with client handle i + 1 ---
     let tags: Vec<(NodeId, &OpcUaNodeConfig)> = config
         .nodes
         .iter()
-        .filter_map(|node| NodeId::from_str(&node.node_id).ok().map(|id| (id, node)))
+        .filter_map(|node| match parse_node_id(&node.node_id) {
+            Ok(id) => Some((id, node)),
+            Err(e) => {
+                tracing::warn!("OPC-UA device {device_id} tag {}: {e}", node.name);
+                None
+            }
+        })
         .collect();
     if tags.is_empty() {
         anyhow::bail!("no valid node ids to monitor");
@@ -570,7 +899,7 @@ async fn try_connect_and_subscribe(config: &OpcUaDeviceConfig, cache: &DeviceCac
         device_id.clone(),
         cache.clone(),
         feed.clone(),
-        names,
+        names.clone(),
     ));
 
     // --- Create subscription ---
@@ -578,12 +907,12 @@ async fn try_connect_and_subscribe(config: &OpcUaDeviceConfig, cache: &DeviceCac
     let subscription_id = session
         .create_subscription(
             Duration::from_millis(interval_ms),
-            90, // lifetime_count (3x max_keep_alive_count per OPC-UA spec)
+            LIFETIME_COUNT,
             30, // max_keep_alive_count
             MAX_NOTIFICATIONS_PER_PUBLISH,
             0,    // priority
             true, // publishing_enabled
-            Notifier { feed },
+            Notifier::new(feed, names.clone(), &device_id),
         )
         .await
         .map_err(|e| anyhow::anyhow!("Failed to create subscription: {:?}", e))?;
@@ -596,53 +925,104 @@ async fn try_connect_and_subscribe(config: &OpcUaDeviceConfig, cache: &DeviceCac
 
     // --- Create monitored items, in calls the server accepts ---
     let per_call = items_per_call(&session).await;
+    let item = |index: usize, node_id: &NodeId| opcua::types::MonitoredItemCreateRequest {
+        item_to_monitor: ReadValueId {
+            node_id: node_id.clone(),
+            attribute_id: AttributeId::Value as u32,
+            index_range: NumericRange::None,
+            data_encoding: opcua::types::QualifiedName::null(),
+        },
+        monitoring_mode: MonitoringMode::Reporting,
+        requested_parameters: MonitoringParameters {
+            client_handle: (index + 1) as u32,
+            sampling_interval: interval_ms as f64,
+            // As before. Queue size 1 let async-opcua's server send a third
+            // fewer values at 100 ms with no clear latency cost
+            // (docs/footprint.md), but has not been tried against other servers.
+            queue_size: 10,
+            discard_oldest: true,
+            filter: opcua::types::ExtensionObject::null(),
+        },
+    };
     let mut success_count = 0;
+    // Tags the server refused: (index, status).
+    let mut refused: Vec<(usize, StatusCode)> = Vec::new();
     for (chunk_index, chunk) in tags.chunks(per_call).enumerate() {
         let first = chunk_index * per_call;
-        let items_to_create: Vec<opcua::types::MonitoredItemCreateRequest> = chunk
+        let items_to_create: Vec<_> = chunk
             .iter()
             .enumerate()
-            .map(
-                |(j, (node_id, _))| opcua::types::MonitoredItemCreateRequest {
-                    item_to_monitor: ReadValueId {
-                        node_id: node_id.clone(),
-                        attribute_id: AttributeId::Value as u32,
-                        index_range: NumericRange::None,
-                        data_encoding: opcua::types::QualifiedName::null(),
-                    },
-                    monitoring_mode: MonitoringMode::Reporting,
-                    requested_parameters: MonitoringParameters {
-                        client_handle: (first + j + 1) as u32,
-                        sampling_interval: interval_ms as f64,
-                        // As before. Queue size 1 let async-opcua's server
-                        // send a third fewer values at 100 ms with no clear
-                        // latency cost (docs/footprint.md), but has not been
-                        // tried against other servers.
-                        queue_size: 10,
-                        discard_oldest: true,
-                        filter: opcua::types::ExtensionObject::null(),
-                    },
-                },
-            )
+            .map(|(j, (node_id, _))| item(first + j, node_id))
             .collect();
-
         let results = session
             .create_monitored_items(subscription_id, TimestampsToReturn::Source, items_to_create)
             .await
             .map_err(|e| anyhow::anyhow!("Failed to create monitored items: {:?}", e))?;
-
         for (j, result) in results.iter().enumerate() {
             if result.result.status_code.is_good() {
                 success_count += 1;
             } else {
-                tracing::warn!(
-                    "OPC-UA device {} monitored item {} creation failed: {:?}",
-                    device_id,
-                    first + j,
-                    result.result.status_code
-                );
+                refused.push((first + j, result.result.status_code));
             }
         }
+    }
+
+    // A GUID node id saved by an earlier version (from a browse that showed
+    // GUIDs byte-swapped) still reaches its node, the old way.
+    let legacy: Vec<(usize, NodeId)> = refused
+        .iter()
+        .filter(|(_, status)| status.sub_code() == StatusCode::BadNodeIdUnknown.sub_code())
+        .filter_map(|(i, _)| legacy_node_id(&tags[*i].1.node_id).map(|id| (*i, id)))
+        .collect();
+    if !legacy.is_empty() {
+        let items_to_create: Vec<_> = legacy.iter().map(|(i, id)| item(*i, id)).collect();
+        if let Ok(results) = session
+            .create_monitored_items(subscription_id, TimestampsToReturn::Source, items_to_create)
+            .await
+        {
+            for ((i, id), result) in legacy.iter().zip(results.iter()) {
+                if result.result.status_code.is_good() {
+                    success_count += 1;
+                    refused.retain(|(r, _)| r != i);
+                    let text = &tags[*i].1.node_id;
+                    tracing::warn!(
+                        "OPC-UA device {device_id} tag {}: node id {text} was saved with its GUID \
+                         byte-swapped by an earlier version; it still works, but browse and add \
+                         the node again to store its standard form",
+                        tags[*i].1.name
+                    );
+                    registration.resolve(text, id.clone());
+                }
+            }
+        }
+    }
+
+    // A tag the server refused shows why instead of no value at all.
+    for (i, status) in &refused {
+        tracing::warn!(
+            "OPC-UA device {} tag {} ({}): monitored item refused: {status}",
+            device_id,
+            tags[*i].1.name,
+            tags[*i].1.node_id
+        );
+    }
+    if !refused.is_empty() {
+        cache
+            .merge_readings(
+                &device_id,
+                refused.iter().map(|(i, status)| {
+                    (
+                        tags[*i].1.name.as_str(),
+                        f64::NAN,
+                        match status_quality(*status) {
+                            Quality::Bad => Quality::BadConfigError,
+                            quality => quality,
+                        },
+                        None,
+                    )
+                }),
+            )
+            .await;
     }
 
     tracing::info!(
@@ -654,11 +1034,44 @@ async fn try_connect_and_subscribe(config: &OpcUaDeviceConfig, cache: &DeviceCac
 
     cache.set_status(&device_id, DeviceStatus::Online).await;
 
-    // Wait for the event loop to end (connection lost, error, etc.)
-    let _ = (&mut guard.event_loop).await;
+    // Wait for the event loop to end (connection lost, error, etc.), or for
+    // the subscription to go silent: the server sends at least a keep-alive
+    // every 30 intervals, and drops a subscription after LIFETIME_COUNT
+    // intervals without a publish request. Values that stopped arriving must
+    // not stay Good.
+    let silence_limit =
+        Duration::from_millis(interval_ms * u64::from(LIFETIME_COUNT)).max(Duration::from_secs(30));
+    guard
+        .last_publish
+        .store(crate::timeutil::now_millis(), Ordering::Relaxed);
+    let mut check = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            status = &mut guard.event_loop => {
+                let status = status.unwrap_or(StatusCode::BadUnexpectedError);
+                tracing::warn!("OPC-UA device {device_id} session ended: {status}");
+                break;
+            }
+            _ = check.tick() => {
+                let last = guard.last_publish.load(Ordering::Relaxed);
+                let silent_ms = crate::timeutil::now_millis().saturating_sub(last);
+                if silent_ms > silence_limit.as_millis() as i64 {
+                    tracing::warn!(
+                        "OPC-UA device {device_id}: no publish response for {} s, reconnecting",
+                        silent_ms / 1000
+                    );
+                    break;
+                }
+            }
+        }
+    }
 
     Ok(())
 }
+
+/// Publishing intervals without a publish request after which the server
+/// drops the subscription (3 × the keep-alive count, per the OPC UA spec).
+const LIFETIME_COUNT: u32 = 90;
 
 /// How many monitored items to create per call: the server's
 /// MaxMonitoredItemsPerCall when it announces one, at most [`ITEMS_PER_CALL`].
@@ -760,6 +1173,11 @@ impl Feed {
 /// node id and no allocation per value.
 struct Notifier {
     feed: Arc<Feed>,
+    /// Tag names by index, for the warnings below.
+    names: Arc<[String]>,
+    device_id: String,
+    /// Tags already warned about holding a value that is not a number.
+    warned: Vec<bool>,
 }
 
 impl OnSubscriptionNotificationCore for Notifier {
@@ -773,20 +1191,64 @@ impl OnSubscriptionNotificationCore for Notifier {
 }
 
 impl Notifier {
+    fn new(feed: Arc<Feed>, names: Arc<[String]>, device_id: &str) -> Self {
+        Self {
+            warned: vec![false; names.len()],
+            feed,
+            names,
+            device_id: device_id.to_string(),
+        }
+    }
+
+    /// Say once per tag why it shows BadConfigError: its node holds a string,
+    /// an array, a structure or no value at all, and a tag is one number.
+    fn warn_not_a_number(&mut self, client_handle: u32, value: Option<&Variant>) {
+        let index = client_handle.wrapping_sub(1) as usize;
+        let Some(warned) = self.warned.get_mut(index) else {
+            return;
+        };
+        if std::mem::replace(warned, true) {
+            return;
+        }
+        let held = match value {
+            None | Some(Variant::Empty) => "no value".to_string(),
+            Some(Variant::Array(array)) => format!(
+                "an array of {} {:?} values",
+                array.values.len(),
+                array.value_type
+            ),
+            Some(other) => match other.scalar_type_id() {
+                Some(t) => format!("a {t:?} value"),
+                None => "a value of another type".to_string(),
+            },
+        };
+        tracing::warn!(
+            "OPC-UA device {} tag {}: the node holds {held}, not a number or boolean; the tag \
+             shows BadConfigError (a tag takes one numeric or boolean value)",
+            self.device_id,
+            self.names.get(index).map_or("?", String::as_str),
+        );
+    }
+
     fn file(&mut self, notification: NotificationMessage) {
         let Some(data) = notification.notification_data else {
             return;
         };
         let (mut received, mut superseded) = (0u64, 0u64);
+        let feed = self.feed.clone();
         {
-            let mut pending = self.feed.pending();
+            let mut pending = feed.pending();
             for object in data {
                 let Some(changes) = object.into_inner_as::<DataChangeNotification>() else {
                     continue;
                 };
                 for item in changes.monitored_items.into_iter().flatten() {
-                    let Some((value, quality)) = reading_of(&item.value) else {
-                        continue;
+                    let (value, quality) = match reading_of(&item.value) {
+                        Some(reading) => reading,
+                        None => {
+                            self.warn_not_a_number(item.client_handle, item.value.value.as_ref());
+                            (f64::NAN, Quality::BadConfigError)
+                        }
                     };
                     let change = Change {
                         value,
@@ -989,6 +1451,23 @@ pub(crate) fn security_mode_to_opcua(mode: &OpcUaSecurityMode) -> MessageSecurit
 struct LiveSession {
     session: Arc<Session>,
     data_types: tokio::sync::Mutex<HashMap<NodeId, ScalarType>>,
+    /// Configured node ids that reach their node another way than
+    /// [`parse_node_id`] reads them (legacy GUID ids): text to wire id.
+    resolved: Mutex<HashMap<String, NodeId>>,
+}
+
+impl LiveSession {
+    fn node_id(&self, text: &str) -> Result<NodeId, String> {
+        if let Some(id) = self
+            .resolved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(text)
+        {
+            return Ok(id.clone());
+        }
+        parse_node_id(text)
+    }
 }
 
 /// Live sessions by poller device id (`opcua_<id>`).
@@ -1008,6 +1487,7 @@ impl SessionRegistration {
         let live = Arc::new(LiveSession {
             session,
             data_types: tokio::sync::Mutex::new(HashMap::new()),
+            resolved: Mutex::new(HashMap::new()),
         });
         SESSIONS
             .lock()
@@ -1017,6 +1497,17 @@ impl SessionRegistration {
             device_id: device_id.to_string(),
             live,
         }
+    }
+}
+
+impl SessionRegistration {
+    /// Writes to `text` go to `id`.
+    fn resolve(&self, text: &str, id: NodeId) {
+        self.live
+            .resolved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(text.to_string(), id);
     }
 }
 
@@ -1193,10 +1684,9 @@ pub async fn write_tag(device_id: &str, node_id: &str, value: f64) -> WriteResul
         latency_ms: start.elapsed().as_millis() as u64,
     };
 
-    let node = match NodeId::from_str(node_id) {
-        Ok(n) => n,
-        Err(e) => return fail(format!("Invalid OPC UA node id '{node_id}': {e:?}")),
-    };
+    if let Err(e) = parse_node_id(node_id) {
+        return fail(e);
+    }
     let live = SESSIONS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1204,6 +1694,10 @@ pub async fn write_tag(device_id: &str, node_id: &str, value: f64) -> WriteResul
         .cloned();
     let Some(live) = live else {
         return fail("device not connected".into());
+    };
+    let node = match live.node_id(node_id) {
+        Ok(n) => n,
+        Err(e) => return fail(e),
     };
 
     let scalar = match live.scalar_type(&node).await {
@@ -1760,6 +2254,7 @@ mod tests {
                 tokio::time::timeout(Duration::from_secs(60), browse_objects(&target, &pki))
                     .await
                     .expect("browse returns instead of hanging")
+                    .map(|browsed| browsed.nodes)
             }
         };
         let temp = BrowsedNode {
@@ -1767,6 +2262,8 @@ mod tests {
             browse_name: "Temp".into(),
             display_name: "Temp".into(),
             node_class: "Variable",
+            path: "Temp".into(),
+            data_type: "Double".into(),
         };
 
         // Unsecured: any certificate, nothing to trust.
@@ -1789,20 +2286,14 @@ mod tests {
             .map(|e| e.unwrap().path())
             .collect();
         assert_eq!(rejected.len(), 1, "{rejected:?}");
-        // The client checks the server certificate in the CreateSession
-        // response, so the server has a session the client then abandons
-        // without activating it (no credentials were sent) and cannot close
-        // over a channel it does not trust: the server expires it. Nothing
-        // else may be left.
-        let abandoned = sessions();
-        assert!(
-            abandoned <= 1,
-            "{abandoned} sessions after a refused browse"
-        );
+        // The server certificate is checked against the trust list before any
+        // session is made, so the refusal leaves none on the server.
+        assert_eq!(sessions(), 0, "sessions after a refused browse");
 
-        // Once an administrator moves it to trusted, browse works.
+        // Once an administrator trusts it, browse works; a copy (not a move)
+        // to trusted counts too, the stale one in rejected is cleared.
         let cert = &rejected[0];
-        std::fs::rename(
+        std::fs::copy(
             cert,
             client_pki
                 .path()
@@ -1812,38 +2303,10 @@ mod tests {
         .unwrap();
         let nodes = browse(&OpcUaSecurityMode::SignAndEncrypt).await.unwrap();
         assert!(nodes.contains(&temp), "{nodes:?}");
-        no_sessions_left("trusted", abandoned).await;
+        assert!(!cert.exists(), "the trusted certificate stays in rejected");
+        no_sessions_left("trusted", 0).await;
 
         handle.cancel();
-    }
-
-    #[test]
-    fn test_untrusted_certificate_error_says_what_to_do() {
-        let pki = std::path::Path::new("pki");
-        let msg = connection_error(
-            StatusCode::BadCertificateUntrusted,
-            StatusCode::BadCertificateUntrusted,
-            true,
-            pki,
-        )
-        .to_string();
-        assert!(msg.contains("not trusted"), "{msg}");
-        assert!(
-            msg.contains("pki/rejected") && msg.contains("pki/trusted"),
-            "{msg}"
-        );
-
-        let msg = connection_error(
-            StatusCode::BadCertificateHostNameInvalid,
-            StatusCode::BadCertificateHostNameInvalid,
-            true,
-            pki,
-        )
-        .to_string();
-        assert!(msg.contains("failed validation"), "{msg}");
-
-        let msg = connection_error(StatusCode::BadTimeout, "timed out", false, pki).to_string();
-        assert_eq!(msg, "OPC-UA connection failed: timed out");
     }
 
     #[test]
@@ -1938,15 +2401,15 @@ mod tests {
     #[tokio::test]
     async fn notifications_reach_the_cache_by_client_handle() {
         let cache = DeviceCache::new();
-        let names: Arc<[String]> = ["a".to_string(), "b".to_string()].into();
+        let names: Arc<[String]> = ["a".to_string(), "b".to_string(), "c".to_string()].into();
         let feed = Arc::new(Feed::new(names.len()));
         let writer = tokio::spawn(write_to_cache(
             "opcua_t".into(),
             cache.clone(),
             feed.clone(),
-            names,
+            names.clone(),
         ));
-        let mut notifier = Notifier { feed };
+        let mut notifier = Notifier::new(feed, names, "opcua_t");
         let source = opcua::types::DateTime::now();
         let source_ms = source.as_chrono().timestamp_millis() - 60_000;
         let earlier = opcua::types::DateTime::from(
@@ -1963,6 +2426,8 @@ mod tests {
                 },
             ),
             (9, DataValue::new_now(1.0f64)),
+            // A string is not a number: the tag says so instead of no value.
+            (3, DataValue::new_now(Variant::from("text"))),
         ];
         notifier.file(notification(items));
         drop(notifier);
@@ -1977,6 +2442,39 @@ mod tests {
         let a = cache.get_reading("opcua_t", "a").await.unwrap();
         assert!(a.value.is_nan());
         assert_eq!(a.quality, Quality::BadDeviceError);
+        let c = cache.get_reading("opcua_t", "c").await.unwrap();
+        assert!(c.value.is_nan());
+        assert_eq!(c.quality, Quality::BadConfigError);
+    }
+
+    #[test]
+    fn guid_node_ids_go_on_the_wire_in_standard_order() {
+        let text = "ns=1;g=72962b91-fa75-4ae6-8d28-b404dc7daf63";
+        let id = parse_node_id(text).unwrap();
+        // OPC UA encodes the first three fields little-endian.
+        let mut wire = Vec::new();
+        opcua::types::BinaryEncodable::encode(
+            &id,
+            &mut wire,
+            &opcua::types::ContextOwned::default().context(),
+        )
+        .unwrap();
+        assert_eq!(
+            &wire[wire.len() - 16..],
+            &[
+                0x91, 0x2b, 0x96, 0x72, 0x75, 0xfa, 0xe6, 0x4a, 0x8d, 0x28, 0xb4, 0x04, 0xdc, 0x7d,
+                0xaf, 0x63
+            ]
+        );
+        assert_eq!(node_id_text(&id), text);
+        // A node id saved with the GUID byte-swapped still has its old wire form.
+        let legacy = legacy_node_id("ns=1;g=912b9672-75fa-e64a-8d28-b404dc7daf63").unwrap();
+        assert_eq!(node_id_text(&legacy), text);
+        assert!(legacy_node_id("ns=2;s=Temp").is_none());
+        assert_eq!(
+            parse_node_id("ns=2;s=Temp").unwrap(),
+            NodeId::new(2, "Temp")
+        );
     }
 
     /// More tags than the server takes in one CreateMonitoredItems call
@@ -2087,5 +2585,229 @@ mod tests {
             Some(2499.0)
         );
         poller.abort();
+    }
+
+    /// An in-process async-opcua server for the tests below: endpoint None /
+    /// None (anonymous) at `path`, filled by `fill` in its own namespace.
+    fn spawn_test_server(
+        listener: tokio::net::TcpListener,
+        path: &str,
+        fill: impl FnOnce(&mut opcua::server::address_space::AddressSpace, u16),
+    ) -> opcua::server::ServerHandle {
+        use opcua::crypto::SecurityPolicy;
+        use opcua::server::diagnostics::NamespaceMetadata;
+        use opcua::server::node_manager::memory::{SimpleNodeManager, simple_node_manager};
+        use opcua::server::{ANONYMOUS_USER_TOKEN_ID, ServerBuilder};
+
+        let port = listener.local_addr().unwrap().port();
+        let pki = tempfile::tempdir().unwrap().keep();
+        let (server, handle) = ServerBuilder::new()
+            .application_name("audit test")
+            .application_uri("urn:voltrus-audit-test")
+            .product_uri("urn:voltrus-audit-test")
+            .host("127.0.0.1")
+            .port(port)
+            .discovery_urls(vec![format!("opc.tcp://127.0.0.1:{port}{path}")])
+            .create_sample_keypair(true)
+            .pki_dir(&pki)
+            .add_endpoint(
+                "none",
+                (
+                    path,
+                    SecurityPolicy::None,
+                    MessageSecurityMode::None,
+                    &[ANONYMOUS_USER_TOKEN_ID] as &[&str],
+                ),
+            )
+            .trust_client_certs(true)
+            .with_node_manager(simple_node_manager(
+                NamespaceMetadata {
+                    namespace_uri: "urn:AuditTest".to_owned(),
+                    ..Default::default()
+                },
+                "audit-test",
+            ))
+            .build()
+            .unwrap();
+        let manager = handle
+            .node_managers()
+            .get_of_type::<SimpleNodeManager>()
+            .unwrap();
+        let ns = handle.get_namespace_index("urn:AuditTest").unwrap();
+        fill(&mut manager.address_space().write(), ns);
+        tokio::spawn(server.run_with(listener));
+        handle
+    }
+
+    async fn wait_for(what: &str, mut ok: impl AsyncFnMut() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(90);
+        while !ok().await {
+            assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Folders below Objects, and a folder with more children than one
+    /// Browse returns (BrowseNext). (async-opcua's own server closes a
+    /// connection whose Hello names a path it does not serve, so a URL
+    /// without the path is tested against other servers.)
+    #[tokio::test]
+    async fn browse_finds_nested_variables_past_one_browse_call() {
+        use opcua::server::address_space::Variable;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = spawn_test_server(listener, "/", |space, ns| {
+            let objects = NodeId::objects_folder_id();
+            let plant = NodeId::new(ns, "Plant");
+            let line = NodeId::new(ns, "Plant.Line1");
+            let wide = NodeId::new(ns, "Wide");
+            space.add_folder(&plant, "Plant", "Plant", &objects);
+            space.add_folder(&line, "Line1", "Line1", &plant);
+            space.add_folder(&wide, "Wide", "Wide", &objects);
+            space.add_variables(
+                vec![Variable::new(
+                    &NodeId::new(ns, "Speed"),
+                    "Speed",
+                    "Speed",
+                    1.5f64,
+                )],
+                &line,
+            );
+            space.add_variables(
+                (0..1500)
+                    .map(|i| {
+                        let name = format!("W{i:04}");
+                        Variable::new(
+                            &NodeId::new(ns, name.as_str()),
+                            name.as_str(),
+                            name.as_str(),
+                            i,
+                        )
+                    })
+                    .collect(),
+                &wide,
+            );
+        });
+        let ns = handle.get_namespace_index("urn:AuditTest").unwrap();
+        let url = format!("opc.tcp://127.0.0.1:{port}");
+        let target = ServerTarget {
+            url: &url,
+            security_policy: &OpcUaSecurityPolicy::None,
+            security_mode: &OpcUaSecurityMode::None,
+            username: None,
+            password: None,
+        };
+        let pki = tempfile::tempdir().unwrap();
+        let browsed =
+            tokio::time::timeout(Duration::from_secs(90), browse_objects(&target, pki.path()))
+                .await
+                .expect("browse returns")
+                .unwrap();
+        assert!(!browsed.truncated);
+        let speed = browsed
+            .nodes
+            .iter()
+            .find(|n| n.path == "Plant/Line1/Speed")
+            .unwrap_or_else(|| panic!("no Plant/Line1/Speed in {:?}", &browsed.nodes[..3]));
+        assert_eq!(speed.node_id, format!("ns={ns};s=Speed"));
+        assert_eq!(speed.data_type, "Double");
+        let wide = browsed
+            .nodes
+            .iter()
+            .filter(|n| n.path.starts_with("Wide/"))
+            .count();
+        assert_eq!(wide, 1500, "every child, also past one Browse's 1000");
+        assert!(
+            browsed
+                .nodes
+                .iter()
+                .any(|n| n.path == "Wide/W1499" && n.data_type == "Int32")
+        );
+        handle.cancel();
+    }
+
+    /// Values of a restarted server arrive again instead of freezing as Good;
+    /// a string and an array longer than async-opcua's default limit show
+    /// BadConfigError and keep the session (and the other tags) working.
+    #[tokio::test]
+    async fn values_resume_after_the_server_restarts() {
+        use opcua::server::address_space::Variable;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let fill = |x: f64| {
+            move |space: &mut opcua::server::address_space::AddressSpace, ns: u16| {
+                // Longer than async-opcua's default array limit (1000), which
+                // dropped the session on every first publish.
+                let big: Vec<f64> = (0..20_000).map(f64::from).collect();
+                space.add_variables(
+                    vec![
+                        Variable::new(&NodeId::new(ns, "X"), "X", "X", x),
+                        Variable::new(&NodeId::new(ns, "S"), "S", "S", "text"),
+                        Variable::new(&NodeId::new(ns, "Big"), "Big", "Big", big),
+                    ],
+                    &NodeId::objects_folder_id(),
+                );
+            }
+        };
+        let first = spawn_test_server(listener, "/", fill(1.0));
+        let ns = first.get_namespace_index("urn:AuditTest").unwrap();
+        let node = |name: &str, tag: &str| OpcUaNodeConfig {
+            node_id: format!("ns={ns};s={name}"),
+            name: tag.into(),
+            display_name: String::new(),
+            data_type: String::new(),
+        };
+        let device_id = format!("opcua_restart_{}", addr.port());
+        let config = OpcUaDeviceConfig {
+            id: device_id.clone(),
+            url: format!("opc.tcp://{addr}"),
+            security_policy: OpcUaSecurityPolicy::None,
+            security_mode: OpcUaSecurityMode::None,
+            username: None,
+            password: None,
+            interval_ms: 200,
+            nodes: vec![node("X", "x"), node("S", "s"), node("Big", "big")],
+        };
+        let cache = DeviceCache::new();
+        let poller = tokio::spawn(poll_opcua_device(config, cache.clone()));
+        let reading = |tag: &'static str| {
+            let cache = cache.clone();
+            let device_id = device_id.clone();
+            async move { cache.get_reading(&device_id, tag).await }
+        };
+        wait_for("x = 1 Good", async || {
+            reading("x")
+                .await
+                .is_some_and(|r| r.value == 1.0 && r.quality.is_good())
+        })
+        .await;
+        wait_for("s and big BadConfigError", async || {
+            reading("s")
+                .await
+                .is_some_and(|r| r.quality == Quality::BadConfigError)
+                && reading("big")
+                    .await
+                    .is_some_and(|r| r.quality == Quality::BadConfigError)
+        })
+        .await;
+
+        first.cancel();
+        wait_for("x no longer Good once the server is gone", async || {
+            reading("x").await.is_some_and(|r| !r.quality.is_good())
+        })
+        .await;
+
+        let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+        let second = spawn_test_server(listener, "/", fill(3.0));
+        wait_for("x = 3 Good from the restarted server", async || {
+            reading("x")
+                .await
+                .is_some_and(|r| r.value == 3.0 && r.quality.is_good())
+        })
+        .await;
+        poller.abort();
+        second.cancel();
     }
 }
