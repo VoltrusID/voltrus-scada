@@ -255,7 +255,14 @@ jobs:
           # so CI allows up to 100 ms; locally the budget stays 50 ms. Its
           # shared GPU drops a little more too (1.04% seen): 2% of vsyncs
           # (the script's default on hosted runners; 1% locally).
-          STRESS_ENFORCE=1 STRESS_MAX_INTERVAL_MS=100 STRESS_MAX_DROPPED_PCT=2 \
+          # A miss runs the pass once more and fails only if that run misses
+          # too (STRESS_ATTEMPTS=2). Over 59 runs (2026-12-09 to 12-19) the
+          # pass missed 4 times: page switch p95 53 and 69 ms (10-33 ms in
+          # every other run; with 9 switches the p95 is the single slowest),
+          # interval max 100.49 ms, 2.05% dropped. Each time the same code
+          # had passed on its pull request, so one miss is runner noise; a
+          # regression misses on both runs.
+          STRESS_ENFORCE=1 STRESS_MAX_INTERVAL_MS=100 STRESS_MAX_DROPPED_PCT=2 STRESS_ATTEMPTS=2 \
             native/scripts/stress-macos.sh "dist/Voltrus SCADA.app" dist/stress-report.txt
           # The showcase's figures are reported and warned about, not
           # enforced: it repaints the whole window every frame, and its drops
@@ -290,6 +297,7 @@ jobs:
           name: voltrus-native-stress-report
           path: |
             dist/stress-report.txt
+            dist/stress-report.txt.attempt*
             dist/stress-profile-report.txt
           if-no-files-found: ignore
 

@@ -4,6 +4,21 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.1
+
+Nothing needs action. Dependency and CI maintenance:
+
+* **The embedded MQTT broker is built without WebSocket support.** It never
+  listened on WebSocket (only MQTT over TCP on its configured port), so
+  nothing changes for clients. This drops ws_stream_tungstenite 0.13, which
+  has a stack overflow when a peer sends many empty messages
+  (RUSTSEC-2026-0694).
+* **crossbeam-epoch 0.9.21** (RUSTSEC-2026-0204, invalid pointer
+  dereference), used by the broker's metrics. The advisory no longer needs
+  an exception in `deny.toml`; four exceptions for advisories that no longer
+  match any dependency are gone too.
+* chacha20, pin-project-lite and spin move off yanked releases.
+
 ## v0.74.0
 
 OPC UA client fixes, found testing against Prosys OPC UA Simulation Server

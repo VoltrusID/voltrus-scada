@@ -8,12 +8,22 @@
 # the Overview stays put, tiles flash in ripples, a trend moves every
 # frame). The figures are checked against the frame budget: a miss is a
 # warning, or an error with STRESS_ENFORCE=1.
+#
+# STRESS_ATTEMPTS=N (default 1) runs again after an enforced miss, up to N
+# runs in all; the job fails only if the last run misses too. The missed
+# run's report is kept next to the report as <report>.attempt<i>, and its
+# misses stay in the log as warnings. On the hosted runner one run in about
+# fifteen misses once from runner noise (a single slow page switch or a
+# display-link wake out of nine and ~1150 samples) while the same commit
+# passes elsewhere; a real regression misses on every run.
 # Usage: native/scripts/stress-macos.sh <app bundle> <report file>
 set -euo pipefail
 
 app="$1"
 report="$2"
 seconds="${STRESS_SECONDS:-20}"
+attempts="${STRESS_ATTEMPTS:-1}"
+attempt="${STRESS_ATTEMPT:-1}"
 binary="$app/Contents/MacOS/voltrus-native"
 rm -f "$report"
 
@@ -44,6 +54,7 @@ if [ ! -s "$report" ]; then
   echo "::error::no stress report at $report"
   exit 1
 fi
+if [ "$attempts" -gt 1 ]; then title="${title} (run ${attempt} of up to ${attempts})"; fi
 echo "── ${title} ──"
 cat "$report"
 {
@@ -98,8 +109,17 @@ if [ -n "$infos" ]; then
   while IFS= read -r info; do echo "::notice::${info}"; done <<< "$infos"
 fi
 if [ -n "$misses" ]; then
+  if [ "$level" = "error" ] && [ "$attempt" -lt "$attempts" ]; then
+    while IFS= read -r miss; do
+      echo "::warning::stress budget missed on run ${attempt} of up to ${attempts}, running again: ${miss}"
+    done <<< "$misses"
+    mv "$report" "${report}.attempt${attempt}"
+    STRESS_ATTEMPT=$((attempt + 1)) exec "$0" "$@"
+  fi
   while IFS= read -r miss; do echo "::${level}::stress budget missed: ${miss}"; done <<< "$misses"
   if [ "$level" = "error" ]; then exit 1; fi
+elif [ "$attempt" -gt 1 ]; then
+  echo "::notice::stress budget met on run ${attempt} after a miss on the run before (its report: ${report}.attempt$((attempt - 1)))"
 else
   echo "stress budget met"
 fi
