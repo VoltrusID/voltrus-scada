@@ -8,7 +8,7 @@ resolver = "2"
 # and the macOS bundle show the release a user downloaded. A release bumps it
 # here once; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.74.1"
+version = "0.74.2"
 
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]
@@ -129,7 +129,7 @@ futures-util = "=0.3.31"
 # 0.13 (RUSTSEC-2026-0694) for a listener that is never started. No TLS either.
 rumqttd = { version = "0.20", default-features = false, optional = true }
 
-rquickjs = { version = "0.12", features = ["bindgen"], optional = true }
+rquickjs = { version = "0.15", features = ["bindgen"], optional = true }
 regex = "1"
 zip = { version = "9.1", default-features = false, features = ["deflate", "deflate64", "bzip2", "lzma", "xz", "ppmd"] }
 calamine = "0.39"

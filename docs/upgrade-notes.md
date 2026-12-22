@@ -4,6 +4,17 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.2
+
+Nothing needs action. A security fix for the script engine:
+
+* **rquickjs 0.15** (RUSTSEC-2026-0709). rquickjs-sys before 0.15.0 bundles
+  a QuickJS snapshot with known use-after-free bugs, which a script could use
+  to break out of the sandbox into the Voltrus process. Scripts behave as
+  before: the same `input`/`main`, tag API (`tags`, `use`, `log`), CPU and
+  memory limits, and error messages. A script source containing a NUL byte is
+  still refused with the same message (rquickjs 0.15 itself would now run it).
+
 ## v0.74.1
 
 Nothing needs action. Dependency and CI maintenance:
