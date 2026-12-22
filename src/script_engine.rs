@@ -289,6 +289,7 @@ fn run_script_in_quickjs(
             input_lit = input_lit,
             source = source
         );
+        refuse_nul(&program)?;
         let out: String = c
             .eval::<String, _>(program.as_str())
             .map_err(|e| script_error(&c, e))?;
@@ -491,8 +492,9 @@ fn service_thread(
     let init = ctx.with(|c| -> Result<(), String> {
         install_tag_api(&c, host)
             .map_err(|e| format!("tag API init failed: {}", script_error(&c, e)))?;
-        c.eval::<(), _>(format!("(function () {{\n{source}\n}})()"))
-            .map_err(|e| script_error(&c, e))
+        let program = format!("(function () {{\n{source}\n}})()");
+        refuse_nul(&program)?;
+        c.eval::<(), _>(program).map_err(|e| script_error(&c, e))
     });
     let ok = init.is_ok();
     let _ = events.send(ServiceEvent::Started(init));
@@ -532,6 +534,20 @@ fn script_error(c: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
         return format!("Script error: {caught:?}");
     }
     format!("Script error: {e}")
+}
+
+/// Refuse a program with a NUL byte, with the message rquickjs 0.12 gave.
+/// rquickjs 0.15 evaluates such a source instead of refusing it; keeping the
+/// refusal keeps script behaviour as it was (`validate_syntax` refuses NUL too).
+#[cfg(feature = "scripts")]
+fn refuse_nul(program: &str) -> Result<(), String> {
+    if !program.contains('\0') {
+        return Ok(());
+    }
+    match std::ffi::CString::new(program) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("Script error: {}", rquickjs::Error::from(e))),
+    }
 }
 
 /// Embed an arbitrary string as a double-quoted JS string literal.
@@ -764,6 +780,35 @@ mod tests {
         assert!(r.error.unwrap().contains("no script of that name"));
         let r = run_with("tags.subscribe('p1_flow', function () {});", &host);
         assert!(r.error.unwrap().contains("service scripts"));
+    }
+
+    /// A NUL byte in the source is refused before it reaches QuickJS, with the
+    /// message rquickjs 0.12 gave (0.15 would evaluate it).
+    #[cfg(feature = "scripts")]
+    #[tokio::test]
+    async fn a_nul_byte_in_the_source_is_refused() {
+        let r = execute_script("var x = 1;\0", &json!({}), 1000, 1048576);
+        let e = r.error.unwrap();
+        assert!(!r.success);
+        assert!(
+            e.starts_with("Script error: String contained internal null bytes: "),
+            "{e}"
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _svc = start_service(
+            "var x = 1;\0".into(),
+            50,
+            4 * 1024 * 1024,
+            Arc::new(FakeHost::default()),
+            tx,
+        );
+        match rx.recv().await {
+            Some(ServiceEvent::Started(Err(e))) => assert!(
+                e.starts_with("Script error: String contained internal null bytes: "),
+                "{e}"
+            ),
+            _ => panic!("the service should not start"),
+        }
     }
 
     /// The examples of docs/scripting.md compile and pass the sandbox rules.

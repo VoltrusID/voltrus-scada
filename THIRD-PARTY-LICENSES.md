@@ -148,7 +148,7 @@ each release.
 | const-random-macro | 0.1.16 | MIT OR Apache-2.0 |
 | convert_case | 0.4.0 | MIT |
 | convert_case | 0.6.0 | MIT |
-| convert_case | 0.11.0 | MIT |
+| convert_case | 0.12.0 | MIT |
 | cookie | 0.18.1 | MIT OR Apache-2.0 |
 | core-foundation | 0.9.4 | MIT OR Apache-2.0 |
 | core-foundation | 0.10.0 | MIT OR Apache-2.0 |
@@ -335,7 +335,6 @@ each release.
 | icu_properties_data | 2.0.1 | Unicode-3.0 |
 | icu_provider | 2.2.0 | Unicode-3.0 |
 | id-arena | 2.3.0 | MIT/Apache-2.0 |
-| ident_case | 1.0.1 | MIT/Apache-2.0 |
 | idna | 1.1.0 | MIT OR Apache-2.0 |
 | idna_adapter | 1.2.1 | Apache-2.0 OR MIT |
 | if-addrs | 0.13.4 | MIT OR BSD-3-Clause |
@@ -552,10 +551,10 @@ each release.
 | rmp-serde | 1.3.0 | MIT |
 | ron | 0.8.1 | MIT OR Apache-2.0 |
 | roxmltree | 0.20.0 | MIT OR Apache-2.0 |
-| rquickjs | 0.12.2 | MIT |
-| rquickjs-core | 0.12.2 | MIT |
-| rquickjs-macro | 0.12.2 | MIT |
-| rquickjs-sys | 0.12.2 | MIT |
+| rquickjs | 0.15.0 | MIT |
+| rquickjs-core | 0.15.0 | MIT |
+| rquickjs-macro | 0.15.0 | MIT |
+| rquickjs-sys | 0.15.0 | MIT |
 | rsa | 0.9.10 | MIT OR Apache-2.0 |
 | rumqttd | 0.20.0 | Apache-2.0 |
 | rusqlite | 0.34.0 | MIT |
