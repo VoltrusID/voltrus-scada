@@ -65,8 +65,6 @@ each release.
 | async-std | 1.13.2 | Apache-2.0 OR MIT |
 | async-task | 4.7.1 | Apache-2.0 OR MIT |
 | async-trait | 0.1.89 | MIT OR Apache-2.0 |
-| async-tungstenite | 0.25.1 | MIT |
-| async_io_stream | 0.3.3 | Unlicense |
 | async_zip | 0.0.17 | MIT |
 | atoi_simd | 0.18.1 | MIT OR Apache-2.0 |
 | atomic | 0.5.3 | Apache-2.0/MIT |
@@ -122,7 +120,7 @@ each release.
 | cfg-if | 1.0.4 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.2.1 | MIT |
 | cgl | 0.3.2 | MIT / Apache-2.0 |
-| chacha20 | 0.10.0 | MIT OR Apache-2.0 |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 |
 | chrono | 0.4.44 | MIT OR Apache-2.0 |
 | cipher | 0.4.4 | MIT OR Apache-2.0 |
 | clang-sys | 1.9.1 | Apache-2.0 |
@@ -172,7 +170,7 @@ each release.
 | crc32fast | 1.5.0 | MIT OR Apache-2.0 |
 | critical-section | 1.2.0 | MIT OR Apache-2.0 |
 | crossbeam-deque | 0.8.7 | MIT OR Apache-2.0 |
-| crossbeam-epoch | 0.9.18 | MIT OR Apache-2.0 |
+| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 |
 | crossbeam-queue | 0.3.13 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.21 | MIT OR Apache-2.0 |
 | crunchy | 0.2.4 | MIT |
@@ -474,11 +472,10 @@ each release.
 | pest_derive | 2.8.6 | MIT OR Apache-2.0 |
 | pest_generator | 2.8.6 | MIT OR Apache-2.0 |
 | pest_meta | 2.8.6 | MIT OR Apache-2.0 |
-| pharos | 0.5.3 | Unlicense |
 | pico-args | 0.5.0 | MIT |
 | pin-project | 1.1.11 | Apache-2.0 OR MIT |
 | pin-project-internal | 1.1.11 | Apache-2.0 OR MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | pin-utils | 0.1.0 | MIT OR Apache-2.0 |
 | piper | 0.2.5 | MIT OR Apache-2.0 |
 | pkcs1 | 0.7.5 | Apache-2.0 OR MIT |
@@ -629,7 +626,7 @@ each release.
 | snmp | 0.2.2 | MIT/Apache-2.0 |
 | socket2 | 0.5.10 | MIT OR Apache-2.0 |
 | socket2 | 0.6.3 | MIT OR Apache-2.0 |
-| spin | 0.9.8 | MIT |
+| spin | 0.9.9 | MIT |
 | spirv | 0.3.0+sdk-1.3.268.0 | Apache-2.0 |
 | spki | 0.7.3 | Apache-2.0 OR MIT |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
@@ -720,7 +717,6 @@ each release.
 | ttf-parser | 0.20.0 | MIT OR Apache-2.0 |
 | ttf-parser | 0.21.1 | MIT OR Apache-2.0 |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
-| tungstenite | 0.21.0 | MIT OR Apache-2.0 |
 | tungstenite | 0.26.2 | MIT OR Apache-2.0 |
 | tungstenite | 0.29.0 | MIT OR Apache-2.0 |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |
@@ -863,7 +859,6 @@ each release.
 | wit-component | 0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | wit-parser | 0.244.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | writeable | 0.6.3 | Unicode-3.0 |
-| ws_stream_tungstenite | 0.13.0 | Unlicense |
 | x11 | 2.21.0 | MIT |
 | x11-clipboard | 0.9.3 | MIT |
 | x11rb | 0.13.2 | MIT OR Apache-2.0 |

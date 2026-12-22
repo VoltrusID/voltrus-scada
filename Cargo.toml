@@ -8,7 +8,7 @@ resolver = "2"
 # and the macOS bundle show the release a user downloaded. A release bumps it
 # here once; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.74.0"
+version = "0.74.1"
 
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]
@@ -124,7 +124,10 @@ async-opcua = { version = "=0.18.0", default-features = false, features = ["clie
 rmp-serde = "=1.3.0"
 bacnet-rs = { version = "0.3", optional = true }
 futures-util = "=0.3.31"
-rumqttd = { version = "0.20", default-features = false, features = ["websocket"], optional = true }
+# Embedded MQTT broker: MQTT over TCP only (src/mqtt_broker/config.rs sets
+# ws: None), so no "websocket" feature: it would pull in ws_stream_tungstenite
+# 0.13 (RUSTSEC-2026-0694) for a listener that is never started. No TLS either.
+rumqttd = { version = "0.20", default-features = false, optional = true }
 
 rquickjs = { version = "0.12", features = ["bindgen"], optional = true }
 regex = "1"
