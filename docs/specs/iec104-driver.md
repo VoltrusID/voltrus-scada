@@ -140,6 +140,8 @@ The enum stays as the summary, so nothing else changes. This is finding R4 in th
 - A value with a CP56Time2a time tag (types 30–40) is cached through `merge_readings` with
   `source_ms = Some(t)`.
 - Values without a time tag (1–21 and the GI answers, COT 20) carry `None` and get the receive time.
+- **Order:** the driver caches through `merge_detailed`, which does not let a time-tagged value older than the
+  current one replace it (buffered events sent after the GI answer). It still goes to the event table.
 - **Clock-ahead rule:** `merge_readings` discards a source time more than 5 s ahead of the server's clock
   and uses the receive time (`src/cache.rs:12-14,198-200`). For 104 the driver applies its own
   `max_clock_skew_secs` first, and **logs** a station whose clock is off. When the skew is too large, the

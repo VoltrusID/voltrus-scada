@@ -45,7 +45,9 @@ pub struct Iec104Station {
     #[serde(default)]
     pub station_utc_offset_minutes: i32,
     /// A station time more than this far ahead of the server's clock is flagged and not used as
-    /// the value's time (it is kept in the event record).
+    /// the value's time (it is kept in the event record). Also how far behind the station's clock
+    /// may be: a time-tagged value up to this much older than an interrogation answer still
+    /// replaces it (`DeviceCache::merge_detailed`).
     #[serde(default = "default_skew")]
     pub max_clock_skew_secs: u64,
     /// Close the connection on protocol errors.
