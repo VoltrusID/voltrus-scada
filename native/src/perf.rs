@@ -358,7 +358,7 @@ pub fn thread_cpu_ms() -> Option<f64> {
     // SAFETY: `clock_gettime` writes the struct it is given.
     let status = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
     #[allow(clippy::cast_precision_loss)]
-    (status == 0).then(|| time.tv_sec as f64 * 1000.0 + time.tv_nsec as f64 / 1_000_000.0)
+    (status == 0).then_some(time.tv_sec as f64 * 1000.0 + time.tv_nsec as f64 / 1_000_000.0)
 }
 
 /// The calling thread's CPU time so far, in ms (kernel and user, from

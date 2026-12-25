@@ -29,7 +29,7 @@ pub fn ease_out(t: f32) -> f32 {
 /// `None` once it has ended (or before it started).
 pub fn progress(since: Instant, now: Instant, duration: Duration) -> Option<f32> {
     let elapsed = now.checked_duration_since(since)?;
-    (elapsed < duration).then(|| elapsed.as_secs_f32() / duration.as_secs_f32())
+    (elapsed < duration).then_some(elapsed.as_secs_f32() / duration.as_secs_f32())
 }
 
 /// `from` blended towards `to` by `t`.
