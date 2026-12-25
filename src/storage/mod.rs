@@ -76,7 +76,7 @@ pub use mobile::{
     DEVICE_TOKEN_PREFIX, MOBILE_DEVICE_LIMIT, MobileDevice, MobileDeviceUpdate, NewMobileDevice,
     PairError,
 };
-pub use settings_audit::AuditChainReport;
+pub use settings_audit::{AuditChainReport, AuditRow};
 pub(crate) use settings_scada::write_some_rows;
 pub use settings_scada::{LayoutBase, LayoutSave, LayoutView};
 pub use settings_seed::{

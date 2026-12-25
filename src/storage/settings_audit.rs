@@ -52,9 +52,19 @@ fn audit_row_hash(
     hex::encode(hasher.finalize())
 }
 
+/// One audit log entry to append ([`Storage::log_audit_events`]).
+#[derive(Debug, Clone)]
+pub struct AuditRow {
+    pub action: String,
+    pub username: String,
+    pub resource: String,
+    pub details: Option<String>,
+}
+
 impl Storage {
     // ── Audit Log ──
 
+    /// Append one entry to the audit log; see [`Self::log_audit_events`].
     pub async fn log_audit_event(
         &self,
         action: &str,
@@ -62,53 +72,68 @@ impl Storage {
         resource: &str,
         details: Option<&str>,
     ) -> Result<()> {
+        self.log_audit_events(vec![AuditRow {
+            action: action.to_string(),
+            username: username.to_string(),
+            resource: resource.to_string(),
+            details: details.map(str::to_string),
+        }])
+        .await
+    }
+
+    /// Append entries to the audit log's hash chain, in one transaction that
+    /// is on the disk before this returns: a power cut must not take back an
+    /// entry, or the chain's last links, once they are written. One flush
+    /// covers the whole batch, so a writer that hands over everything it has
+    /// queued keeps up with a burst.
+    pub async fn log_audit_events(&self, rows: Vec<AuditRow>) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
         let conn = self.conn.clone();
-        let action = action.to_string();
-        let username = username.to_string();
-        let resource = resource.to_string();
-        let details = details.map(|s| s.to_string());
         let now = crate::timeutil::now_secs();
 
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap();
-            // The previous hash is read and the new row hashed inside one
+            // The previous hash is read and the new rows hashed inside one
             // transaction under the connection lock, so concurrent writers
             // cannot fork the chain.
-            let tx = conn
-                .unchecked_transaction()
-                .context("Begin audit insert failed")?;
-            let prev_hash: String = tx
-                .query_row(
-                    "SELECT hash FROM audit_log WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1",
-                    [],
-                    |row| row.get(0),
-                )
-                .optional()
-                .context("Read audit chain head failed")?
-                .unwrap_or_default();
-            tx.execute(
-                "INSERT INTO audit_log (action, username, resource, details, created_at, prev_hash)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![action, username, resource, details, now, prev_hash],
-            )
-            .context("Insert audit log failed")?;
-            let id = tx.last_insert_rowid();
-            let hash = audit_row_hash(
-                &prev_hash,
-                id,
-                &action,
-                &username,
-                &resource,
-                details.as_deref(),
-                now,
-            );
-            tx.execute(
-                "UPDATE audit_log SET hash = ?1 WHERE id = ?2",
-                rusqlite::params![hash, id],
-            )
-            .context("Hash audit log failed")?;
-            tx.commit().context("Commit audit log failed")?;
-            Ok(())
+            super::durable_tx(&conn, |tx| {
+                let mut prev_hash: String = tx
+                    .query_row(
+                        "SELECT hash FROM audit_log WHERE hash IS NOT NULL ORDER BY id DESC LIMIT 1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .context("Read audit chain head failed")?
+                    .unwrap_or_default();
+                for r in &rows {
+                    tx.execute(
+                        "INSERT INTO audit_log (action, username, resource, details, created_at, prev_hash)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        rusqlite::params![r.action, r.username, r.resource, r.details, now, prev_hash],
+                    )
+                    .context("Insert audit log failed")?;
+                    let id = tx.last_insert_rowid();
+                    let hash = audit_row_hash(
+                        &prev_hash,
+                        id,
+                        &r.action,
+                        &r.username,
+                        &r.resource,
+                        r.details.as_deref(),
+                        now,
+                    );
+                    tx.execute(
+                        "UPDATE audit_log SET hash = ?1 WHERE id = ?2",
+                        rusqlite::params![hash, id],
+                    )
+                    .context("Hash audit log failed")?;
+                    prev_hash = hash;
+                }
+                Ok(())
+            })
         })
         .await
         .context("Task join failed")?

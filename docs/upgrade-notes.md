@@ -4,6 +4,30 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.4
+
+Nothing needs action for most sites. Two fixes for what a site keeps after a
+reconnect or a power cut:
+
+* **IEC 104 values no longer go back in time.** A station can send the events
+  it buffered while disconnected after it has answered the general
+  interrogation with the present state. A time-tagged value older than the
+  one already shown now goes to the events table only and no longer replaces
+  the current value, so a breaker that tripped and reclosed stays closed.
+  Against an interrogation answer (no time tag), a station time counts as
+  older only when it is more than `max_clock_skew_secs` before that answer
+  arrived. **Action** for a station whose clock runs well behind the server's
+  (or jumps back without marking its time invalid): sync it
+  (`clock_sync_secs`) or keep it on NTP/GPS, or its changes can be taken as
+  old ones (see [iec104.md](iec104.md), "Order").
+* **Command and audit log writes survive a power cut.** Command status
+  changes (a write marked `sent` before it goes to the device), the
+  operator's write with its audit entry, and the hash-chained audit log are
+  now flushed to disk before they return, as alarm changes already were.
+  Before, a power cut could lose a `sent` and send the command again after
+  the restart. The audit log writer now appends whatever is queued (up to
+  500 entries) in one transaction.
+
 ## v0.74.3
 
 Fixes in the web client and the first start:

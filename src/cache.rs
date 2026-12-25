@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::{RwLock, broadcast, watch};
 
@@ -34,6 +34,10 @@ pub struct DeviceCache {
     /// snapshot (values, status), so a reader can tell what changed since it
     /// last looked (`crate::tag_api::Evaluator`).
     versions: Arc<std::sync::Mutex<HashMap<String, u64>>>,
+    /// device_id → the metrics whose stored timestamp is the source's own
+    /// time rather than the time it arrived ([`Self::merge_detailed`]), so a
+    /// later reading is compared against the right clock.
+    source_timed: Arc<std::sync::Mutex<HashMap<String, HashSet<String>>>>,
 }
 
 static NEXT_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -100,6 +104,7 @@ impl DeviceCache {
             intervals: Arc::new(RwLock::new(HashMap::new())),
             traffic: crate::traffic::TrafficHub::default(),
             versions: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            source_timed: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 
@@ -232,18 +237,52 @@ impl DeviceCache {
 
     /// [`Self::merge_readings`] with each metric's quality detail bits
     /// ([`crate::quality::detail`]): `(name, value, quality, detail, source time in Unix ms)`.
+    ///
+    /// A reading with a source time older than the metric's current value is
+    /// not applied, so the current value never goes back in time: an IEC 104
+    /// station can send events it buffered while disconnected after it has
+    /// answered the general interrogation with the present state, and the
+    /// buffered "open" must not replace the present "closed". The caller still
+    /// records such a reading in the events table. Two source times are
+    /// compared exactly (same clock). A source time compared against a value
+    /// stamped with its arrival time (no time tag) is only older when it is
+    /// more than `clock_tolerance_ms` before it, since the source's clock may
+    /// be behind ours. A reading without a source time always applies.
+    /// Answers how many readings were skipped as older.
     pub async fn merge_detailed<'a>(
         &self,
         device_id: &str,
         readings: impl IntoIterator<Item = (&'a str, f64, Quality, u16, Option<i64>)>,
-    ) {
+        clock_tolerance_ms: i64,
+    ) -> usize {
+        let mut skipped = 0;
         self.write_device(device_id, false, |entry, now_ms| {
+            let mut timed_map = self.source_timed.lock().unwrap();
+            let timed = timed_map.entry(device_id.to_owned()).or_default();
             for (name, value, quality, detail, source_ms) in readings {
-                let ts = source_ms
-                    .filter(|t| *t <= now_ms + MAX_SOURCE_CLOCK_AHEAD_MS)
-                    .unwrap_or(now_ms);
+                let source = source_ms.filter(|t| *t <= now_ms + MAX_SOURCE_CLOCK_AHEAD_MS);
+                if let Some(t) = source
+                    && let Some(&stored) = entry.metric_ts_ms.get(name)
+                {
+                    let floor = if timed.contains(name) {
+                        stored
+                    } else {
+                        stored.saturating_sub(clock_tolerance_ms)
+                    };
+                    if t < floor {
+                        skipped += 1;
+                        continue;
+                    }
+                }
                 set_in_place(&mut entry.metrics, name, value);
-                set_in_place(&mut entry.metric_ts_ms, name, ts);
+                set_in_place(&mut entry.metric_ts_ms, name, source.unwrap_or(now_ms));
+                if source.is_some() {
+                    if !timed.contains(name) {
+                        timed.insert(name.to_owned());
+                    }
+                } else if !timed.is_empty() {
+                    timed.remove(name);
+                }
                 if quality.is_good() {
                     if !entry.quality.is_empty() {
                         entry.quality.remove(name);
@@ -255,6 +294,7 @@ impl DeviceCache {
             }
         })
         .await;
+        skipped
     }
 
     /// Set the quality detail bits of metrics a driver has just published (0 clears).
@@ -574,6 +614,7 @@ impl DeviceCache {
         self.intervals.write().await.remove(device_id);
         self.devices.write().await.remove(device_id);
         self.versions.lock().unwrap().remove(device_id);
+        self.source_timed.lock().unwrap().remove(device_id);
     }
 
     /// Note that `device_id`'s snapshot changed.
@@ -880,6 +921,58 @@ mod tests {
         assert_eq!(snap.quality_of("b"), Quality::Good, "good again");
         assert_eq!(snap.quality_of("c"), Quality::Uncertain);
         assert!(snap.metric_ts("c") < now + 60_000, "arrival time instead");
+    }
+
+    /// IEC 104 after a reconnect: the GI answer (no time tag, stamped on
+    /// arrival) says closed; then the station sends the events it buffered
+    /// while disconnected, with their older time tags. They must not turn the
+    /// breaker back to open.
+    #[tokio::test]
+    async fn an_older_time_tagged_reading_does_not_replace_the_current_value() {
+        let cache = DeviceCache::new();
+        const OPEN: f64 = 1.0;
+        const CLOSED: f64 = 2.0;
+        let merge = |value: f64, source: Option<i64>| {
+            let cache = cache.clone();
+            async move {
+                cache
+                    .merge_detailed("rtu", [("cb", value, Quality::Good, 0, source)], 5_000)
+                    .await
+            }
+        };
+        assert_eq!(merge(CLOSED, None).await, 0, "GI answer");
+        let gi_at = cache.get_all().await[0].metric_ts("cb");
+        assert_eq!(merge(OPEN, Some(gi_at - 60_000)).await, 1, "buffered trip");
+        let snap = &cache.get_all().await[0];
+        assert_eq!(snap.metrics["cb"], CLOSED);
+        assert_eq!(snap.metric_ts("cb"), gi_at);
+
+        // Within the clock tolerance of an arrival time it is believed: the
+        // station's clock may be a little behind ours.
+        assert_eq!(merge(OPEN, Some(gi_at - 2_000)).await, 0);
+        assert_eq!(cache.get_all().await[0].metrics["cb"], OPEN);
+
+        // Two station times are compared exactly.
+        let t = gi_at - 1_000;
+        assert_eq!(merge(CLOSED, Some(t)).await, 0);
+        assert_eq!(merge(OPEN, Some(t - 1)).await, 1, "1 ms older");
+        assert_eq!(merge(OPEN, Some(t)).await, 0, "same time applies");
+        assert_eq!(cache.get_all().await[0].metrics["cb"], OPEN);
+
+        // A reading without a time tag is the newest there is.
+        assert_eq!(merge(CLOSED, None).await, 0);
+        assert_eq!(cache.get_all().await[0].metrics["cb"], CLOSED);
+    }
+
+    #[tokio::test]
+    async fn the_first_time_tagged_reading_always_applies() {
+        let cache = DeviceCache::new();
+        let old = crate::timeutil::now_millis() - 86_400_000;
+        let skipped = cache
+            .merge_detailed("rtu", [("cb", 2.0, Quality::Good, 0, Some(old))], 5_000)
+            .await;
+        assert_eq!(skipped, 0);
+        assert_eq!(cache.get_all().await[0].metric_ts("cb"), old);
     }
 
     /// A subscriber gets each update's snapshot as it was; holding it does not

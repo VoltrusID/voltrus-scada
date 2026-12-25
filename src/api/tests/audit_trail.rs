@@ -304,3 +304,31 @@ async fn audit_verify_route_is_admin_only() {
     let (status, _) = send_request(&app, "GET", "/api/v1/audit/verify", None, None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// The writer hands a whole batch over at once: each row still links to the
+/// one before, across batches and single entries.
+#[tokio::test]
+async fn a_batch_of_audit_entries_extends_the_chain() {
+    let storage = Storage::new_in_memory().unwrap();
+    storage
+        .log_audit_event("first", "admin", "res", None)
+        .await
+        .unwrap();
+    let rows = (0..3)
+        .map(|n| crate::storage::AuditRow {
+            action: format!("b{n}"),
+            username: "admin".into(),
+            resource: "res".into(),
+            details: Some(format!("n={n}")),
+        })
+        .collect();
+    storage.log_audit_events(rows).await.unwrap();
+    storage.log_audit_events(Vec::new()).await.unwrap();
+    storage
+        .log_audit_event("last", "admin", "res", None)
+        .await
+        .unwrap();
+    let report = storage.verify_audit_chain().await.unwrap();
+    assert!(report.ok, "{report:?}");
+    assert_eq!(report.checked, 5);
+}

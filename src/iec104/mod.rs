@@ -114,12 +114,19 @@ async fn run_connection(
                     }
                     let (readings, records) = mapping::map_asdu(station, cache_id, &asdu, crate::timeutil::now_millis());
                     if !readings.is_empty() {
-                        cache
+                        // An event older than the value already shown (buffered by the station
+                        // while disconnected, sent after the GI answer) goes to the events table
+                        // only: the current value does not go back in time.
+                        let older = cache
                             .merge_detailed(
                                 cache_id,
                                 readings.iter().map(|r| (r.name.as_str(), r.value, r.quality, r.detail, r.source_ms)),
+                                station.max_clock_skew_secs as i64 * 1000,
                             )
                             .await;
+                        if older > 0 {
+                            tracing::debug!("IEC 104 {cache_id}: {older} value(s) older than the current one kept as events only");
+                        }
                     }
                     crate::events::record(records);
                 }
