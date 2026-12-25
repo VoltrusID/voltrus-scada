@@ -12,6 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::HashMap;
 
 use super::{AppError, AppState, AuthUser};
 use crate::project_yaml::{self, ImportPlan, InvalidProject, Mode};
@@ -281,6 +282,7 @@ pub async fn run_import(
     if !dry_run {
         #[cfg(feature = "modbus")]
         sync_modbus_pollers(state, &plan).await;
+        sync_protocol_pollers(state, &plan).await;
 
         state.audit_logger.log(crate::security::AuditEvent {
             action: "project_import".to_string(),
@@ -364,6 +366,73 @@ pub async fn import_project(
 /// Pollers run from a copy of the device configuration; bring them in line
 /// with what the import wrote.
 #[cfg(feature = "modbus")]
+/// Start the S7 and OPC UA devices an import created, and restart the
+/// running ones it changed (their tags are children of the device), so they
+/// poll without a server restart. A device an operator stopped stays stopped.
+pub(crate) async fn sync_protocol_pollers(state: &AppState, plan: &project_yaml::ImportPlan) {
+    use project_yaml::Action;
+    let wanted = |section: &str| -> HashMap<String, Action> {
+        plan.changes_in(section)
+            .filter(|c| c.action != Action::Delete)
+            .map(|c| (c.key.clone(), c.action))
+            .collect()
+    };
+    #[cfg(feature = "s7")]
+    {
+        let changed = wanted("s7_devices");
+        if !changed.is_empty() {
+            let devices = state.storage.list_s7_devices().await.unwrap_or_default();
+            let configs = state
+                .storage
+                .get_all_s7_device_configs()
+                .await
+                .unwrap_or_default();
+            for device in devices {
+                let Some(action) = changed.get(&device.name) else {
+                    continue;
+                };
+                let id = format!("s7_{}", device.id);
+                let running = state.poller_manager.is_running(&id).await;
+                match configs.iter().find(|c| c.id == id) {
+                    Some(c) if *action == Action::Create || running => {
+                        state.poller_manager.start_s7(c.clone()).await
+                    }
+                    Some(_) => {}
+                    None if running => state.poller_manager.stop(&id).await,
+                    None => {}
+                }
+            }
+        }
+    }
+    #[cfg(feature = "opcua")]
+    {
+        let changed = wanted("opcua_devices");
+        if !changed.is_empty() {
+            let devices = state.storage.list_opcua_devices().await.unwrap_or_default();
+            let configs = state
+                .storage
+                .get_all_opcua_device_configs()
+                .await
+                .unwrap_or_default();
+            for device in devices {
+                let Some(action) = changed.get(&device.name) else {
+                    continue;
+                };
+                let id = format!("opcua_{}", device.id);
+                let running = state.poller_manager.is_running(&id).await;
+                match configs.iter().find(|c| c.id == id) {
+                    Some(c) if *action == Action::Create || running => {
+                        state.poller_manager.start_opcua(c.clone()).await
+                    }
+                    Some(_) => {}
+                    None if running => state.poller_manager.stop(&id).await,
+                    None => {}
+                }
+            }
+        }
+    }
+}
+
 pub(crate) async fn sync_modbus_pollers(state: &AppState, plan: &project_yaml::ImportPlan) {
     use project_yaml::Action;
     let configs = state

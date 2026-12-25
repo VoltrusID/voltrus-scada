@@ -4,6 +4,39 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.3
+
+Fixes in the web client and the first start:
+
+* **Imports show at once.** After Menu > InTouch Import > Import, the
+  generated "Imported: …" screens, devices, tags and alarms now show without
+  reloading the page (the client refetches everything it had cached).
+* **S7 and OPC UA devices from an import poll at once.** A project import
+  (and so the InTouch tag import) now starts the S7 and OPC UA devices it
+  creates, and restarts running ones it changes, as it already did for
+  Modbus. Before, they polled only after a server restart.
+* **Device names in S7, OPC UA and EtherNet/IP tag refs.** A project file may
+  name such a tag's device (`device: PLC_MIX`, a binding `{PLC_MIX/lt101}`),
+  as the InTouch tag import and window conversion write it. The import now
+  stores the device's id instead (`2/lt101`), the form the web client, the
+  console and writes use. Before, the name stayed in screen bindings, so
+  every S7 value on a converted InTouch window stayed blank; and importing
+  the same tag file again after a restart made new copies of its tags.
+  Screens imported before this version keep their name refs: import the
+  converted windows again to fix them.
+* **Sparkline axis on narrow tags.** A card's trend no longer pads every tag
+  by 2 units: a 0–1 power factor at 0.96 used to sit on a -1.1..2.9 axis. The
+  headroom now shrinks with the tag's range (min to max) when that range is
+  under 40 units, and the axis labels get the decimals they need. Tags with a
+  wider range look as before.
+* **No PLTS demo screens.** A server started with `devices: []` no longer
+  creates the demo screens "PLTS 1" and "PLTS 2" (with tags no device reads);
+  the project starts empty. Tags and screens seeded from `devices:` in
+  `config.yaml` are seeded once per database: deleting them sticks, where
+  earlier versions seeded them again at every start once no tag was left.
+  Existing PLTS screens and tags are left alone; delete them if you don't
+  use them.
+
 ## v0.74.2
 
 Nothing needs action. A security fix for the script engine:

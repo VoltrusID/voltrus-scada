@@ -244,3 +244,31 @@ async fn invalid_projects_and_modes_are_answered_with_400_and_issues() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.contains("VOLTRUS_TEST_SURELY_UNSET_VAR"), "{body}");
 }
+
+// S7 devices a project import (the InTouch tag import) created polled only
+// after a server restart; Modbus devices started at once.
+#[cfg(feature = "s7")]
+#[tokio::test]
+async fn imported_s7_devices_start_polling_at_once() {
+    let state = seeded_admin_app_state().await;
+    let app = create_router(state.clone());
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    let project = "format: voltrus-project/1\ns7_devices:\n- name: PLC_MIX\n  url: 127.0.0.1:1\n  tags:\n  - {name: lt101, tag_address: DB20.DBD8, data_type: real}\n- name: PLC_OFF\n  url: 127.0.0.1:1\n  enabled: false\n";
+    let (status, _, body) = raw(
+        &app,
+        "POST",
+        "/api/v1/project/import",
+        Some(&cookie),
+        project,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let devices = state.storage.list_s7_devices().await.unwrap();
+    let id = |name: &str| format!("s7_{}", devices.iter().find(|d| d.name == name).unwrap().id);
+    assert!(state.poller_manager.is_running(&id("PLC_MIX")).await);
+    assert!(
+        !state.poller_manager.is_running(&id("PLC_OFF")).await,
+        "disabled"
+    );
+    state.poller_manager.stop(&id("PLC_MIX")).await;
+}

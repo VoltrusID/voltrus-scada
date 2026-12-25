@@ -64,7 +64,7 @@ INSERT INTO data_sources (id,key,name,unit,color,min_val,max_val,warn_val,crit_v
  (2,'current','Current','A','#06b6d4',0,100,85,95,50,1,1,'modbus','{"low_warn":5,"low_crit":2,"deadband":1.5,"expression":"x*2"}','plts_1','eq1','bar',1,0,100,5,1,0.5,12.5,NULL,0,0),
  (3,'power','Power','kW','#10b981',0,500,400,450,100,2,0,'modbus','{}','plts_1',NULL,'sparkline',0,NULL,NULL,NULL,0,NULL,NULL,NULL,0,0),
  (4,'power','Power duplicate','kW','#10b981',0,500,400,450,100,3,0,'modbus','{}','plts_1',NULL,'sparkline',0,NULL,NULL,NULL,0,NULL,NULL,NULL,0,0),
- (5,'Inverter OPC:temp','Temperature','','#f97316',0,0,0,0,0,4,1,'opcua','{}','Inverter OPC',NULL,'sparkline',0,NULL,NULL,NULL,0,NULL,NULL,NULL,0,0),
+ (5,'Inverter OPC:temp','Temperature','','#f97316',0,0,0,0,0,4,1,'opcua','{}','1',NULL,'sparkline',0,NULL,NULL,NULL,0,NULL,NULL,NULL,0,0),
  (6,'ext','External API','','#ffffff',0,1,0,0,0,5,2,'api','{"url":"https://api.example.com/v1?token=urlTok3n&x=1","headers":{"Authorization":"Bearer sk-live-xyz","Accept":"json"},"nested":{"api_key":"nestedKey777"}}','plts_2',NULL,'sparkline',0,NULL,NULL,NULL,0,NULL,NULL,NULL,0,0);
 
 INSERT INTO devices (id,name,type,sort_order,simulation_mode,sim_profile_id,sim_config) VALUES
@@ -2035,4 +2035,115 @@ fn screen_part_mistakes_and_dangling_names_are_reported() {
         issues.join("\n").contains("bytes are image/png"),
         "{issues:?}"
     );
+}
+
+// An InTouch window converted to a screen binds S7 tags by device name
+// (`{PLC_MIX/lt101}`); the database, the web client and the write path use
+// the device's id (`2/lt101`), so every S7 value on the screen stayed blank.
+const S7_TAGS: &str = r#"
+format: voltrus-project/1
+s7_devices:
+- name: PLC_OTHER
+  url: 127.0.0.1:10101
+- name: PLC_MIX
+  url: 127.0.0.1:10102
+  tags:
+  - {name: lt101, tag_address: DB20.DBD8, data_type: real}
+tags:
+- {key: lt101, device: PLC_MIX, name: Level, source_type: s7, source_config: {tag: lt101}}
+screens:
+- id: imported
+  name: 'Imported: Mixing'
+  tags:
+  - ref: PLC_MIX/lt101
+"#;
+
+const S7_MIMIC: &str = r#"
+format: voltrus-project/1
+screens:
+- id: mimic
+  name: Mimic
+  scada:
+    equipment:
+    - equipment_id: t1
+      equipment_type: tank
+      config:
+        bindings:
+          level: {kind: tag, tag: PLC_MIX/lt101}
+          label: {kind: expr, expr: 'text({PLC_MIX/lt101}, 1) + " %"'}
+"#;
+
+async fn s7_id(storage: &Storage, name: &str) -> i64 {
+    scalar_i64(
+        storage,
+        &format!("SELECT id FROM s7_devices WHERE name = '{name}'"),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn s7_tags_named_by_device_are_stored_by_device_id() {
+    let s = fresh();
+    let mut both = S7_TAGS.to_string();
+    both.push_str(
+        S7_MIMIC
+            .trim_start()
+            .strip_prefix("format: voltrus-project/1\nscreens:\n")
+            .unwrap(),
+    );
+    apply_import(&s, &doc_of(&both), Mode::Merge).await.unwrap();
+    let id = s7_id(&s, "PLC_MIX").await;
+    assert_ne!(id, s7_id(&s, "PLC_OTHER").await);
+    assert_eq!(
+        scalar_text(&s, "SELECT device_id FROM data_sources WHERE key = 'lt101'").await,
+        id.to_string()
+    );
+    let config = scalar_text(
+        &s,
+        "SELECT config FROM scada_equipment WHERE equipment_id = 't1'",
+    )
+    .await;
+    assert!(
+        config.contains(&format!("\"tag\":\"{id}/lt101\"")),
+        "{config}"
+    );
+    assert!(config.contains(&format!("{{{id}/lt101}}")), "{config}");
+    assert!(!config.contains("PLC_MIX"), "{config}");
+    assert_eq!(
+        count(&s, "screen_data_sources").await,
+        1,
+        "the generated screen still lists the tag"
+    );
+}
+
+#[tokio::test]
+async fn a_screen_imported_after_its_s7_tags_gets_device_ids() {
+    let s = fresh();
+    apply_import(&s, &doc_of(S7_TAGS), Mode::Merge)
+        .await
+        .unwrap();
+    let id = s7_id(&s, "PLC_MIX").await;
+    apply_import(&s, &doc_of(S7_MIMIC), Mode::Merge)
+        .await
+        .unwrap();
+    let config = scalar_text(
+        &s,
+        "SELECT config FROM scada_equipment WHERE equipment_id = 't1'",
+    )
+    .await;
+    assert!(
+        config.contains(&format!("\"tag\":\"{id}/lt101\"")),
+        "{config}"
+    );
+    assert!(!config.contains("PLC_MIX"), "{config}");
+
+    // The tag file imported again is the same tag, not a new one.
+    let plan = plan_import(&s, &doc_of(S7_TAGS), Mode::Merge)
+        .await
+        .unwrap();
+    assert_eq!(plan.sections["tags"].create, 0, "{}", plan.render());
+    apply_import(&s, &doc_of(S7_TAGS), Mode::Merge)
+        .await
+        .unwrap();
+    assert_eq!(count(&s, "data_sources").await, 1);
 }

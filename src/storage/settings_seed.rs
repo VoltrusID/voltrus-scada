@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 /// server generated on first start. Deleted when the admin changes it.
 pub const INITIAL_ADMIN_PASSWORD_FILE: &str = "initial-admin-password";
 
+/// Settings key set once the first start seeded the configured devices' tags
+/// and screens; with it set they are not seeded again, even when none are left.
+const TAGS_SEEDED_KEY: &str = "first_start_tags_seeded";
+
 /// Where the generated admin password is kept for a database at `db_path`;
 /// `None` for an in-memory database.
 pub fn initial_admin_password_path(db_path: &str) -> Option<PathBuf> {
@@ -133,15 +137,22 @@ impl Storage {
             tracing::warn!("Failed to seed default roles: {}", e);
         }
 
-        // Seed data sources if none exist, matching actual device configs
+        // Seed the configured devices' tags and screens once per database:
+        // tags and screens someone deleted stay deleted after a restart.
         let all_data_sources = self.list_data_sources(None).await?;
+        let seeded = !self.get_settings(&[TAGS_SEEDED_KEY]).await?.is_empty();
         if all_data_sources.is_empty() {
-            self.seed_device_data_sources(device_configs).await?;
+            if !seeded {
+                self.seed_device_data_sources(device_configs).await?;
+            }
         } else {
             match self.tags_with_old_seeded_limits().await {
                 Ok(old) => old.warn(),
                 Err(e) => tracing::warn!("Could not check for seeded alarm limits: {e:#}"),
             }
+        }
+        if !seeded {
+            self.upsert_setting(TAGS_SEEDED_KEY, "1").await?;
         }
 
         Ok(generated)
@@ -261,53 +272,28 @@ impl Storage {
         .context("Task join failed")?
     }
 
-    /// Seed data sources for the devices defined in config.yaml.
-    /// When actual devices are present, their register names are used.
-    /// Falls back to generic PLTS defaults when no devices are configured.
+    /// Seed data sources and a screen for each device defined in config.yaml,
+    /// from its register names. No devices (`devices: []`): nothing is
+    /// seeded, the project starts empty (earlier versions made two demo
+    /// screens, PLTS 1 and PLTS 2, with tags no device read).
     pub(crate) async fn seed_device_data_sources(
         &self,
         device_configs: &[crate::models::DeviceConfig],
     ) -> Result<()> {
-        // Determine which devices to seed for: use actual config devices if available,
-        // otherwise fall back to legacy plts_1/plts_2
-        let devices_to_seed: Vec<(&str, Vec<String>)> = if device_configs.is_empty() {
-            vec![
-                (
-                    "plts_1",
-                    vec![
-                        "voltage".into(),
-                        "current".into(),
-                        "power".into(),
-                        "frequency".into(),
-                        "power_factor".into(),
-                        "energy_total".into(),
-                    ],
-                ),
-                (
-                    "plts_2",
-                    vec![
-                        "voltage".into(),
-                        "current".into(),
-                        "power".into(),
-                        "frequency".into(),
-                        "power_factor".into(),
-                        "energy_total".into(),
-                    ],
-                ),
-            ]
-        } else {
-            device_configs
-                .iter()
-                .map(|d| {
-                    let regs = d
-                        .registers
-                        .iter()
-                        .map(|r| r.name.clone())
-                        .collect::<Vec<_>>();
-                    (d.id.as_str(), regs)
-                })
-                .collect()
-        };
+        if device_configs.is_empty() {
+            return Ok(());
+        }
+        let devices_to_seed: Vec<(&str, Vec<String>)> = device_configs
+            .iter()
+            .map(|d| {
+                let regs = d
+                    .registers
+                    .iter()
+                    .map(|r| r.name.clone())
+                    .collect::<Vec<_>>();
+                (d.id.as_str(), regs)
+            })
+            .collect();
 
         // Seed devices (screens)
         for (i, (device_id, _)) in devices_to_seed.iter().enumerate() {
