@@ -16,6 +16,9 @@ pub struct AuditEvent {
 /// many queued entries new ones are dropped, counted and reported.
 pub const AUDIT_QUEUE_CAPACITY: usize = 10_000;
 
+/// Most entries the writer puts in one transaction.
+pub const AUDIT_WRITE_BATCH: usize = 500;
+
 #[derive(Clone)]
 pub struct AuditLogger {
     sender: mpsc::Sender<AuditEvent>,
@@ -69,22 +72,27 @@ impl AuditLogger {
     }
 
     /// Write queued entries to the database until every logger is dropped.
+    /// Each write takes everything queued at that moment (up to
+    /// [`AUDIT_WRITE_BATCH`]), so the flush to disk is paid once per batch.
     pub fn spawn_writer(
         storage: crate::storage::Storage,
         mut rx: mpsc::Receiver<AuditEvent>,
     ) -> tokio::task::JoinHandle<()> {
         tokio::spawn(async move {
-            while let Some(event) = rx.recv().await {
-                if let Err(e) = storage
-                    .log_audit_event(
-                        &event.action,
-                        &event.username,
-                        &event.resource,
-                        event.details.as_deref(),
-                    )
-                    .await
-                {
-                    tracing::warn!("Failed to write audit log: {}", e);
+            let mut batch = Vec::with_capacity(AUDIT_WRITE_BATCH);
+            while rx.recv_many(&mut batch, AUDIT_WRITE_BATCH).await > 0 {
+                let rows = batch
+                    .drain(..)
+                    .map(|e| crate::storage::AuditRow {
+                        action: e.action,
+                        username: e.username,
+                        resource: e.resource,
+                        details: e.details,
+                    })
+                    .collect::<Vec<_>>();
+                let n = rows.len();
+                if let Err(e) = storage.log_audit_events(rows).await {
+                    tracing::warn!("Failed to write {n} audit log entr(ies): {e}");
                 }
             }
         })

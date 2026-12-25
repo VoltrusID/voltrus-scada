@@ -113,28 +113,33 @@ impl Storage {
         let reason = reason.map(str::to_string);
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap();
-            let tx = conn.unchecked_transaction().context("Begin tx failed")?;
-            insert_command_row(&tx, &cmd)?;
-            tx.execute(
-                "INSERT INTO command_audit_log (command_id, old_status, new_status, changed_by, reason, created_at, previous_value)
-                 VALUES (?, '', ?, ?, ?, ?, ?)",
-                rusqlite::params![
-                    cmd.id,
-                    cmd.status,
-                    cmd.created_by,
-                    reason,
-                    cmd.created_at,
-                    previous_value
-                ],
-            )
-            .context("Insert command audit log failed")?;
-            tx.commit().context("Commit failed")?;
-            Ok(())
+            super::durable_tx(&conn, |tx| {
+                insert_command_row(tx, &cmd)?;
+                tx.execute(
+                    "INSERT INTO command_audit_log (command_id, old_status, new_status, changed_by, reason, created_at, previous_value)
+                     VALUES (?, '', ?, ?, ?, ?, ?)",
+                    rusqlite::params![
+                        cmd.id,
+                        cmd.status,
+                        cmd.created_by,
+                        reason,
+                        cmd.created_at,
+                        previous_value
+                    ],
+                )
+                .context("Insert command audit log failed")?;
+                Ok(())
+            })
         })
         .await
         .context("Task join failed")?
     }
 
+    /// Change a command's status and log the change, in one transaction that
+    /// is on the disk before this returns: the queue sets `sent` before it
+    /// writes to the device, and a `sent` lost to a power cut would bring the
+    /// command back as `queued` and send it again (see
+    /// [`Self::fail_interrupted_commands`]).
     pub async fn update_command_status(
         &self,
         command_id: &str,
@@ -151,68 +156,67 @@ impl Storage {
         let reason = reason.map(|s| s.to_string());
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap();
-            let tx = conn.unchecked_transaction().context("Begin tx failed")?;
-            let now = crate::timeutil::now_secs();
+            super::durable_tx(&conn, |tx| {
+                let now = crate::timeutil::now_secs();
 
-            // Fetch current status for audit log
-            let old_status: String = tx
-                .query_row(
-                    "SELECT status FROM commands WHERE id = ?",
-                    rusqlite::params![command_id],
-                    |row| row.get(0),
+                // Fetch current status for audit log
+                let old_status: String = tx
+                    .query_row(
+                        "SELECT status FROM commands WHERE id = ?",
+                        rusqlite::params![command_id],
+                        |row| row.get(0),
+                    )
+                    .context("Command not found")?;
+
+                // Build SQL and params based on new status (using unnumbered ? placeholders
+                // bound positionally by rusqlite to avoid off-by-one errors).
+                match new_status.as_str() {
+                    "sent" => {
+                        tx.execute(
+                            "UPDATE commands SET status = ?, sent_at = ?, error_message = ? WHERE id = ?",
+                            rusqlite::params![new_status, now, error_message, command_id],
+                        )
+                        .context("Update command status failed")?;
+                    }
+                    "acked" => {
+                        tx.execute(
+                            "UPDATE commands SET status = ?, acked_at = ?, resolved_at = ?, error_message = ? WHERE id = ?",
+                            rusqlite::params![new_status, now, now, error_message, command_id],
+                        )
+                        .context("Update command status failed")?;
+                    }
+                    "failed" | "expired" | "cancelled" => {
+                        tx.execute(
+                            "UPDATE commands SET status = ?, resolved_at = ?, error_message = ? WHERE id = ?",
+                            rusqlite::params![new_status, now, error_message, command_id],
+                        )
+                        .context("Update command status failed")?;
+                    }
+                    "queued" => {
+                        tx.execute(
+                            "UPDATE commands SET status = ?, retry_count = retry_count + 1, error_message = ? WHERE id = ?",
+                            rusqlite::params![new_status, error_message, command_id],
+                        )
+                        .context("Update command status failed")?;
+                    }
+                    _ => {
+                        tx.execute(
+                            "UPDATE commands SET status = ?, error_message = ? WHERE id = ?",
+                            rusqlite::params![new_status, error_message, command_id],
+                        )
+                        .context("Update command status failed")?;
+                    }
+                }
+
+                // Insert audit log entry
+                tx.execute(
+                    "INSERT INTO command_audit_log (command_id, old_status, new_status, changed_by, reason, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                    rusqlite::params![command_id, old_status, new_status, changed_by, reason, now],
                 )
-                .context("Command not found")?;
-
-            // Build SQL and params based on new status (using unnumbered ? placeholders
-            // bound positionally by rusqlite to avoid off-by-one errors).
-            match new_status.as_str() {
-                "sent" => {
-                    tx.execute(
-                        "UPDATE commands SET status = ?, sent_at = ?, error_message = ? WHERE id = ?",
-                        rusqlite::params![new_status, now, error_message, command_id],
-                    )
-                    .context("Update command status failed")?;
-                }
-                "acked" => {
-                    tx.execute(
-                        "UPDATE commands SET status = ?, acked_at = ?, resolved_at = ?, error_message = ? WHERE id = ?",
-                        rusqlite::params![new_status, now, now, error_message, command_id],
-                    )
-                    .context("Update command status failed")?;
-                }
-                "failed" | "expired" | "cancelled" => {
-                    tx.execute(
-                        "UPDATE commands SET status = ?, resolved_at = ?, error_message = ? WHERE id = ?",
-                        rusqlite::params![new_status, now, error_message, command_id],
-                    )
-                    .context("Update command status failed")?;
-                }
-                "queued" => {
-                    tx.execute(
-                        "UPDATE commands SET status = ?, retry_count = retry_count + 1, error_message = ? WHERE id = ?",
-                        rusqlite::params![new_status, error_message, command_id],
-                    )
-                    .context("Update command status failed")?;
-                }
-                _ => {
-                    tx.execute(
-                        "UPDATE commands SET status = ?, error_message = ? WHERE id = ?",
-                        rusqlite::params![new_status, error_message, command_id],
-                    )
-                    .context("Update command status failed")?;
-                }
-            }
-
-            // Insert audit log entry
-            tx.execute(
-                "INSERT INTO command_audit_log (command_id, old_status, new_status, changed_by, reason, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-                rusqlite::params![command_id, old_status, new_status, changed_by, reason, now],
-            )
-            .context("Insert command audit log failed")?;
-
-            tx.commit().context("Commit failed")?;
-            Ok(())
+                .context("Insert command audit log failed")?;
+                Ok(())
+            })
         })
         .await
         .context("Task join failed")?
@@ -227,33 +231,33 @@ impl Storage {
         let conn = self.conn.clone();
         tokio::task::spawn_blocking(move || {
             let conn = conn.lock().unwrap();
-            let tx = conn.unchecked_transaction().context("Begin tx failed")?;
-            let now = crate::timeutil::now_secs();
-            let reason = "Interrupted by restart: delivery not confirmed";
-            let ids: Vec<String> = {
-                let mut stmt = tx
-                    .prepare("SELECT id FROM commands WHERE status = 'sent'")
-                    .context("Prepare interrupted commands failed")?;
-                stmt.query_map([], |row| row.get(0))
-                    .context("Query interrupted commands failed")?
-                    .collect::<Result<_, _>>()
-                    .context("Row mapping failed")?
-            };
-            for id in &ids {
-                tx.execute(
-                    "UPDATE commands SET status = 'failed', resolved_at = ?, error_message = ? WHERE id = ?",
-                    rusqlite::params![now, reason, id],
-                )
-                .context("Update interrupted command failed")?;
-                tx.execute(
-                    "INSERT INTO command_audit_log (command_id, old_status, new_status, changed_by, reason, created_at)
-                     VALUES (?, 'sent', 'failed', 'system', ?, ?)",
-                    rusqlite::params![id, reason, now],
-                )
-                .context("Insert command audit log failed")?;
-            }
-            tx.commit().context("Commit failed")?;
-            Ok(ids.len())
+            super::durable_tx(&conn, |tx| {
+                let now = crate::timeutil::now_secs();
+                let reason = "Interrupted by restart: delivery not confirmed";
+                let ids: Vec<String> = {
+                    let mut stmt = tx
+                        .prepare("SELECT id FROM commands WHERE status = 'sent'")
+                        .context("Prepare interrupted commands failed")?;
+                    stmt.query_map([], |row| row.get(0))
+                        .context("Query interrupted commands failed")?
+                        .collect::<Result<_, _>>()
+                        .context("Row mapping failed")?
+                };
+                for id in &ids {
+                    tx.execute(
+                        "UPDATE commands SET status = 'failed', resolved_at = ?, error_message = ? WHERE id = ?",
+                        rusqlite::params![now, reason, id],
+                    )
+                    .context("Update interrupted command failed")?;
+                    tx.execute(
+                        "INSERT INTO command_audit_log (command_id, old_status, new_status, changed_by, reason, created_at)
+                         VALUES (?, 'sent', 'failed', 'system', ?, ?)",
+                        rusqlite::params![id, reason, now],
+                    )
+                    .context("Insert command audit log failed")?;
+                }
+                Ok(ids.len())
+            })
         })
         .await
         .context("Task join failed")?
