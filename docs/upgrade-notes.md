@@ -4,6 +4,26 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.3
+
+Fixes in the web client and the first start:
+
+* **Imports show at once.** After Menu > InTouch Import > Import, the
+  generated "Imported: …" screens, devices, tags and alarms now show without
+  reloading the page (the client refetches everything it had cached).
+* **Sparkline axis on narrow tags.** A card's trend no longer pads every tag
+  by 2 units: a 0–1 power factor at 0.96 used to sit on a -1.1..2.9 axis. The
+  headroom now shrinks with the tag's range (min to max) when that range is
+  under 40 units, and the axis labels get the decimals they need. Tags with a
+  wider range look as before.
+* **No PLTS demo screens.** A server started with `devices: []` no longer
+  creates the demo screens "PLTS 1" and "PLTS 2" (with tags no device reads);
+  the project starts empty. Tags and screens seeded from `devices:` in
+  `config.yaml` are seeded once per database: deleting them sticks, where
+  earlier versions seeded them again at every start once no tag was left.
+  Existing PLTS screens and tags are left alone; delete them if you don't
+  use them.
+
 ## v0.74.2
 
 Nothing needs action. A security fix for the script engine:

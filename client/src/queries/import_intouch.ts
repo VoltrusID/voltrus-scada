@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchOk } from './fetch'
 
 export interface InTouchDeviceAddress {
@@ -71,8 +71,13 @@ export function useInTouchPreview() {
   })
 }
 
-/** Import a project YAML (merge). */
+/**
+ * Import a project YAML (merge). The import can add screens, devices, tags,
+ * alarms and more, so every cached query is refetched afterwards: the new
+ * screens show in the tab bar without reloading the page.
+ */
 export function useApplyProjectYaml() {
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: async (yaml: string) => {
       const r = await fetchOk('/api/v1/project/import?mode=merge', {
@@ -82,5 +87,6 @@ export function useApplyProjectYaml() {
       })
       return r.json() as Promise<ProjectImportPlan>
     },
+    onSuccess: () => qc.invalidateQueries(),
   })
 }

@@ -3,6 +3,7 @@ import { safeMinMax, toHexColor, themeColor } from './styles';
 import { useCanvasSize } from './hooks/useCanvasSize';
 import { useInView } from './hooks/useInView';
 import { gaugeBands } from './gaugeMath';
+import { sparklineAxis } from './sparklineAxis';
 
 /** Size the backing store only when it changed: assigning width reallocates and clears the canvas. */
 function fitCanvas(cv: HTMLCanvasElement, w: number, h: number, dpr: number) {
@@ -53,7 +54,7 @@ function cancelSparkline(ref: DrawRef) {
   pendingDraws.delete(ref);
 }
 
-function SparklineChart({ data, color: rawColor, warn, crit, simulated }: { data: number[]; color: string; warn: number; crit: number; simulated?: boolean }) {
+function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated }: { data: number[]; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean }) {
   const color = toHexColor(rawColor.replace(/"/g, ''));
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -77,11 +78,11 @@ function SparklineChart({ data, color: rawColor, warn, crit, simulated }: { data
     ctx.strokeStyle = '#1a1a1e'; ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) { const y = pT + (cH / 4) * i; ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(W - pR, y); ctx.stroke(); }
     const [rawMin, rawMax] = safeMinMax(data);
-    let yMin = rawMin - 2, yMax = rawMax + 2; if (yMax - yMin < 4) { yMin--; yMax++; }
+    const { yMin, yMax, decimals: axisDp } = sparklineAxis(rawMin, rawMax, min, max);
     const toX = (i: number) => pL + (i / (data.length - 1)) * cW;
     const toY = (v: number) => pT + cH - ((v - yMin) / (yMax - yMin)) * cH;
     ctx.fillStyle = themeColor('--text-muted', '#85858e'); ctx.font = "10px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right';
-    for (let i = 0; i <= 4; i++) { const v = yMin + ((yMax - yMin) / 4) * (4 - i); ctx.fillText(v.toFixed(1), pL - 6, pT + (cH / 4) * i + 3); }
+    for (let i = 0; i <= 4; i++) { const v = yMin + ((yMax - yMin) / 4) * (4 - i); ctx.fillText(v.toFixed(axisDp), pL - 6, pT + (cH / 4) * i + 3); }
     ctx.setLineDash([4, 4]);
     if (warn >= yMin && warn <= yMax) { ctx.strokeStyle = 'rgba(234,179,8,0.3)'; ctx.beginPath(); ctx.moveTo(pL, toY(warn)); ctx.lineTo(W - pR, toY(warn)); ctx.stroke(); }
     if (crit >= yMin && crit <= yMax) { ctx.strokeStyle = 'rgba(239,68,68,0.3)'; ctx.beginPath(); ctx.moveTo(pL, toY(crit)); ctx.lineTo(W - pR, toY(crit)); ctx.stroke(); }
@@ -97,12 +98,12 @@ function SparklineChart({ data, color: rawColor, warn, crit, simulated }: { data
     const lv = data[data.length - 1], cy = toY(lv);
     ctx.beginPath(); ctx.arc(lx, cy, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
     ctx.beginPath(); ctx.arc(lx, cy, 7, 0, Math.PI * 2); ctx.strokeStyle = color + '40'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = color; ctx.font = "bold 11px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right'; ctx.fillText(lv.toFixed(1), W - pR - 2, cy - 8);
+    ctx.fillStyle = color; ctx.font = "bold 11px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right'; ctx.fillText(lv.toFixed(axisDp), W - pR - 2, cy - 8);
   };
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const lastDrawRef = useRef(0);
-  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [data, color, warn, crit, size, simulated, inView]);
+  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [data, color, warn, crit, min, max, size, simulated, inView]);
   useEffect(() => () => cancelSparkline(drawRef), []);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
@@ -296,6 +297,6 @@ export function Chart({ chartType, data: rawData, color, warn, crit, min, max, d
     case 'text':
       return <Suspense fallback={null}><TextCard text={textContent || ''} /></Suspense>;
     default:
-      return <SparklineChart data={data} color={color} warn={warn} crit={crit} simulated={simulated} />;
+      return <SparklineChart data={data} color={color} warn={warn} crit={crit} min={min} max={max} simulated={simulated} />;
   }
 }
