@@ -199,6 +199,16 @@ fn run(
     };
     let (snap, mut ctx) = export::read_all(&tx)?;
 
+    // Tags and refs that name an S7, OPC UA or EtherNet/IP device already in
+    // the database get its id, the form the database (and so the plan) uses.
+    let mut named = doc.clone();
+    {
+        let devices = super::device_refs::devices(&tx)?;
+        let mut entities = doc_entities(&mut named);
+        super::device_refs::normalise(&tx, &devices, &mut entities)?;
+    }
+    let doc = &named;
+
     // Equipment instances become tags, registers, flows and widget bindings
     // before anything is checked, so the plan shows what they generate.
     let (doc, expanded, mut issues) = super::equipment::expand(doc, &snap, mode);
@@ -371,10 +381,40 @@ fn run(
                 )
             })?;
         }
-        for w in work.iter().filter(|w| w.action != Action::Delete) {
-            write_entity(&tx, w.sec, &w.entity, w.existing.as_ref(), &mut ctx, mode).with_context(
-                || format!("writing {} {}", w.sec.label, entity_key(w.sec, &w.entity)),
-            )?;
+        let mut writes: Vec<&mut Work> = work
+            .iter_mut()
+            .filter(|w| w.action != Action::Delete)
+            .collect();
+        // Devices come first. Once they are in, refs to a device this import
+        // creates get its new id too.
+        let split = writes
+            .iter()
+            .position(|w| !w.sec.name.ends_with("_devices"))
+            .unwrap_or(writes.len());
+        let created_protocol_device = writes[..split].iter().any(|w| {
+            w.action == Action::Create
+                && super::device_refs::PROTOCOLS
+                    .iter()
+                    .any(|(_, section)| *section == w.sec.name)
+        });
+        let write = |w: &Work, ctx: &mut Ctx| -> Result<()> {
+            write_entity(&tx, w.sec, &w.entity, w.existing.as_ref(), ctx, mode).with_context(|| {
+                format!("writing {} {}", w.sec.label, entity_key(w.sec, &w.entity))
+            })
+        };
+        for w in &writes[..split] {
+            write(w, &mut ctx)?;
+        }
+        if created_protocol_device {
+            let devices = super::device_refs::devices(&tx)?;
+            let mut rest: Vec<(&str, &mut Mapping)> = writes[split..]
+                .iter_mut()
+                .map(|w| (w.sec.name, &mut w.entity))
+                .collect();
+            super::device_refs::normalise(&tx, &devices, &mut rest)?;
+        }
+        for w in &writes[split..] {
+            write(w, &mut ctx)?;
         }
         let design_after = design_history::read_objects(&tx, design_history::Scope::Project)?;
         let batch = design_history::append(
@@ -418,6 +458,14 @@ fn run(
         tx.commit().context("commit import")?;
     }
     Ok(plan)
+}
+
+/// Every entity of a project with its section name.
+fn doc_entities(doc: &mut ProjectDoc) -> Vec<(&str, &mut Mapping)> {
+    doc.sections
+        .iter_mut()
+        .flat_map(|(name, entities)| entities.iter_mut().map(move |e| (name.as_str(), e)))
+        .collect()
 }
 
 /// Top-level fields that differ between two canonical entities.

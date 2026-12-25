@@ -371,6 +371,13 @@ be resolved are warnings (a tag may legitimately use a device name such as
 `default`). `voltrus project validate` checks a project on its own, without a
 database.
 
+A tag of an S7, OPC UA or EtherNet/IP device is stored with the device's
+numeric id, and exported that way (`device: "2"`, refs `2/lt101`). A project
+file may name the device instead (`device: PLC_MIX`, `{PLC_MIX/lt101}`), as the
+InTouch import writes it: the import replaces such names (when one device of
+those protocols has that name) by the id, in tags and in every ref to their
+tags, also for a device the same file creates.
+
 Enumerated fields are checked against their list while the file is parsed, and
 the error names the field and the allowed values, for example
 `modbus_devices[0]: registers[2].register_type: 'uint8' is not one of int16, uint16, int32, uint32, int64, uint64, float32, float64`.
