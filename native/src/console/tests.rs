@@ -15,7 +15,7 @@ use super::keys::{
 };
 use super::navfit::Fit;
 use super::shell::Shell;
-use super::station::{Silence, Status};
+use super::station::Status;
 use super::testing::Harness;
 use super::text_area::TextArea;
 use super::{Phase, pages, views};
@@ -800,6 +800,7 @@ fn a_station_that_does_not_answer_offers_to_finish_or_start_its_service(cx: &mut
 #[cfg(unix)]
 #[gpui::test]
 fn a_station_whose_service_is_starting_says_so_without_an_error(cx: &mut TestAppContext) {
+    use super::station::Silence;
     let dir = station_dir("starting", true);
     let server = fake_server(&dir);
     let mut h = Harness::with(cx, |launch| {
