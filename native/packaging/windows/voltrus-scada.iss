@@ -262,6 +262,37 @@ begin
   KeepCommandLog;
 end;
 
+{ The web address `station init` chose (another port when 3000 was taken). }
+function StationUrl: String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := 'http://127.0.0.1:3000';
+  if LoadStringsFromFile(StationDir + '\station.toml', Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      if Pos('url = "', Lines[I]) = 1 then
+        Result := RemoveQuotes(Copy(Lines[I], 7, Length(Lines[I])));
+end;
+
+{ The last page says how to sign in to the web page as admin: the console
+  signs in as an operator, who cannot add devices. The password file is gone
+  once admin has chosen a password (an upgrade). }
+procedure CurPageChanged(CurPageID: Integer);
+var
+  PasswordFile, Text: String;
+begin
+  if (CurPageID <> wpFinished) or not StationStarted then
+    Exit;
+  Text := 'To add devices and screens, open ' + StationUrl + ' in a web browser and sign in as admin.';
+  PasswordFile := StationDir + '\initial-admin-password';
+  if FileExists(PasswordFile) then
+    Text := Text + ' The generated password is in this file; open it with Notepad run as administrator:' + #13#10 +
+      PasswordFile;
+  WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + Text;
+  WizardForm.IncTopDecHeight(WizardForm.RunList, WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel));
+end;
+
 function GetCustomSetupExitCode: Integer;
 begin
   if StationFailed then

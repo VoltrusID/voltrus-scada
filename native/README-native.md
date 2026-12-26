@@ -417,7 +417,9 @@ of Users) signs in as that account, so `station init` creates it as an
 operator: it runs the plant but cannot administer the server. To engineer
 the station, sign out and sign in as `admin` (`station init` saves its
 generated password in `initial-admin-password` in the station folder,
-readable by administrators only, and prints where), or give `station`
+readable by administrators only, and prints where; the Windows
+installer's last page and the web sign-in page on the same computer say so
+too, until it is replaced), or give `station`
 another role under Users; `station init` keeps the role it finds.
 
 - **At launch**, without `--sign-in` or `--stress…`, a `station.toml` in the

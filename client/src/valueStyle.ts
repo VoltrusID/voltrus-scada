@@ -70,6 +70,17 @@ export function valueStyle(data: { value?: number; status?: string; quality?: st
   return { state: 'normal', marker: '', label: '', title: '' }
 }
 
+/**
+ * The number a widget may draw for a reading, or null when there is none: no
+ * reading yet, or the device is offline. A needle, bar or figure drawn for
+ * null would look like a real 0. A bad or uncertain value is the last one
+ * known and stays visible, marked by its style.
+ */
+export function shownValue(data: { value?: number | null; status?: string } | undefined | null): number | null {
+  if (!data || data.value == null || !Number.isFinite(data.value) || alarmLevel(data.status) === 'offline') return null
+  return data.value
+}
+
 /** States that frame a SCADA widget at runtime (no reading yet stays quiet). */
 export function framesWidget(s: ValueStyle): boolean {
   return s.state === 'crit' || s.state === 'warn' || s.state === 'bad' || s.state === 'uncertain' || s.state === 'offline'

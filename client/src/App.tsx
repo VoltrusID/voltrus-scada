@@ -106,7 +106,7 @@ export function AppInner() {
   // gone — the router owns the URL, so deep-links + back/forward just work.
   const navigate = useNavigate()
   const routerLocation = useRouterState({ select: s => s.location })
-  const searchParams = (routerLocation.search ?? {}) as { screen?: string; view?: string; mode?: string; area?: string }
+  const searchParams = (routerLocation.search ?? {}) as { screen?: string; view?: string; mode?: string; area?: string; tab?: string }
   const activeScreen = searchParams.screen ?? 'all'
   const viewMode: 'cards' | 'canvas' | 'twin' | 'scada' =
     searchParams.view === 'canvas' || searchParams.view === 'twin' || searchParams.view === 'scada' ? searchParams.view : 'cards'
@@ -133,7 +133,7 @@ export function AppInner() {
     else navigate({ to: '/sensor/$id', params: { id: String(id) } })
   }, [navigate])
   const setMode = useCallback((m: 'live' | 'history' | 'system' | 'flows' | 'tags' | 'assets' | 'scripts') => {
-    if (m === 'system' || m === 'flows' || m === 'tags' || m === 'assets' || m === 'scripts') navigate({ to: `/${m}`, search: prev => ({ ...prev, screen: 'all' }) })
+    if (m === 'system' || m === 'flows' || m === 'tags' || m === 'assets' || m === 'scripts') navigate({ to: `/${m}`, search: prev => ({ ...prev, screen: 'all', tab: undefined }) })
     else navigate({ to: '/', search: prev => ({ ...prev, mode: m }) })
   }, [navigate])
   const openDesigner = useCallback(() => navigate({ to: '/designer', search: prev => ({ ...prev }) }), [navigate])
@@ -185,8 +185,8 @@ export function AppInner() {
   // ── URL sync is owned by @tanstack/react-router (see router.tsx) ──
 
   // ── Query hooks ──────────────────────────────────────────────────
-  const { data: sensors = EMPTY_SENSORS } = useSensors(sessionReady)
-  const { data: screenSensors = EMPTY_SENSORS } = useScreenSensors(activeScreen, sessionReady)
+  const { data: sensors = EMPTY_SENSORS, isSuccess: sensorsLoaded } = useSensors(sessionReady)
+  const { data: screenSensors = EMPTY_SENSORS, isSuccess: screenSensorsLoaded, isPlaceholderData: previousScreenSensors } = useScreenSensors(activeScreen, sessionReady)
   const { data: screens = EMPTY_LIST } = useScreens(sessionReady)
   // A click action opens a screen: a 3D screen in the 3D view; from a 3D screen, a 2D one in the 2D view.
   const navigateScreen = useCallback((id: string, opts?: { area?: string }) => {
@@ -666,7 +666,7 @@ export function AppInner() {
         }}>
           {mode === 'system' && (
             <OverlayScreen title="System" onClose={() => setMode('live')}>
-              <Suspense fallback={null}><SystemPanel systemInfo={effectiveSystemInfo} /></Suspense>
+              <Suspense fallback={null}><SystemPanel systemInfo={effectiveSystemInfo} initialTab={searchParams.tab} /></Suspense>
             </OverlayScreen>
           )}
           {mode === 'flows' && (
@@ -730,6 +730,10 @@ export function AppInner() {
               isAdmin={canConfigure}
               dashboardWidgets={dashboardWidgets}
               onDashboardWidgetsChange={canConfigure ? handleDashboardWidgetsChange : undefined}
+              tagsLoaded={sensorsLoaded && screenSensorsLoaded && !previousScreenSensors}
+              onQuickStart={() => navigate({ to: '/system', search: { tab: 'wizard' } })}
+              onAddDevice={() => navigate({ to: '/data', search: { tab: 'modbus' } })}
+              onAddSource={activeScreen !== 'all' ? () => setShowAddDialog(true) : undefined}
             />
           )}
         </div>

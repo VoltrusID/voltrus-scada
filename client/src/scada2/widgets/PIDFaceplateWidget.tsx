@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
@@ -15,16 +16,17 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
   const setpoint = config.setpoint ?? (min + max) / 2
   const setpointPct = Math.max(0, Math.min(1, (setpoint - min) / range))
 
-  const output = config.output ?? value
-  const outputPct = Math.max(0, Math.min(1, (output - min) / range))
+  const output: number | null = config.output ?? shown
+  const outputPct = output != null ? Math.max(0, Math.min(1, (output - min) / range)) : null
 
-  const valueColor = pct >= (crit - min) / range
+  const valueColor = shown == null ? 'var(--muted)' : pct >= (crit - min) / range
     ? 'var(--crit)' : pct >= (warn - min) / range
     ? 'var(--warn)' : 'var(--ok)'
 
@@ -50,7 +52,7 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ color: 'var(--muted)', fontSize: 8 }}>PV</span>
           <span style={{ color: valueColor, fontWeight: 700, fontSize: 14 }}>
-            {data?.value !== undefined ? value.toFixed(decimals) : '--'}
+            {shown != null ? value.toFixed(decimals) : '--'}
           </span>
           <span style={{ color: 'var(--muted)', fontSize: 8 }}>{unit}</span>
         </div>
@@ -91,14 +93,14 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ color: 'var(--muted)', fontSize: 8 }}>OUT</span>
               <span style={{ color: 'var(--cyan)', fontWeight: 600 }}>
-                {outputPct !== undefined ? `${(outputPct * 100).toFixed(1)}%` : '--'}
+                {outputPct != null ? `${(outputPct * 100).toFixed(1)}%` : '--'}
               </span>
             </div>
             {showBars && (
               <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--border)', borderRadius: barH / 2 }}>
                 <div style={{
                   position: 'absolute', top: 0, left: 0, height: barH,
-                  width: `${outputPct * 100}%`, backgroundColor: 'var(--cyan)',
+                  width: `${(outputPct ?? 0) * 100}%`, backgroundColor: 'var(--cyan)',
                   borderRadius: barH / 2, opacity: 0.6, transition: 'width 0.4s ease',
                 }} />
               </div>

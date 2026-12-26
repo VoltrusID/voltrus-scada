@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const MeterWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
@@ -15,7 +16,8 @@ const MeterWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
 
@@ -85,13 +87,17 @@ const MeterWidget: React.FC<WidgetProps> = (props) => {
           </g>
         ))}
 
-        <circle cx={barX + barW * pct} cy={barY + barH / 2} r={barH / 2 - 2}
-          fill="var(--fg)" style={{ transition: 'cx 0.5s ease' }} />
-        <circle cx={barX + barW * pct} cy={barY + barH / 2} r={barH / 2 - 5}
-          fill={activeFill} style={{ transition: 'cx 0.5s ease' }} />
+        {shown != null && (
+          <>
+            <circle cx={barX + barW * pct} cy={barY + barH / 2} r={barH / 2 - 2}
+              fill="var(--fg)" style={{ transition: 'cx 0.5s ease' }} />
+            <circle cx={barX + barW * pct} cy={barY + barH / 2} r={barH / 2 - 5}
+              fill={activeFill} style={{ transition: 'cx 0.5s ease' }} />
+          </>
+        )}
 
         <text x={barX + barW / 2} y={barY + barH + 16} textAnchor="middle" fontSize="14" fontWeight="700" fill="var(--fg)">
-          {data?.value !== undefined ? `${value.toFixed(decimals)}` : '--'}
+          {shown != null ? `${value.toFixed(decimals)}` : '--'}
         </text>
         {unit && (
           <text x={barX + barW / 2} y={barY + barH + 28} textAnchor="middle" fontSize="9" fill="var(--muted)">

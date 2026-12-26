@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { edition, brandAccent, brandAccentText, type BrandingSettings, type LoginProvidersProps } from './edition'
 import { loginHintFrom } from './sharedAccount'
+import { firstSignInFrom, PASSWORD_FILE, PASSWORD_PATHS, type PasswordPlace } from './firstSignIn'
 
 /**
  * The UI font: the brand font when enterprise branding sets --font-ui (Core
@@ -36,12 +37,13 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
   const [pass, setPass] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [hint, setHint] = useState<string | null>(null)
+  const [passwordPlace, setPasswordPlace] = useState<PasswordPlace | null>(null)
   useEffect(() => {
     // Plain fetch: a failure only means no hint, not an error toast.
     let live = true
     fetch('/api/v1/auth/providers', { credentials: 'include' })
       .then(r => (r.ok ? r.json() : null))
-      .then(body => { if (live) setHint(loginHintFrom(body)) })
+      .then(body => { if (live) { setHint(loginHintFrom(body)); setPasswordPlace(firstSignInFrom(body, window.location.hostname)) } })
       .catch(() => {})
     return () => { live = false }
   }, [])
@@ -183,9 +185,31 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
           {hint && (
             <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', textAlign: 'center', overflowWrap: 'anywhere' }}>{hint}</p>
           )}
+          {!hint && passwordPlace && <FirstSignInHelp place={passwordPlace} />}
         </form>
         {edition.LoginProviders && <edition.LoginProviders onLoggedIn={onExternalLogin} />}
       </div>
     </div>
+  )
+}
+
+/** For a new customer: the user name, and where the generated password is. Never the password itself. */
+function FirstSignInHelp({ place }: { place: PasswordPlace }) {
+  const { t } = useTranslation()
+  const path = PASSWORD_PATHS[place]
+  return (
+    <section aria-labelledby="first-sign-in" style={{
+      padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)',
+      fontSize: 13, lineHeight: 1.5, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 6,
+    }}>
+      <h2 id="first-sign-in" style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--fg)' }}>{t('auth.firstSignIn.title')}</h2>
+      <p style={{ margin: 0 }}>{t('auth.firstSignIn.signIn', { user: 'admin' })}</p>
+      <p style={{ margin: 0 }}>
+        {place === 'windows_station' ? t('auth.firstSignIn.windows')
+          : place === 'macos_station' ? t('auth.firstSignIn.macos')
+          : t('auth.firstSignIn.dataFolder', { file: PASSWORD_FILE })}
+      </p>
+      {path && <code style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--fg)', overflowWrap: 'anywhere', userSelect: 'all' }}>{path}</code>}
+    </section>
   )
 }

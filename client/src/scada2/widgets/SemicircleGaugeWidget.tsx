@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const SemicircleGaugeWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
@@ -15,7 +16,8 @@ const SemicircleGaugeWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
 
@@ -105,7 +107,9 @@ const SemicircleGaugeWidget: React.FC<WidgetProps> = (props) => {
             <path d={arcPath(critPct, 1)} fill="none" stroke="var(--crit)" strokeWidth={thickness} opacity={0.45} />
           )}
           {/* Active arc */}
-          <path d={arcPath(0, pct)} fill="none" stroke={valueColor} strokeWidth={thickness} strokeLinecap="round" opacity={0.95} />
+          {shown != null && (
+            <path d={arcPath(0, pct)} fill="none" stroke={valueColor} strokeWidth={thickness} strokeLinecap="round" opacity={0.95} />
+          )}
         </g>
 
         {/* Ticks */}
@@ -122,18 +126,20 @@ const SemicircleGaugeWidget: React.FC<WidgetProps> = (props) => {
         ))}
 
         {/* Needle */}
-        <polygon
-          points={`${needleTip.x},${needleTip.y} ${b1.x},${b1.y} ${b2.x},${b2.y}`}
-          fill={valueColor}
-          filter={`url(#semi-needle-${instance.id})`}
-          style={{ transition: 'fill 0.3s ease' }}
-        />
+        {shown != null && (
+          <polygon
+            points={`${needleTip.x},${needleTip.y} ${b1.x},${b1.y} ${b2.x},${b2.y}`}
+            fill={valueColor}
+            filter={`url(#semi-needle-${instance.id})`}
+            style={{ transition: 'fill 0.3s ease' }}
+          />
+        )}
         <circle cx={cx} cy={cy} r={5} fill="var(--card)" stroke="var(--border)" strokeWidth={0.8} />
         <circle cx={cx} cy={cy} r={2} fill="var(--fg)" />
 
         {/* Value below arc */}
         <text x={cx} y={cy + 18} textAnchor="middle" fontSize="20" fontWeight="700" fill="var(--fg)">
-          {data?.value !== undefined ? value.toFixed(decimals) : '--'}
+          {shown != null ? value.toFixed(decimals) : '--'}
         </text>
         {unit && (
           <text x={cx} y={cy + 30} textAnchor="middle" fontSize="9" fill="var(--muted)">

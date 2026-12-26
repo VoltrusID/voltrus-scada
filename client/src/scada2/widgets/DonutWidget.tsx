@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const DonutWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
@@ -17,7 +18,8 @@ const DonutWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
 
@@ -65,13 +67,15 @@ const DonutWidget: React.FC<WidgetProps> = (props) => {
           fill="none" stroke="var(--border)" strokeWidth={0.5} opacity={0.3} />
 
         {/* Active arc */}
-        <circle cx={cx} cy={cy} r={r}
-          fill="none" stroke={activeColor} strokeWidth={thickness}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          transform={`rotate(-90 ${cx} ${cy})`}
-          style={{ transition: 'stroke-dashoffset 0.6s ease, stroke 0.3s ease' }} />
+        {shown != null && (
+          <circle cx={cx} cy={cy} r={r}
+            fill="none" stroke={activeColor} strokeWidth={thickness}
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            transform={`rotate(-90 ${cx} ${cy})`}
+            style={{ transition: 'stroke-dashoffset 0.6s ease, stroke 0.3s ease' }} />
+        )}
 
         {/* Inner subtle highlight */}
         <circle cx={cx} cy={cy} r={r - thickness / 2 - 2}
@@ -79,14 +83,14 @@ const DonutWidget: React.FC<WidgetProps> = (props) => {
 
         {/* Value */}
         <text x={cx} y={cy - 6} textAnchor="middle" fontSize="28" fontWeight="700" fill="var(--fg)">
-          {data?.value !== undefined ? value.toFixed(decimals) : '--'}
+          {shown != null ? value.toFixed(decimals) : '--'}
         </text>
         <text x={cx} y={cy + 12} textAnchor="middle" fontSize="11" fill="var(--muted)">
           {unit}
         </text>
         {showPercentage && (
           <text x={cx} y={cy + 27} textAnchor="middle" fontSize="10" fill="var(--muted)" opacity={0.7}>
-            {data?.value !== undefined ? `${(pct * 100).toFixed(0)}%` : '--%'}
+            {shown != null ? `${(pct * 100).toFixed(0)}%` : '--%'}
           </text>
         )}
       </svg>

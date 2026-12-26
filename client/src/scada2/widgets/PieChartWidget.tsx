@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const PieChartWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensors, currentValues } = props
@@ -28,7 +29,7 @@ const PieChartWidget: React.FC<WidgetProps> = (props) => {
 
   const items = displaySensors.map(s => {
     const d = currentValues[String(s.id)]
-    const v = Math.max(0, d?.value ?? 0)
+    const v = Math.max(0, shownValue(d) ?? 0)
     return { sensor: s, value: v }
   })
 

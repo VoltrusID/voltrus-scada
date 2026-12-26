@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { SensorGrid } from '../SensorGrid'
+import { DashboardEmptyState } from './DashboardEmptyState'
 import { ScreenLayouts, CanvasLayoutItem, SensorConfig } from '../types'
 import type { LayoutItem } from '../types'
 import type { DashboardWidget } from '../dashboardWidgets'
@@ -60,6 +61,12 @@ interface Props {
   screenName?: string
   dashboardWidgets?: DashboardWidget[]
   onDashboardWidgetsChange?: (widgets: DashboardWidget[]) => void
+  /** The tag lists have arrived for this screen: only then is an empty one known to be empty. */
+  tagsLoaded?: boolean
+  onQuickStart?: () => void
+  onAddDevice?: () => void
+  /** Add tags to the open screen. */
+  onAddSource?: () => void
 }
 
 export function MainContent({
@@ -71,7 +78,7 @@ export function MainContent({
   saveScadaEquipmentMut, saveScadaConnectionsMut, saveTwinLayoutMut,
   saveTwinConnectionsMut, updateSensorMut, fetchOk, isAdmin,
   scadaToolbarSlotSetter, screenName, dashboardWidgets, onDashboardWidgetsChange, onOpenDesigner, onPairPhone, onNavigateScreen,
-  sceneArea, onOpenScene,
+  sceneArea, onOpenScene, tagsLoaded = false, onQuickStart, onAddDevice, onAddSource,
 }: Props) {
   const queryClient = useQueryClient()
 
@@ -100,8 +107,15 @@ export function MainContent({
     )
   }
 
+  // Blank otherwise. The overview has every tag, so it is only empty when there are none.
+  const noTags = sensors.length === 0
+  const emptyState = tagsLoaded && screenSensors.length === 0 && (noTags || activeScreen !== 'all') && onQuickStart && onAddDevice
+    ? <DashboardEmptyState noTags={noTags} canConfigure={isAdmin} onQuickStart={onQuickStart} onAddDevice={onAddDevice} onAddSource={onAddSource} />
+    : null
+
   if (viewMode === 'cards') {
     return (
+      <>
       <SensorGrid
         screenLayouts={effectiveLayouts}
         screenSensors={screenSensors}
@@ -121,10 +135,13 @@ export function MainContent({
         widgets={dashboardWidgets}
         onWidgetsChange={onDashboardWidgetsChange}
       />
+      {!dashboardWidgets?.length && emptyState}
+      </>
     )
   }
 
   if (viewMode === 'canvas') {
+    if (emptyState) return emptyState
     return (
       <Suspense fallback={null}>
       <CanvasView

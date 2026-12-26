@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const BarWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
@@ -14,7 +15,8 @@ const BarWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
 
@@ -76,7 +78,7 @@ const BarWidget: React.FC<WidgetProps> = (props) => {
         <div style={fillStyle} />
         {showValue && (
           <div style={textStyle}>
-            {data?.value !== undefined ? `${value.toFixed(decimals)} ${unit}`.trim() : '--'}
+            {shown != null ? `${value.toFixed(decimals)} ${unit}`.trim() : '--'}
           </div>
         )}
       </div>

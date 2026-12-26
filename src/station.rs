@@ -46,6 +46,12 @@ pub fn station_dir() -> PathBuf {
     resolve_station_dir(|key| std::env::var_os(key))
 }
 
+/// The per-OS station directory the installers and the documentation name,
+/// whatever `VOLTRUS_STATION_DIR` says.
+pub fn default_station_dir() -> PathBuf {
+    resolve_station_dir(|key| (key != DIR_ENV).then(|| std::env::var_os(key)).flatten())
+}
+
 fn resolve_station_dir(env: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     let var = |key: &str| env(key).filter(|value| !value.is_empty());
     if let Some(dir) = var(DIR_ENV) {

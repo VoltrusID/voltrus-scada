@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback } from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const SliderWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data, onWriteValue } = props
@@ -14,9 +15,9 @@ const SliderWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value
-  const hasData = value !== undefined && value !== null
-  const displayValue = hasData ? value : min
+  const shown = shownValue(data)
+  // The handle needs a place without a reading too; the figure does not.
+  const displayValue = shown ?? min
 
   const [localValue, setLocalValue] = useState<number | null>(null)
   const commitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -47,7 +48,7 @@ const SliderWidget: React.FC<WidgetProps> = (props) => {
         </span>
         {showValue && (
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--fg)', fontVariantNumeric: 'tabular-nums' }}>
-            {(localValue ?? displayValue).toFixed(decimals)}{unit ? ` ${unit}` : ''}
+            {(localValue ?? shown)?.toFixed(decimals) ?? '--'}{unit ? ` ${unit}` : ''}
           </span>
         )}
       </div>

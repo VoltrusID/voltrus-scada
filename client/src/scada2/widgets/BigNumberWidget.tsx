@@ -1,7 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
-import { valueStyle } from '../../valueStyle'
+import { shownValue, valueStyle } from '../../valueStyle'
 
 const BigNumberWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
   const config = instance.config ?? {}
@@ -10,9 +10,8 @@ const BigNumberWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
   const showName = config.showName !== false
   const decimals = config.decimals ?? sensor?.decimals ?? 1
 
-  const value = data?.value
+  const value = shownValue(data)
   const unit = sensor?.unit ?? ''
-  const hasData = value !== undefined && value !== null
   const vs = valueStyle(data)
   const statusColor = vs.color ?? 'var(--ok)'
   const showStatus = vs.state !== 'normal' && vs.state !== 'nodata'
@@ -39,7 +38,7 @@ const BigNumberWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
         lineHeight: 1, fontFamily: '"JetBrains Mono", monospace',
         display: 'flex', alignItems: 'baseline', gap: 4,
       }}>
-        <span>{hasData ? value.toFixed(decimals) : '--'}</span>
+        <span>{value != null ? value.toFixed(decimals) : '--'}</span>
         {showUnit && unit && (
           <span style={{ fontSize: fontSize * 0.35, color: 'var(--muted)', fontWeight: 400 }}>
             {unit}

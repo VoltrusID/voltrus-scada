@@ -71,7 +71,14 @@
     "changeFailed": "修改密码失败",
     "strengthWeak": "弱",
     "strengthGood": "中",
-    "strengthStrong": "强"
+    "strengthStrong": "强",
+    "firstSignIn": {
+      "title": "首次使用？",
+      "signIn": "请以 {{user}} 身份登录，使用安装时生成的密码，随后设置您自己的密码。",
+      "windows": "查看密码：以管理员身份运行记事本，选择“文件 > 打开”，然后粘贴此路径：",
+      "macos": "密码保存在本机的此文件中：",
+      "dataFolder": "密码保存在文件 {{file}} 中，与服务器数据库位于同一文件夹。"
+    }
   },
   "nav": {
     "live": "实时",
@@ -102,7 +109,17 @@
     "deleteScreenConfirm": "删除画面 \"{{name}}\"？此操作无法撤销。",
     "renameScreen": "重命名画面",
     "autoArrange": "自动排列",
-    "addSource": "添加数据源"
+    "addSource": "添加数据源",
+    "empty": {
+      "noTagsTitle": "尚无设备",
+      "noTagsConfigure": "连接 PLC 或仪表后，即可在此查看实时值。“快速开始”会查找 Modbus TCP 设备的数值并生成仪表板。其他协议请自行添加设备。",
+      "noTagsReadOnly": "连接设备后，实时值会显示在此处。您的账户无法添加设备：请联系管理员登录并进行设置。",
+      "screenTitle": "此画面尚无内容",
+      "screenConfigure": "此画面在Grid 和 Canvas 视图中没有标签。请添加您想在此查看的标签。",
+      "screenReadOnly": "此画面在Grid 和 Canvas 视图中没有标签。管理员可以添加。",
+      "quickStart": "快速开始",
+      "addDevice": "添加设备"
+    }
   },
   "alarms": {
     "title": "告警",
