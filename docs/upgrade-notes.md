@@ -8,9 +8,9 @@ page is where such changes are written down. Newest release first.
 
 * **CSV files from a tag's CSV button (`GET /api/v1/export/csv`) were not
   measurements. Action: discard them.** In every version up to and
-  including v0.74.4 this export wrote numbers from the simulator's generator for every
-  tag, device tags included, also for times before the server was installed.
-  It never read the history. The stored history itself, the charts,
+  including v0.74.5 this export wrote numbers from the simulator's generator
+  for every tag, device tags included, also for times before the server was
+  installed. It never read the history. The stored history itself, its charts,
   `GET /api/v1/data/export`, the CSV export of the native console and reports
   are not affected: export the period again after the upgrade.
   The file now holds stored samples only. The columns are the same
@@ -31,6 +31,26 @@ page is where such changes are written down. Newest release first.
   tag's base value as `NORMAL`.
 * The trend chart on that page labels its time axis in the browser's time
   zone (it was UTC). Editing a note no longer moves it by the UTC offset.
+
+## v0.74.5
+
+The Windows installer works on a PC without Microsoft's Visual C++ runtime.
+v0.74.4 was tagged but never published, so this release also brings the
+changes listed under v0.74.4.
+
+* **Windows installer on a clean PC.** `voltrus.exe` and `voltrus-native.exe`
+  from the installer needed `VCRUNTIME140.dll`, which Windows does not
+  include. Without it neither program started, and Setup ended with "this
+  computer could not be set up as a station (voltrus station init failed)".
+  The runtime is now built into both programs. **Action** if Setup failed
+  that way: run the new Setup; it sets the station up. A Visual C++ runtime
+  installed by hand as a workaround is no longer needed by Voltrus. The
+  Windows zip never had this problem.
+* **Building the installer yourself** now needs Python 3:
+  `native/scripts/installer-windows.ps1` refuses programs that need the
+  Visual C++ runtime. The static runtime is set in `.cargo/config.toml`,
+  which a `RUSTFLAGS` environment variable replaces; add flags with
+  `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS` instead.
 
 ## v0.74.4
 
