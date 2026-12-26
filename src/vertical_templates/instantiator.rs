@@ -107,13 +107,21 @@ impl<'a> Instantiator<'a> {
         // 2. Create data sources (tags) from template
         let expanded_tags = self.expand_tag_patterns();
         let mut sort_order = 0;
+        // The argument of list_data_sources is a screen id, not a device id.
+        let existing: std::collections::HashSet<String> = self
+            .storage
+            .list_data_sources(None)
+            .await?
+            .into_iter()
+            .filter(|ds| ds.device_id == device_id)
+            .map(|ds| ds.key)
+            .collect();
         for tag in &expanded_tags {
             let resolved_name = tag.name_pattern.clone();
             let key = format!("{}:{}", device_id, resolved_name);
 
             // Check if data source already exists
-            let existing = self.storage.list_data_sources(Some(&device_id)).await?;
-            if existing.iter().any(|ds| ds.key == key) {
+            if existing.contains(&key) {
                 continue; // Skip existing tags
             }
 

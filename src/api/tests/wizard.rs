@@ -381,6 +381,21 @@ async fn a_template_tag_reads_the_register_named_like_it() {
 }
 
 #[tokio::test]
+async fn a_feed_template_run_again_adds_no_second_set_of_tags() {
+    let site = site().await;
+    let feeds = site.get("/api/v1/wizard/feed-templates").await;
+    let mut body = quick_start(0, 0, 0);
+    body["template_id"] = feeds["templates"][0]["id"].clone();
+    body["template_source"] = json!("feed");
+    body["industry"] = json!("Energy");
+    body["device"]["protocol"] = json!("simulation");
+    let (_, first) = site.create(body.clone()).await;
+    assert!(first["tags_created"].as_u64().unwrap() > 0, "{first}");
+    let (_, again) = site.create(body).await;
+    assert_eq!(again["tags_created"], 0, "{again}");
+}
+
+#[tokio::test]
 async fn a_simulated_template_shows_values() {
     let site = site().await;
     let mut body = wastewater(0);
@@ -459,7 +474,7 @@ async fn other_protocols_save_a_device_and_say_whether_it_answers() {
         assert_eq!(said, !answers, "{protocol}: {made}");
         let devices = site.get(list).await.to_string();
         assert!(
-            devices.contains("energy_127_0_0_1"),
+            devices.contains(&format!("energy_{protocol}_127_0_0_1")),
             "{protocol}: {devices}"
         );
         if protocol == "s7" {

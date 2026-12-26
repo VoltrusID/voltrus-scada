@@ -549,9 +549,10 @@ pub async fn execute_wizard(
     } else {
         let name = match explicit_id(&config) {
             Some(id) => id.to_string(),
+            // With the protocol: one PLC can answer to several.
             None => slug(&format!(
-                "{} {}",
-                industry.unwrap_or(protocol),
+                "{} {protocol} {}",
+                industry.unwrap_or_default(),
                 config.device.address
             )),
         };

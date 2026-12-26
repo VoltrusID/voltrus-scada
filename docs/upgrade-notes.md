@@ -50,6 +50,9 @@ page is where such changes are written down. Newest release first.
   the device and says whether its port answers; add its tags in the Data
   Manager. MQTT is no longer offered: devices publish to Voltrus's own broker,
   there is no MQTT device to connect.
+* **Running a template twice** (vertical or FEED, same name) made a second
+  copy of every tag. It now skips the tags that are there. Copies made before
+  stay: delete the ones you do not need in the Data Manager.
 
 ## v0.74.5
 

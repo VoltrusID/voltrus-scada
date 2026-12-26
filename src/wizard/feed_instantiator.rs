@@ -67,12 +67,14 @@ impl<'a> FeedInstantiator<'a> {
         // 2. Expand I/O list signal patterns and create data sources
         let expanded_ios = self.expand_io_patterns();
         let mut sort_order = 0i64;
+        // The argument of list_data_sources is a screen id, not a device id.
         let mut existing_ds_keys: std::collections::HashSet<String> = self
             .storage
-            .list_data_sources(Some(&device_id))
+            .list_data_sources(None)
             .await?
-            .iter()
-            .map(|ds| ds.key.clone())
+            .into_iter()
+            .filter(|ds| ds.device_id == device_id)
+            .map(|ds| ds.key)
             .collect();
         for io in &expanded_ios {
             let resolved_signal = io.signal.clone();
