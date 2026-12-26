@@ -160,7 +160,7 @@ async fn create_protocol_device(
             .map_err(|e| AppError::bad_request(e.to_string()))
     }
     let (state, user) = (State(state.clone()), Extension(user.clone()));
-    let response = match protocol {
+    let response: axum::response::Response = match protocol {
         #[cfg(feature = "opcua")]
         "opcua" => super::opcua_devices::create_device(state, user, request(body)?)
             .await?
