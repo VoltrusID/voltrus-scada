@@ -190,7 +190,7 @@ pub(super) fn start(station: &Station) -> Result<()> {
         Status::NotInstalled => {
             anyhow::bail!("The service is not installed. Run `voltrus service install` first.")
         }
-        Status::Running => {}
+        Status::Running | Status::Starting => {}
         Status::Stopped => match loaded_state(&domain)? {
             // RunAtLoad starts it as it loads.
             None => launchctl_ok(&["bootstrap", &domain, &plist_path()?.to_string_lossy()])?,

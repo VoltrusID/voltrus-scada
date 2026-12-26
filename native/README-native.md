@@ -470,7 +470,9 @@ another role under Users; `station init` keeps the role it finds.
   directory>`, off the UI thread). Not installed (a setup that stopped
   after `station init`): the station screen offers **Finish setting up this
   station** (`service install`, `service start`). Stopped: **Start the
-  station server** (`service start`). Running: it keeps asking. Errors show
+  station server** (`service start`). Starting (the computer has just
+  started): the screen says so and the console connects by itself; after five
+  minutes it counts as not answering. Running: it keeps asking. Errors show
   with the command's output.
 
 ## Studio

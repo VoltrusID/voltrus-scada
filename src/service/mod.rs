@@ -3,7 +3,7 @@
 //! the console never stops polling, alarms, history or writes.
 //!
 //! - Windows: the Service Control Manager service `VoltrusSCADA` (LocalSystem,
-//!   delayed auto-start, restart on failure).
+//!   started with Windows, restart on failure).
 //! - macOS: the per-user LaunchAgent `id.voltrus.scada.server`.
 //! - Other systems: install the systemd unit in `deploy/voltrus.service`.
 //!
@@ -21,11 +21,14 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-/// Whether the service is installed and running.
+/// Whether the service is installed and running, or on its way up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     NotInstalled,
     Stopped,
+    /// Starting now, or about to be: the computer has just started and has
+    /// not come to the service yet (Windows only).
+    Starting,
     Running,
 }
 
@@ -36,6 +39,7 @@ impl Status {
             Status::Running => 0,
             Status::Stopped => 3,
             Status::NotInstalled => 4,
+            Status::Starting => 5,
         }
     }
 
@@ -44,7 +48,25 @@ impl Status {
             Status::Running => "installed, running",
             Status::Stopped => "installed, stopped",
             Status::NotInstalled => "not installed",
+            Status::Starting => "installed, starting",
         }
+    }
+}
+
+/// How long after the computer started a service Windows starts by itself
+/// may still be waiting for its turn (a delayed one took 2 min 15 s).
+#[cfg(any(windows, test))]
+const BOOT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// A stopped service as [`Status`]: about to start when Windows starts it by
+/// itself, the computer has just started and the service has not run since.
+/// One that ran and ended (it failed, or someone stopped it) is stopped.
+#[cfg(any(windows, test))]
+fn stopped_status(auto_start: bool, never_started: bool, uptime: std::time::Duration) -> Status {
+    if auto_start && never_started && uptime < BOOT {
+        Status::Starting
+    } else {
+        Status::Stopped
     }
 }
 
@@ -202,5 +224,41 @@ mod unsupported {
 
     pub(super) fn status() -> Result<Status> {
         unsupported()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_stopped_service_is_starting_only_right_after_boot() {
+        let minute = Duration::from_secs(60);
+        assert_eq!(stopped_status(true, true, minute), Status::Starting);
+        assert_eq!(stopped_status(true, true, 6 * minute), Status::Stopped);
+        assert_eq!(
+            stopped_status(true, false, minute),
+            Status::Stopped,
+            "it ran and failed"
+        );
+        assert_eq!(
+            stopped_status(false, true, minute),
+            Status::Stopped,
+            "disabled or manual"
+        );
+    }
+
+    /// The console and the installer read these.
+    #[test]
+    fn exit_codes_are_stable() {
+        let codes = [
+            Status::Running,
+            Status::Stopped,
+            Status::NotInstalled,
+            Status::Starting,
+        ]
+        .map(Status::exit_code);
+        assert_eq!(codes, [0, 3, 4, 5]);
     }
 }

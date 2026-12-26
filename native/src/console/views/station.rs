@@ -10,7 +10,7 @@ use vt_ui::components::Button;
 use vt_ui::theme::*;
 
 use crate::console::Console;
-use crate::console::station::{self, Local, Setup, Status};
+use crate::console::station::{self, Local, Setup, Silence, Status};
 
 pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
     let theme = theme(cx).clone();
@@ -28,9 +28,11 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
         ),
         (Status::Connecting | Status::Live, false) => ("Connecting to this station…", None),
         (Status::SigningIn, false) => ("Signing in to this station…", None),
-        (Status::Unreachable(reason), false) => {
-            ("This station is not answering", Some(reason.clone()))
-        }
+        (Status::Unreachable(reason), false) => match local.silence() {
+            Silence::Asking => ("Connecting to this station…", None),
+            Silence::Starting => ("This station is starting…", None),
+            Silence::Failure => ("This station is not answering", Some(reason.clone())),
+        },
         (Status::Refused(reason), _) => ("This station refused to sign in", Some(reason.clone())),
     };
     let blurb = if studio {
@@ -38,6 +40,9 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
     } else {
         "The Voltrus SCADA server on this computer runs as a service; the console signs in to it by itself."
     };
+    let starting = !studio
+        && matches!(local.status, Status::Unreachable(_))
+        && local.silence() == Silence::Starting;
     let idle = local.idle();
     let signing_in = local.status == Status::SigningIn;
     let fix = fix_row(local, &theme, cx);
@@ -72,6 +77,31 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
                         .child(blurb),
                 ),
         )
+        .when(starting, |this| {
+            this.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(SPACE_4)
+                    .px(SPACE_6)
+                    .py(SPACE_5)
+                    .rounded(RADIUS_MD)
+                    .bg(theme.info.alpha(0.1))
+                    .border_1()
+                    .border_color(theme.info.alpha(0.3))
+                    .text_size(FONT_SMALL)
+                    .child(vt_ui::icon(Icon::Server, ICON_MD, theme.info))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .debug_selector(|| "station-starting".into())
+                            .child(
+                                "The Voltrus SCADA service is still starting. The console connects by itself as soon as it is ready.",
+                            ),
+                    ),
+            )
+        })
         .when_some(reason, |this, reason| {
             this.child(
                 div()
@@ -228,7 +258,7 @@ pub fn card_row(console: &mut Console, cx: &mut Context<Console>) -> Option<AnyE
 /// progress, or why the bundled server could not tell or do it.
 fn fix_row(local: &Local, theme: &Theme, cx: &mut Context<Console>) -> Option<AnyElement> {
     let (label, steps): (&'static str, &'static [Step]) = match local.service.as_ref()? {
-        Ok(Service::Running) => return None,
+        Ok(Service::Running | Service::Starting) => return None,
         Ok(Service::NotInstalled) => ("Finish setting up this station", Step::FINISH),
         Ok(Service::Stopped) => ("Start the station server", Step::START),
         Err(error) => {

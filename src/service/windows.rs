@@ -1,5 +1,5 @@
 //! Windows: the server as the Service Control Manager service `VoltrusSCADA`
-//! (LocalSystem, delayed auto-start, restarted on failure).
+//! (LocalSystem, started with Windows, restarted on failure).
 
 use super::{Station, Status};
 use crate::edition::Extension;
@@ -10,8 +10,9 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use windows_service::service::{
     Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
-    ServiceErrorControl, ServiceExitCode, ServiceFailureActions, ServiceFailureResetPeriod,
-    ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
+    ServiceDependency, ServiceErrorControl, ServiceExitCode, ServiceFailureActions,
+    ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState, ServiceStatus,
+    ServiceType,
 };
 use windows_service::service_control_handler::{
     self, ServiceControlHandlerResult, ServiceStatusHandle,
@@ -37,6 +38,14 @@ const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
 const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
 const ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: i32 = 1063;
 const ERROR_SERVICE_MARKED_FOR_DELETE: i32 = 1072;
+/// The exit code of a service that has not run since the computer started.
+const ERROR_SERVICE_NEVER_STARTED: u32 = 1077;
+
+/// What the server needs before it starts: the TCP/IP stack and sockets, to
+/// listen on 127.0.0.1. Not a working network: device connections retry by
+/// themselves, and a server that cannot start is restarted (the recovery
+/// actions), so waiting for one would only delay polling and alarms.
+const DEPENDENCIES: [&str; 2] = ["Tcpip", "Afd"];
 
 /// What the SCM's service thread needs from the `service run` invocation.
 struct ServiceContext {
@@ -313,7 +322,9 @@ pub(super) fn install(station: &Station) -> Result<()> {
             OsString::from("--dir"),
             station.dir.clone().into_os_string(),
         ],
-        dependencies: vec![],
+        dependencies: DEPENDENCIES
+            .map(|name| ServiceDependency::Service(OsString::from(name)))
+            .to_vec(),
         account_name: None, // LocalSystem
         account_password: None,
     };
@@ -336,9 +347,12 @@ pub(super) fn install(station: &Station) -> Result<()> {
     service
         .set_description(DESCRIPTION)
         .context("Cannot set the service description")?;
+    // Set even though it is the default: earlier installs were delayed
+    // (no polling or alarms for over two minutes after a restart), and
+    // `change_config` leaves that setting as it was.
     service
-        .set_delayed_auto_start(true)
-        .context("Cannot set delayed auto-start")?;
+        .set_delayed_auto_start(false)
+        .context("Cannot turn off delayed auto-start")?;
     let restart = |secs| ServiceAction {
         action_type: ServiceActionType::Restart,
         delay: Duration::from_secs(secs),
@@ -422,9 +436,37 @@ fn stop_service(service: &Service) -> Result<()> {
 }
 
 pub(super) fn status() -> Result<Status> {
-    Ok(match open(ServiceAccess::QUERY_STATUS)? {
-        None => Status::NotInstalled,
-        Some(service) if state(&service)? == ServiceState::Running => Status::Running,
-        Some(_) => Status::Stopped,
+    let Some(service) = open(ServiceAccess::QUERY_STATUS)? else {
+        return Ok(Status::NotInstalled);
+    };
+    let now = service
+        .query_status()
+        .context("Cannot query the service status")?;
+    Ok(match now.current_state {
+        ServiceState::Running => Status::Running,
+        ServiceState::StartPending => Status::Starting,
+        ServiceState::Stopped => super::stopped_status(
+            starts_by_itself(),
+            now.exit_code == ServiceExitCode::Win32(ERROR_SERVICE_NEVER_STARTED),
+            uptime(),
+        ),
+        _ => Status::Stopped,
+    })
+}
+
+/// Whether Windows starts the service by itself (not disabled or manual).
+fn starts_by_itself() -> bool {
+    open(ServiceAccess::QUERY_CONFIG)
+        .ok()
+        .flatten()
+        .and_then(|service| service.query_config().ok())
+        .is_some_and(|config| config.start_type == ServiceStartType::AutoStart)
+}
+
+/// How long ago the computer started.
+fn uptime() -> Duration {
+    // SAFETY: takes no arguments and cannot fail.
+    Duration::from_millis(unsafe {
+        windows_sys::Win32::System::SystemInformation::GetTickCount64()
     })
 }
