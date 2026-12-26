@@ -17,6 +17,7 @@ use gpui::{
     AnyElement, App, Bounds, Context, ElementId, FontWeight, Hsla, Pixels, SharedString, Window,
     div, px,
 };
+use voltrus_scada_native::runtime::Link;
 use voltrus_scada_native::stress::PROFILE_TREND;
 use vt_ui::Icon;
 use vt_ui::chart::format_value;
@@ -39,6 +40,8 @@ pub(crate) const LIST: &str = "overview";
 const TILES: usize = 48;
 const COLUMNS: usize = 4;
 const ATTENTION_ROWS: usize = 8;
+/// Offline devices listed above the tags, within [`ATTENTION_ROWS`].
+const DEVICE_ROWS: usize = 4;
 const ALARM_ROWS: usize = 6;
 /// The sparklines reach back this far at most, and start where the data
 /// does when it is younger.
@@ -70,6 +73,58 @@ struct State {
     cursor: Option<usize>,
     /// The stress profile's trend lines, sampled every frame.
     profile: Vec<VecDeque<(f64, f64)>>,
+}
+
+/// What needs the operator's attention, counted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Attention {
+    critical: usize,
+    warning: usize,
+    /// Tags offline, or without a value since the console signed in.
+    no_value: usize,
+    /// Devices offline.
+    devices: usize,
+}
+
+impl Attention {
+    fn total(self) -> usize {
+        self.critical + self.warning + self.no_value + self.devices
+    }
+
+    /// The counts in words, those at zero left out past the first two.
+    fn detail(self) -> String {
+        let mut text = format!("{} critical · {} warning", self.critical, self.warning);
+        if self.no_value > 0 {
+            text.push_str(&format!(" · {} no value", self.no_value));
+        }
+        match self.devices {
+            0 => {}
+            1 => text.push_str(" · 1 device offline"),
+            count => text.push_str(&format!(" · {count} devices offline")),
+        }
+        text
+    }
+}
+
+/// The attention card with nothing to list: title, explanation, and whether
+/// that is good news. Only a live plant with every tag read and within its
+/// limits is.
+fn nothing_listed(tags: usize, live: bool) -> (&'static str, &'static str, bool) {
+    if !live {
+        (
+            "No live values",
+            "The link to the server is down: values are as last received.",
+            false,
+        )
+    } else if tags == 0 {
+        ("No tags yet", "Waiting for the server's tag list.", false)
+    } else {
+        (
+            "Every tag is within its limits",
+            "Warnings, critical values and offline devices show here.",
+            true,
+        )
+    }
 }
 
 pub fn on_show(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) {
@@ -129,7 +184,22 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     let critical = store.count(Status::Critical);
     let warning = store.count(Status::Warning);
     let offline = store.count(Status::Offline);
+    let unread = store.count(Status::Unknown);
     let normal = store.count(Status::Normal);
+    let mut offline_devices: Vec<&str> = console
+        .devices
+        .iter()
+        .filter(|(_, link)| !link.online)
+        .map(|(id, _)| id.as_str())
+        .collect();
+    offline_devices.sort_unstable();
+    let attention = Attention {
+        critical,
+        warning,
+        no_value: offline + unread,
+        devices: offline_devices.len(),
+    };
+    let live = console.link == Link::Live;
     let shelved = console
         .alarms
         .iter()
@@ -146,18 +216,22 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             Icon::Database,
             "Tags",
             store.tags.len().to_string(),
-            format!("{normal} normal · {offline} offline"),
+            if unread > 0 {
+                format!("{normal} normal · {offline} offline · {unread} no value")
+            } else {
+                format!("{normal} normal · {offline} offline")
+            },
             theme.fg,
             &theme,
         ))
         .child(kpi(
             Icon::CircleAlert,
             "Need attention",
-            (critical + warning + offline).to_string(),
-            format!("{critical} critical · {warning} warning"),
+            attention.total().to_string(),
+            attention.detail(),
             if critical > 0 {
                 theme.danger
-            } else if warning + offline > 0 {
+            } else if attention.total() > 0 {
                 theme.warning
             } else {
                 theme.fg
@@ -185,13 +259,22 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             &theme,
         ));
 
-    // Worst first: critical, warning, then offline; kept so by the store.
-    let attention_count = store.attention_count();
-    let attention_rows: Vec<AnyElement> = store
-        .attention()
-        .take(ATTENTION_ROWS)
-        .map(|index| attention_row(&store.tags[index], &theme, cx))
+    // Offline devices, as they explain their tags; then the tags worst
+    // first: critical, warning, offline, no value (kept so by the store).
+    let attention_count = attention.total();
+    let mut attention_rows: Vec<AnyElement> = offline_devices
+        .iter()
+        .take(DEVICE_ROWS)
+        .map(|id| device_row(id, &theme))
         .collect();
+    let tag_rows = ATTENTION_ROWS - attention_rows.len();
+    let more_tags = store.attention_count() > tag_rows;
+    attention_rows.extend(
+        store
+            .attention()
+            .take(tag_rows)
+            .map(|index| attention_row(&store.tags[index], &theme, cx)),
+    );
 
     let mut alarms: Vec<_> = console
         .alarms
@@ -279,7 +362,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .child(card_title(
             "Needs attention",
             Some(attention_count),
-            (attention_count > ATTENTION_ROWS).then(|| {
+            more_tags.then(|| {
                 Button::new("attention-all", "All tags")
                     .ghost()
                     .compact()
@@ -292,15 +375,8 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         ))
         .map(|this| {
             if attention_rows.is_empty() {
-                this.child(all_clear(
-                    "Every tag is within its limits",
-                    if store.tags.is_empty() {
-                        "Waiting for the server's tag list."
-                    } else {
-                        "Warnings, critical values and offline devices show here."
-                    },
-                    &theme,
-                ))
+                let (title, body, good) = nothing_listed(store.tags.len(), live);
+                this.child(empty_card(title, body, good, &theme))
             } else {
                 this.children(attention_rows)
             }
@@ -323,11 +399,21 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         ))
         .map(|this| {
             if alarm_rows.is_empty() {
-                this.child(all_clear(
-                    "No open alarms",
-                    "New alarms appear here as the server raises them.",
-                    &theme,
-                ))
+                this.child(if live && console.alarms_error.is_none() {
+                    empty_card(
+                        "No open alarms",
+                        "New alarms appear here as the server raises them.",
+                        true,
+                        &theme,
+                    )
+                } else {
+                    empty_card(
+                        "Alarms are not up to date",
+                        "The console could not get the alarm list from the server.",
+                        false,
+                        &theme,
+                    )
+                })
             } else {
                 this.children(alarm_rows)
             }
@@ -736,8 +822,21 @@ fn kpi(
         )
 }
 
-fn all_clear(title: &'static str, body: &'static str, theme: &Theme) -> impl IntoElement {
+/// A card's text when it lists nothing: with a green tick when that is
+/// `good` news, else as a warning.
+fn empty_card(
+    title: &'static str,
+    body: &'static str,
+    good: bool,
+    theme: &Theme,
+) -> impl IntoElement {
+    let (glyph, color) = if good {
+        (Icon::CircleCheck, theme.success)
+    } else {
+        (Icon::CircleAlert, theme.warning)
+    };
     div()
+        .debug_selector(move || format!("{}: {title}", if good { "all-clear" } else { "notice" }))
         .flex()
         .items_center()
         .gap(SPACE_6)
@@ -751,8 +850,8 @@ fn all_clear(title: &'static str, body: &'static str, theme: &Theme) -> impl Int
                 .justify_center()
                 .size(px(32.0))
                 .rounded(RADIUS_LG)
-                .bg(theme.success.alpha(0.12))
-                .child(vt_ui::icon(Icon::CircleCheck, ICON_LG, theme.success)),
+                .bg(color.alpha(0.12))
+                .child(vt_ui::icon(glyph, ICON_LG, color)),
         )
         .child(
             div()
@@ -768,6 +867,38 @@ fn all_clear(title: &'static str, body: &'static str, theme: &Theme) -> impl Int
         )
 }
 
+/// An offline device in the attention list.
+fn device_row(id: &str, theme: &Theme) -> AnyElement {
+    let selector = format!("attention-device: {id}");
+    div()
+        .debug_selector(move || selector)
+        .flex()
+        .items_center()
+        .gap(SPACE_5)
+        .h(px(40.0))
+        .px(SPACE_7)
+        .border_b_1()
+        .border_color(theme.border.alpha(0.6))
+        .child(status_dot(theme.warning))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().child(id.to_owned()))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(FONT_CAPTION)
+                        .text_color(theme.fg_dim)
+                        .child("The device is not answering"),
+                ),
+        )
+        .child(pill("Device offline", theme.warning))
+        .into_any_element()
+}
+
 fn attention_row(tag: &Tag, theme: &Theme, cx: &Context<Console>) -> AnyElement {
     let hover = theme.hover;
     let color = status_color(tag.status, theme);
@@ -777,6 +908,7 @@ fn attention_row(tag: &Tag, theme: &Theme, cx: &Context<Console>) -> AnyElement 
             "attention".into(),
             id.unsigned_abs(),
         ))
+        .debug_selector(move || format!("attention-tag: {id}"))
         .flex()
         .items_center()
         .gap(SPACE_5)
@@ -829,7 +961,8 @@ fn attention_detail(tag: &Tag) -> String {
     let what = match tag.status {
         Status::Critical => limit("Critical", tag.info.crit_val),
         Status::Warning => limit("Warning", tag.info.warn_val),
-        _ => "No values from the device".to_owned(),
+        Status::Unknown => "No value received yet".to_owned(),
+        _ => "No good value from the device".to_owned(),
     };
     if tag.info.key == tag.info.name {
         what
@@ -961,7 +1094,94 @@ fn tile(
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
+    use voltrus_scada_native::runtime::Event;
+    use voltrus_scada_native::ws_types::TagUpdateEntry;
+
     use super::*;
+    use crate::console::testing::Harness;
+
+    const CLEAR: &str = "all-clear: Every tag is within its limits";
+
+    fn value(key: &str, value: f64, quality: &str) -> TagUpdateEntry {
+        TagUpdateEntry {
+            tag_id: key.into(),
+            value,
+            quality: quality.into(),
+            ts: 1_800_000_000,
+            simulated: false,
+            data_quality: None,
+        }
+    }
+
+    fn device(online: bool) -> Event {
+        Event::DeviceStatus {
+            device_id: "plc_1".into(),
+            online,
+            latency_ms: None,
+        }
+    }
+
+    /// After a restart with every device offline the server sends the
+    /// device links and no values: that is not an all-clear.
+    #[gpui::test]
+    fn no_all_clear_until_every_tag_has_a_good_value(cx: &mut TestAppContext) {
+        let mut h = Harness::new(cx);
+        h.sign_in("demo");
+        h.update(|console, window, cx| console.show(Page::Overview, window, cx));
+        h.event(Event::Tags(vec![
+            Harness::tag(1, "plc_1.a"),
+            Harness::tag(2, "plc_1.b"),
+        ]));
+        h.draw();
+        assert!(h.cx.debug_bounds(CLEAR).is_none(), "never read");
+        assert!(h.cx.debug_bounds("attention-tag: 1").is_some());
+        assert!(h.cx.debug_bounds("attention-tag: 2").is_some());
+        h.event(device(false));
+        h.draw();
+        assert!(h.cx.debug_bounds("attention-device: plc_1").is_some());
+
+        // One good value is not enough, nor are good values while a device
+        // is still reported offline.
+        h.event(Event::Updates(vec![value("plc_1.a", 5.0, "normal")]));
+        h.draw();
+        assert!(h.cx.debug_bounds(CLEAR).is_none());
+        h.event(Event::Updates(vec![value("plc_1.b", 5.0, "normal")]));
+        h.draw();
+        assert!(h.cx.debug_bounds(CLEAR).is_none(), "device offline");
+        h.event(device(true));
+        h.draw();
+        assert!(h.cx.debug_bounds(CLEAR).is_some(), "all read and normal");
+
+        h.event(Event::Updates(vec![value("plc_1.a", f64::NAN, "offline")]));
+        h.draw();
+        assert!(h.cx.debug_bounds(CLEAR).is_none(), "lost again");
+        h.event(Event::Updates(vec![value("plc_1.a", 5.0, "normal")]));
+        h.event(Event::Link(Link::Reconnecting {
+            attempt: 1,
+            retry_in_secs: 5,
+            reason: "closed".into(),
+        }));
+        h.draw();
+        assert!(h.cx.debug_bounds(CLEAR).is_none(), "no live link");
+    }
+
+    #[test]
+    fn attention_counts_what_has_no_value_and_offline_devices() {
+        let restarted = Attention {
+            no_value: 208,
+            devices: 2,
+            ..Attention::default()
+        };
+        assert_eq!(restarted.total(), 210);
+        assert_eq!(
+            restarted.detail(),
+            "0 critical · 0 warning · 208 no value · 2 devices offline"
+        );
+        assert_eq!(Attention::default().detail(), "0 critical · 0 warning");
+        assert!(!nothing_listed(0, true).2 && !nothing_listed(5, false).2);
+        assert!(nothing_listed(5, true).2);
+    }
 
     #[test]
     fn rows_well_off_screen_are_not_drawn() {

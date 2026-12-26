@@ -10,9 +10,14 @@ use serde::{Deserialize, Serialize};
 pub struct TagUpdateEntry {
     pub tag_id: String,
     pub value: f64,
+    /// The tag's status (`normal`, `warning`, `critical`, `offline`).
     pub quality: String,
     pub ts: i64,
     pub simulated: bool,
+    /// Data quality of the value (`good`, `uncertain_stale`,
+    /// `bad_comm_failure`, …); servers before it send none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_quality: Option<String>,
 }
 
 /// An electronic signature (21 CFR Part 11) sent with an action an
@@ -109,6 +114,8 @@ pub enum ServerMessage {
         quality: String,
         ts: i64,
         simulated: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data_quality: Option<String>,
     },
     /// Batch of tag updates sent in a single message to reduce per-message overhead.
     TagUpdateBatch {

@@ -49,7 +49,7 @@ impl TagView {
             key: tag.key_label.clone(),
             unit: info.unit.clone().into(),
             decimals: usize::try_from(info.decimals.clamp(0, 6)).unwrap_or(1),
-            value: tag.value.is_finite().then_some(tag.value),
+            value: tag.current(),
             level: level(tag.status),
             min: info.min_val,
             max: info.max_val,
@@ -88,7 +88,7 @@ impl Values for StoreValues<'_> {
     fn reading(&self, tag: i64) -> Option<Reading> {
         let tag = self.0.get(tag)?;
         Some(Reading {
-            value: tag.value.is_finite().then_some(tag.value),
+            value: tag.current(),
             level: level(tag.status),
             min: tag.info.min_val,
             max: tag.info.max_val,

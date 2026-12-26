@@ -48,6 +48,7 @@ fn server_tag_update_roundtrip() {
         quality: "good".to_string(),
         ts: 1700000000,
         simulated: false,
+        data_quality: None,
     };
     let bytes = rmp_serde::to_vec_named(&msg).unwrap();
     let decoded: ServerMessage = rmp_serde::from_slice(&bytes).unwrap();
@@ -70,6 +71,7 @@ fn server_batch_roundtrip() {
                 quality: "normal".to_string(),
                 ts: 1,
                 simulated: true,
+                data_quality: None,
             },
             TagUpdateEntry {
                 tag_id: "t2".to_string(),
@@ -77,6 +79,7 @@ fn server_batch_roundtrip() {
                 quality: "bad".to_string(),
                 ts: 2,
                 simulated: false,
+                data_quality: None,
             },
         ],
     };
@@ -144,6 +147,7 @@ fn all_server_message_types_roundtrip() {
             quality: "good".to_string(),
             ts: 0,
             simulated: false,
+            data_quality: None,
         },
         ServerMessage::TagUpdateBatch {
             updates: vec![TagUpdateEntry {
@@ -152,6 +156,7 @@ fn all_server_message_types_roundtrip() {
                 quality: "normal".to_string(),
                 ts: 1,
                 simulated: true,
+                data_quality: None,
             }],
         },
         ServerMessage::CommandAck {
@@ -206,6 +211,7 @@ fn msgpack_smaller_than_json() {
         quality: "good".to_string(),
         ts: 1700000000,
         simulated: false,
+        data_quality: None,
     };
     let msgpack_bytes = rmp_serde::to_vec_named(&msg).unwrap();
     let json_bytes = serde_json::to_vec(&msg).unwrap();

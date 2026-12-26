@@ -447,6 +447,13 @@ impl DeviceCache {
             }
             old
         };
+        // Wake the live-data broadcaster: with no other device updating the
+        // cache, clients would keep showing this one's last values as good.
+        // A device that never answered has no entry, and its tags read as
+        // offline too.
+        if old_status.as_ref() != Some(&status) {
+            let _ = self.trigger.send(true);
+        }
         self.status_changed(device_id, old_status, status).await;
     }
 
@@ -748,6 +755,25 @@ mod tests {
             .await
             .expect("trigger should fire on update")
             .expect("should succeed");
+    }
+
+    /// The only device going offline (or never answering) is news to live
+    /// clients: nothing else would tell them its values are gone.
+    #[tokio::test]
+    async fn a_device_going_offline_wakes_the_broadcaster() {
+        let cache = DeviceCache::new();
+        cache
+            .update("dev1", HashMap::from([("voltage".into(), 220.0)]), false)
+            .await;
+        let mut rx = cache.trigger_receiver();
+        assert!(!rx.has_changed().unwrap());
+        cache.set_status("dev1", DeviceStatus::Offline).await;
+        assert!(rx.has_changed().unwrap(), "went offline");
+        rx.mark_unchanged();
+        cache.set_status("dev1", DeviceStatus::Offline).await;
+        assert!(!rx.has_changed().unwrap(), "still offline is no news");
+        cache.set_status("ghost", DeviceStatus::Offline).await;
+        assert!(rx.has_changed().unwrap(), "never answered");
     }
 
     #[tokio::test]
