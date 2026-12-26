@@ -27,8 +27,9 @@ async fn create_tag(app: &Router, cookie: &str, body: serde_json::Value) -> i64 
     answer["id"].as_i64().unwrap()
 }
 
+/// Names must follow the naming convention; keys may hold any character.
 fn modbus(key: &str, device: &str) -> serde_json::Value {
-    serde_json::json!({"key": key, "name": key, "source_type": "modbus", "device_id": device})
+    serde_json::json!({"key": key, "name": "Tag", "source_type": "modbus", "device_id": device})
 }
 
 async fn store(
