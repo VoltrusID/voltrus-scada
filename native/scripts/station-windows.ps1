@@ -78,6 +78,26 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "voltrus service status exited with code $LASTEXITCODE (0 is running)" }
     Write-Host "service $serviceName is running"
 
+    # It starts with Windows, not minutes later, and an upgrade
+    # (`service install` again) takes the delay off an older install.
+    $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$serviceName"
+    function Assert-StartsWithWindows([string] $When) {
+        $config = Get-ItemProperty $registry
+        if ($config.Start -ne 2) { throw "$When the service's start type is $($config.Start), not 2 (automatic)" }
+        if ($config.DelayedAutostart) { throw "$When the service is delayed auto-start" }
+        foreach ($needed in 'Tcpip', 'Afd') {
+            if ($config.DependOnService -notcontains $needed) { throw "$When the service does not depend on $needed" }
+        }
+    }
+    Assert-StartsWithWindows 'after the install'
+    & sc.exe config $serviceName start= delayed-auto depend= / | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "sc.exe config exited with code $LASTEXITCODE" }
+    if ((Get-ItemProperty $registry).DelayedAutostart -ne 1) { throw 'could not set up an older, delayed install' }
+    & $voltrus service install --dir $station
+    if ($LASTEXITCODE -ne 0) { throw "a second voltrus service install exited with code $LASTEXITCODE" }
+    Assert-StartsWithWindows 'after an upgrade'
+    Write-Host 'the service starts with Windows, after an upgrade too'
+
     # The console's credential, never printed (masked in the Actions log).
     function Read-Credential {
         $credential = @{}

@@ -234,6 +234,7 @@ impl StressFeed {
             quality: quality.to_owned(),
             ts: now_secs,
             simulated: true,
+            data_quality: None,
         }
     }
 }

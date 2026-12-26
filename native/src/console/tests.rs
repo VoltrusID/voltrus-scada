@@ -794,6 +794,62 @@ fn a_station_that_does_not_answer_offers_to_finish_or_start_its_service(cx: &mut
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Shortly after the computer started the service may still be on its way
+/// up: the station screen says so instead of showing an error, and shows
+/// the error once the service has stopped or takes too long.
+#[cfg(unix)]
+#[gpui::test]
+fn a_station_whose_service_is_starting_says_so_without_an_error(cx: &mut TestAppContext) {
+    use super::station::Silence;
+    let dir = station_dir("starting", true);
+    let server = fake_server(&dir);
+    let mut h = Harness::with(cx, |launch| {
+        launch.station_dir = Some(dir.clone());
+        launch.bundled_server = Some(server.clone());
+        launch.local_station = true;
+    });
+    // What the station makes of health check `seq` failing with the service
+    // at exit code `code`.
+    let silence = |h: &mut Harness, seq: i64, code: &str| {
+        std::fs::write(dir.join("code"), code).unwrap();
+        h.event(Event::PublicReply {
+            key: CallKey::new("station.health").with(seq),
+            reply: Reply::failed("connection refused (os error 10061)"),
+        });
+        h.draw();
+        h.update(|console, _, _| console.station.local.as_ref().map(|local| local.silence()))
+    };
+    assert_eq!(silence(&mut h, 1, "5"), Some(Silence::Starting));
+    assert!(h.cx.debug_bounds("station-starting").is_some());
+    assert!(h.cx.debug_bounds("station-reason").is_none(), "no error");
+    assert!(
+        h.cx.debug_bounds("station-fix: Start the station server")
+            .is_none()
+    );
+    // It keeps asking by itself.
+    health_checks(&mut h);
+    h.cx.executor().advance_clock(Duration::from_secs(1));
+    h.cx.run_until_parked();
+    assert_eq!(health_checks(&mut h), [2]);
+    // Starting for longer than any start takes: a failure after all.
+    h.update(|console, _, _| {
+        let local = console.station.local.as_mut().expect("in the mode");
+        local.starting_since = Instant::now().checked_sub(Duration::from_secs(301));
+        assert!(local.starting_since.is_some());
+    });
+    assert_eq!(silence(&mut h, 2, "5"), Some(Silence::Failure), "stuck");
+    assert!(h.cx.debug_bounds("station-reason").is_some());
+    // It failed to start.
+    h.update(|console, _, cx| super::station::retry(console, cx));
+    assert_eq!(silence(&mut h, 3, "3"), Some(Silence::Failure), "stopped");
+    // Started again, it answers and the console signs in.
+    h.update(|console, _, cx| super::station::retry(console, cx));
+    assert_eq!(silence(&mut h, 4, "5"), Some(Silence::Starting), "again");
+    h.update(|console, _, cx| super::station::retry(console, cx));
+    station_up(&mut h, 5);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The server's roles in the console's levels: viewers read, operators
 /// operate, demo and integration also configure, admins do everything.
 #[gpui::test]

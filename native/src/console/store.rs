@@ -72,7 +72,7 @@ impl Status {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Unknown => "Waiting",
+            Self::Unknown => "No value",
             Self::Normal => "Normal",
             Self::Warning => "Warning",
             Self::Critical => "Critical",
@@ -84,14 +84,31 @@ impl Status {
         self.rank().is_some()
     }
 
+    /// What an update says of its tag. A value that is missing, bad or no
+    /// longer refreshed is not within its limits, whatever it last was.
+    fn of(update: &TagUpdateEntry) -> Self {
+        let good = update.value.is_finite()
+            && !update
+                .data_quality
+                .as_deref()
+                .is_some_and(|quality| quality.starts_with("bad") || quality == "uncertain_stale");
+        match Self::parse(&update.quality) {
+            Self::Normal | Self::Unknown if !good => Self::Offline,
+            status => status,
+        }
+    }
+
     /// Where a tag needing attention sorts, worst first: critical, warning,
-    /// offline.
+    /// offline, then no value received at all. The server sends nothing for
+    /// a plant whose devices have not answered since it started, so a tag
+    /// without a value is as much a problem as an offline one.
     pub fn rank(self) -> Option<u8> {
         match self {
             Self::Critical => Some(0),
             Self::Warning => Some(1),
             Self::Offline => Some(2),
-            Self::Normal | Self::Unknown => None,
+            Self::Unknown => Some(3),
+            Self::Normal => None,
         }
     }
 }
@@ -151,6 +168,11 @@ impl Tag {
     pub fn level(value: f64, info: &DataSource) -> Option<f64> {
         let span = info.max_val - info.min_val;
         (value.is_finite() && span > 0.0).then(|| ((value - info.min_val) / span).clamp(0.0, 1.0))
+    }
+
+    /// The value, unless there is none or its device no longer gives it.
+    pub fn current(&self) -> Option<f64> {
+        (self.value.is_finite() && self.status != Status::Offline).then_some(self.value)
     }
 
     /// The value with the tag's configured decimals (the unit is separate).
@@ -434,8 +456,7 @@ impl Store {
     pub fn read_ref(&self, reference: &str) -> Option<f64> {
         self.by_ref(reference)
             .and_then(|id| self.get(id))
-            .map(|tag| tag.value)
-            .filter(|value| value.is_finite())
+            .and_then(Tag::current)
     }
 
     /// Keep a day of history for the tags `long` (data source ids, the
@@ -509,7 +530,7 @@ impl Store {
                     index
                 }
             };
-            let status = Status::parse(&update.quality);
+            let status = Status::of(update);
             self.set_status(index, status);
             let tag = &mut self.tags[index];
             if tag.value.to_bits() != update.value.to_bits() {
@@ -619,13 +640,14 @@ impl Store {
         self.counts[status as usize]
     }
 
-    /// How many tags need attention (warning, critical or offline).
+    /// How many tags need attention (warning, critical, offline or without
+    /// a value).
     pub fn attention_count(&self) -> usize {
         self.attention.len()
     }
 
     /// The positions of the tags needing attention, worst first (critical,
-    /// warning, offline), then in list order.
+    /// warning, offline, no value), then in list order.
     pub fn attention(&self) -> impl Iterator<Item = usize> + '_ {
         self.attention.iter().map(|(_, position)| *position)
     }
@@ -729,6 +751,7 @@ mod tests {
             quality: quality.into(),
             ts,
             simulated: false,
+            data_quality: None,
         }
     }
 
@@ -1140,6 +1163,44 @@ mod tests {
         // A new list keeps surviving statuses and recounts.
         store.replace(keys[10..].iter().map(String::as_str).map(info).collect());
         assert_eq!(kept(&store), scanned(&store));
+    }
+
+    #[test]
+    fn tags_that_never_had_a_value_need_attention() {
+        let mut store = Store::default();
+        store.replace(vec![info("a"), info("b"), info("c")]);
+        assert_eq!(store.attention_count(), 3, "nothing received yet");
+        store.apply(&[
+            update("b", 1.0, 1, "normal"),
+            update("c", f64::NAN, 1, "offline"),
+        ]);
+        assert_eq!(store.attention().collect::<Vec<_>>(), [2, 0]);
+    }
+
+    #[test]
+    fn a_value_that_is_not_good_is_not_normal() {
+        let mut store = Store::default();
+        store.replace(vec![info("a")]);
+        let mut status = |value: f64, status: &str, quality: Option<&str>| {
+            store.apply(&[TagUpdateEntry {
+                data_quality: quality.map(str::to_owned),
+                ..update("a", value, 1, status)
+            }]);
+            (store.tags[0].status, store.tags[0].current())
+        };
+        let good = (Status::Normal, Some(5.0));
+        let gone = (Status::Offline, None);
+        assert_eq!(status(5.0, "normal", Some("good")), good);
+        assert_eq!(status(5.0, "normal", None), good, "an older server");
+        assert_eq!(status(5.0, "normal", Some("uncertain")), good);
+        assert_eq!(status(5.0, "normal", Some("bad_comm_failure")), gone);
+        assert_eq!(status(5.0, "normal", Some("uncertain_stale")), gone);
+        assert_eq!(status(f64::NAN, "normal", None), gone);
+        assert_eq!(
+            status(95.0, "critical", Some("uncertain_stale")).0,
+            Status::Critical,
+            "the worse one stays"
+        );
     }
 
     #[test]

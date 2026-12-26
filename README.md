@@ -434,7 +434,7 @@ voltrus station init            # config.yaml, data.db, logs/, station.toml
 voltrus station init --new-password  # a new password for the station account
 voltrus service install         # Windows service / macOS LaunchAgent
 voltrus service start
-voltrus service status          # exit 0 running, 3 stopped, 4 not installed
+voltrus service status          # exit 0 running, 3 stopped, 4 not installed, 5 starting
 ```
 
 The station directory is `%ProgramData%\Voltrus SCADA` on Windows,

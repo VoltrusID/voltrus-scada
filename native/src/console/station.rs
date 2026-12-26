@@ -13,7 +13,8 @@
 //! that failed keeps its error and its button on the card. A station that
 //! does not answer is asked about its service (`service status`): one not
 //! installed (a setup that stopped after `station init`) offers to finish
-//! the setup, a stopped one to start it.
+//! the setup, a stopped one to start it; one still starting (the computer
+//! has just started) is waited for, without an error.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -39,6 +40,9 @@ const SHORT_SESSION: Duration = Duration::from_secs(60);
 /// one wrong password per 16 minutes stays below any lock (failures count
 /// for 15 minutes).
 const LOCKED_RETRY: Duration = Duration::from_secs(16 * 60);
+/// A service that is still starting after this long is shown as a server
+/// that does not answer.
+const STARTING_LIMIT: Duration = Duration::from_secs(5 * 60);
 
 /// The station as the console knows it.
 #[derive(Default)]
@@ -105,6 +109,8 @@ pub struct Local {
     pub service: Option<Result<Service, String>>,
     /// Asking the bundled server about the service.
     querying: bool,
+    /// Since when the service has been reported as starting.
+    pub(in crate::console) starting_since: Option<Instant>,
     /// Finishing the setup or starting the service, while it runs or once
     /// it failed.
     pub fix: Option<Setup>,
@@ -118,6 +124,32 @@ impl Local {
     pub fn idle(&self) -> bool {
         self.retry.is_some() || matches!(self.status, Status::Refused(_))
     }
+
+    /// What an unanswered health check means ([`Status::Unreachable`]).
+    pub fn silence(&self) -> Silence {
+        // Without a readable `station.toml` waiting does not help.
+        if self.credential.is_none() {
+            return Silence::Failure;
+        }
+        match (&self.service, self.starting_since) {
+            (None, _) if self.querying => Silence::Asking,
+            (Some(Ok(Service::Starting)), Some(since)) if since.elapsed() < STARTING_LIMIT => {
+                Silence::Starting
+            }
+            _ => Silence::Failure,
+        }
+    }
+}
+
+/// Why a station does not answer, as far as its service tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// Not known yet: the service is being asked about.
+    Asking,
+    /// The service is still starting: it will answer by itself.
+    Starting,
+    /// Something is wrong.
+    Failure,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,6 +190,7 @@ pub fn open(console: &mut Console, cx: &mut Context<Console>) {
         retry: None,
         service: None,
         querying: false,
+        starting_since: None,
         fix: None,
         live_since: None,
     });
@@ -258,6 +291,7 @@ pub fn on_public_reply(
     }
     // Up: whatever the service was, it serves.
     local.service = None;
+    local.starting_since = None;
     let Some(credential) = local.credential.clone() else {
         return;
     };
@@ -404,6 +438,8 @@ fn query_service(console: &mut Console, cx: &mut Context<Console>) {
         let _ = this.update(cx, |console, cx| {
             if let Some(local) = &mut console.station.local {
                 local.querying = false;
+                local.starting_since = matches!(service, Ok(Service::Starting))
+                    .then(|| local.starting_since.unwrap_or_else(Instant::now));
                 local.service = Some(service);
                 cx.notify();
             }
@@ -504,6 +540,7 @@ fn run_steps(
                     if let Some(local) = &mut console.station.local {
                         local.fix = None;
                         local.service = None;
+                        local.starting_since = None;
                         local.failures = 0;
                         check(console, cx);
                     }

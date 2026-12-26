@@ -219,6 +219,8 @@ fn with_dir(command: [&str; 2], dir: &Path) -> Vec<OsString> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Service {
     Running,
+    /// On its way up, or about to be: the computer has just started.
+    Starting,
     Stopped,
     NotInstalled,
 }
@@ -293,7 +295,8 @@ pub fn run(server: &Path, step: Step, dir: &Path) -> Result<(), String> {
 }
 
 /// Ask the station's `server` about its service (`voltrus service
-/// status`, exit 0 running, 3 stopped, 4 not installed), blocking.
+/// status`, exit 0 running, 3 stopped, 4 not installed, 5 starting),
+/// blocking.
 pub fn service_status(server: &Path, dir: &Path) -> Result<Service, String> {
     const STATUS: [&str; 2] = ["service", "status"];
     let output = execute(server, &with_dir(STATUS, dir))?;
@@ -301,6 +304,7 @@ pub fn service_status(server: &Path, dir: &Path) -> Result<Service, String> {
         Some(0) => Ok(Service::Running),
         Some(3) => Ok(Service::Stopped),
         Some(4) => Ok(Service::NotInstalled),
+        Some(5) => Ok(Service::Starting),
         _ => Err(failure(STATUS, &output)),
     }
 }
@@ -470,6 +474,7 @@ mod tests {
             ("0", Service::Running),
             ("3", Service::Stopped),
             ("4", Service::NotInstalled),
+            ("5", Service::Starting),
         ] {
             std::fs::write(dir.join("code"), code).unwrap();
             assert_eq!(service_status(&server, &dir), Ok(service), "exit {code}");
