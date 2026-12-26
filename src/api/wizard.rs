@@ -11,17 +11,18 @@ use crate::wizard::health::run_health_check;
 /// POST /api/v1/wizard/create — Run the project creation wizard
 pub async fn wizard_create(
     State(state): State<AppState>,
-    Extension(_auth): Extension<AuthUser>,
+    Extension(auth): Extension<AuthUser>,
     Json(config): Json<WizardConfig>,
 ) -> Result<impl IntoResponse, AppError> {
+    // The scan can take a while: it runs before the sessions are held up.
+    let found = crate::wizard::discover(&state.storage, &config).await?;
     // The wizard writes screen rows (FEED templates): live Designer
     // sessions are written first and take its rows in after
     // (docs/collaboration.md).
     state.collab.flush_all(&state).await;
-    let result = crate::wizard::execute_wizard(&state.storage, config).await;
+    let result = crate::wizard::execute_wizard(&state, &auth.username, config, found).await;
     state.collab.absorb_all(&state).await;
-    let result = result?;
-    Ok(Json(result))
+    Ok(Json(result?))
 }
 
 /// GET /api/v1/wizard/health-check — Run a health check on the current project

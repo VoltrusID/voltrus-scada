@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { useFeedTemplates, useFeedTemplate, useWizardCreate } from '../queries/wizard'
 import type { FeedDetail, WizardResult } from '../queries/wizard'
 import { QuickStartGuide } from '../QuickStartGuide'
@@ -26,7 +27,11 @@ const protocols = [
 
 type Step = 'industry' | 'template' | 'device' | 'scan' | 'review' | 'result'
 
-export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
+export function ProjectWizard() {
+  const navigate = useNavigate()
+  const openDashboard = (screenId: string | null) =>
+    navigate({ to: '/', search: prev => ({ ...prev, screen: screenId ?? 'all', view: undefined, mode: undefined }) })
+
   const [mode, setMode] = useState<'quickstart' | 'templates' | 'wizard'>('quickstart')
   const [step, setStep] = useState<Step>('industry')
 
@@ -52,6 +57,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
   const [regArea, setRegArea] = useState('holding')
   const [startAddr, setStartAddr] = useState(0)
   const [endAddr, setEndAddr] = useState(499)
+  const [includeZero, setIncludeZero] = useState(false)
 
   // Result
   const [result, setResult] = useState<WizardResult | null>(null)
@@ -88,6 +94,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
             start_address: startAddr,
             end_address: endAddr,
             scan_delay_ms: 10,
+            include_zero: includeZero,
           } : null,
         },
         instance_counts: { n: instanceCount },
@@ -149,7 +156,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
       </div>
 
       {mode === 'quickstart' ? (
-        <QuickStartGuide onComplete={onClose ?? (() => window.location.reload())} />
+        <QuickStartGuide onOpenDashboard={openDashboard} />
       ) : mode === 'templates' ? (
         <IndustryTemplates />
       ) : (
@@ -325,6 +332,10 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
               <span style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>End Address</span>
               <input type="number" value={endAddr} onChange={e => setEndAddr(parseInt(e.target.value) || 0)} min={0} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13, width: 100 }} />
             </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginTop: 12 }}>
+              <input type="checkbox" checked={includeZero} onChange={e => setIncludeZero(e.target.checked)} />
+              Also add registers that read 0
+            </label>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 12 }}>
               Will scan {endAddr - startAddr + 1} registers on {address}:{port} (unit {unitId})
             </div>
@@ -386,7 +397,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
                 ['Alarms Created', result.alarms_created, '#3b82f6'],
                 ['Flows Created', result.flows_created, '#8b5cf6'],
                 ['Dashboards', result.screens_created, '#06b6d4'],
-                ['Tags Discovered', result.tags_discovered, '#22c55e'],
+                ['Values Found', result.tags_discovered, '#22c55e'],
               ].map(([label, value, color]) => (
                 <div key={label as string} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, textAlign: 'center' }}>
                   <div style={{ fontSize: 24, fontWeight: 700, color: color as string }}>{value as number}</div>
@@ -420,7 +431,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
 
           <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
             <button onClick={() => { setStep('industry'); setResult(null); setSelectedTemplate(null) }} style={btn('Create Another')}>Create Another</button>
-            <button onClick={() => window.location.reload()} style={btn('Go to Dashboard →', true)}>Go to Dashboard</button>
+            <button onClick={() => openDashboard(result.screen_id)} style={btn('Go to Dashboard →', true)}>Go to Dashboard</button>
           </div>
         </>
       )}

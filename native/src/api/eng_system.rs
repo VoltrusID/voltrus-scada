@@ -1186,9 +1186,15 @@ pub fn valid_ipv4(text: &str) -> bool {
         })
 }
 
-/// The quick start's body: Modbus at `ip`, scan holding registers 0–499,
-/// no template, as `QuickStartGuide.tsx` sends it.
-pub fn quick_start_config(ip: &str, port: &str, unit_id: &str) -> Result<WizardConfig, String> {
+/// The quick start's body: Modbus at `ip`, scan the holding registers
+/// `start` to `end`, no template, as `QuickStartGuide.tsx` sends it.
+pub fn quick_start_config(
+    ip: &str,
+    port: &str,
+    unit_id: &str,
+    start: &str,
+    end: &str,
+) -> Result<WizardConfig, String> {
     let ip = ip.trim();
     if !valid_ipv4(ip) {
         return Err("Enter the PLC's IPv4 address, e.g. 192.168.1.100".to_owned());
@@ -1203,6 +1209,12 @@ pub fn quick_start_config(ip: &str, port: &str, unit_id: &str) -> Result<WizardC
         .trim()
         .parse::<u8>()
         .map_err(|_| "Unit ID must be a whole number from 0 to 255".to_owned())?;
+    let range = WizardDraft {
+        start: start.to_owned(),
+        end: end.to_owned(),
+        ..WizardDraft::default()
+    }
+    .scan_range()?;
     Ok(WizardConfig {
         template_id: None,
         template_source: "vertical".to_owned(),
@@ -1216,8 +1228,8 @@ pub fn quick_start_config(ip: &str, port: &str, unit_id: &str) -> Result<WizardC
             auto_scan: true,
             scan: Some(WizardScan {
                 register_area: "holding".to_owned(),
-                start_address: 0,
-                end_address: 499,
+                start_address: range.start,
+                end_address: range.end,
                 scan_delay_ms: 10,
             }),
         },
@@ -1939,12 +1951,15 @@ mod tests {
         assert!(!valid_ipv4("192.168.1"));
         assert!(!valid_ipv4("192.168.1.256"));
         assert!(!valid_ipv4("a.b.c.d"));
-        let config = quick_start_config("10.0.0.5", "502", "1").unwrap();
+        let config = quick_start_config("10.0.0.5", "502", "1", "30700", "30799").unwrap();
         assert_eq!(config.device.address, "10.0.0.5");
         assert!(config.device.auto_scan);
         assert_eq!(config.instance_counts, instance_counts(4));
-        assert!(quick_start_config("10.0.0.5", "0", "1").is_err());
-        assert!(quick_start_config("10.0.0.5", "502", "300").is_err());
+        assert!(quick_start_config("10.0.0.5", "0", "1", "0", "499").is_err());
+        assert!(quick_start_config("10.0.0.5", "502", "300", "0", "499").is_err());
+        assert!(quick_start_config("10.0.0.5", "502", "1", "9", "3").is_err());
+        let scan = config.device.scan.unwrap();
+        assert_eq!((scan.start_address, scan.end_address), (30700, 30799));
     }
 
     #[test]

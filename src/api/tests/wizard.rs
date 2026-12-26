@@ -169,7 +169,8 @@ async fn quick_start_reads_real_values_and_survives_a_restart() {
     let polled = site.get("/api/v1/modbus-devices/status").await;
     assert!(polled.to_string().contains("modbus_127_0_0_1"), "{polled}");
     assert_eq!(site.live("modbus_127_0_0_1.holding_30769").await, 50.0);
-    assert_eq!(site.live("modbus_127_0_0_1.holding_30775").await, 7.0);
+    // Offsets 30774 and 30775 read as one 32-bit number.
+    assert_eq!(site.live("modbus_127_0_0_1.holding_30774").await, 7.0);
 
     // The dashboard holds the tags.
     let screens = site.get("/api/v1/screens").await;
@@ -202,7 +203,7 @@ async fn a_second_plc_gets_its_own_device_and_the_same_one_is_refused() {
         let (status, made) = site.create(quick_start(port, 0, 19)).await;
         assert_eq!(status, StatusCode::OK, "{made}");
     }
-    // Offset 2 and 3 read as one 32-bit number.
+    // Offsets 2 and 3 read as one 32-bit number.
     assert_eq!(site.live("modbus_127_0_0_1.holding_2").await, 11.0);
     assert_eq!(site.live("modbus_127_0_0_1_2.holding_2").await, 22.0);
     let screens = site.get("/api/v1/screens").await;

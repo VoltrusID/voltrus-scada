@@ -2,17 +2,22 @@ import { useState } from 'react'
 import { useWizardCreate } from './queries/wizard'
 import type { WizardResult } from './queries/wizard'
 
-type QuickStartStep = 1 | 2 | 3
+type QuickStartStep = 1 | 2
 
 interface QuickStartGuideProps {
-  onComplete: () => void
+  /** Show the new dashboard. */
+  onOpenDashboard: (screenId: string | null) => void
 }
 
-export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
+export function QuickStartGuide({ onOpenDashboard }: QuickStartGuideProps) {
   const [step, setStep] = useState<QuickStartStep>(1)
   const [ip, setIp] = useState('192.168.1.100')
   const [port, setPort] = useState(502)
   const [unitId, setUnitId] = useState(1)
+  const [area, setArea] = useState('holding')
+  const [start, setStart] = useState(0)
+  const [end, setEnd] = useState(499)
+  const [includeZero, setIncludeZero] = useState(false)
   const [result, setResult] = useState<WizardResult | null>(null)
 
   const createM = useWizardCreate()
@@ -22,6 +27,9 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
 
   const isValidIp = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ip)
       && ip.split('.').every((octet) => { const n = parseInt(octet, 10); return n >= 0 && n <= 255 })
+
+  const validRange = start >= 0 && end <= 65535 && start <= end
+  const canConnect = isValidIp && validRange && !loading
 
   const handleConnect = () => {
     createM.mutate(
@@ -37,10 +45,11 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
           unit_id: unitId,
           auto_scan: true,
           scan: {
-            register_area: 'holding',
-            start_address: 0,
-            end_address: 499,
+            register_area: area,
+            start_address: start,
+            end_address: end,
             scan_delay_ms: 10,
+            include_zero: includeZero,
           },
         },
         instance_counts: { n: 4 },
@@ -106,7 +115,7 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
   // Progress bar
   const progressBar = (
     <div style={{ display: 'flex', gap: 4, marginBottom: 24 }}>
-      {[1, 2, 3].map((s) => (
+      {[1, 2].map((s) => (
         <div
           key={s}
           style={{
@@ -127,7 +136,7 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
       <div style={{ padding: 16, maxWidth: 480, margin: '0 auto' }}>
         <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 4px' }}>Quick Start</h2>
         <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 20px' }}>
-          Connect to your Modbus PLC in under a minute. Voltrus will auto-discover tags and build a dashboard for you.
+          Connect to your Modbus PLC in under a minute. Voltrus reads the addresses you give, makes a tag of every value it finds and builds a dashboard.
         </p>
 
         {progressBar}
@@ -168,36 +177,64 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
                 />
               </div>
             </div>
+
+            <div style={{ display: 'flex', gap: 12 }}>
+              <div style={{ flex: 2 }}>
+                <label htmlFor="quick-area" style={labelStyle}>Read</label>
+                <select id="quick-area" value={area} onChange={(e) => setArea(e.target.value)} style={inputStyle}>
+                  <option value="holding">Holding registers</option>
+                  <option value="input">Input registers</option>
+                  <option value="coil">Coils</option>
+                  <option value="discrete">Discrete inputs</option>
+                </select>
+              </div>
+              <div style={{ flex: 1 }}>
+                <label htmlFor="quick-start" style={labelStyle}>From address</label>
+                <input id="quick-start" type="number" value={start} min={0} max={65535} onChange={(e) => setStart(parseInt(e.target.value) || 0)} style={inputStyle} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label htmlFor="quick-end" style={labelStyle}>To address</label>
+                <input id="quick-end" type="number" value={end} min={0} max={65535} onChange={(e) => setEnd(parseInt(e.target.value) || 0)} style={inputStyle} />
+              </div>
+            </div>
+            <div style={{ fontSize: 12, color: validRange ? 'var(--muted)' : 'var(--crit)' }}>
+              {validRange
+                ? "Addresses count from 0 (40001 is address 0). Your PLC's manual lists the ones it uses."
+                : 'Addresses go from 0 to 65535, and the first may not come after the last.'}
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+              <input type="checkbox" checked={includeZero} onChange={(e) => setIncludeZero(e.target.checked)} />
+              Also add registers that read 0
+            </label>
           </div>
         </div>
 
         {error && (
-          <div style={{ color: '#ef4444', fontSize: 13, marginBottom: 12 }}>{error}</div>
+          <div role="alert" style={{ color: '#ef4444', fontSize: 13, marginBottom: 12 }}>{error}</div>
         )}
 
         <button
           onClick={handleConnect}
-          disabled={loading || !isValidIp}
+          disabled={!canConnect}
           style={{
             ...primaryBtn,
             width: '100%',
-            opacity: loading || !isValidIp ? 0.6 : 1,
-            cursor: loading ? 'wait' : isValidIp ? 'pointer' : 'not-allowed',
+            opacity: canConnect ? 1 : 0.6,
+            cursor: loading ? 'wait' : canConnect ? 'pointer' : 'not-allowed',
           }}
         >
-          {loading ? 'Connecting...' : 'Connect & Auto-Discover'}
+          {loading ? 'Connecting and reading…' : 'Connect & Auto-Discover'}
         </button>
       </div>
     )
   }
 
-  // Step 2: Discover
-  if (step === 2 && result) {
-    return (
+  // Step 2: what was set up
+  return result && (
       <div style={{ padding: 16, maxWidth: 480, margin: '0 auto' }}>
         <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 4px' }}>Quick Start</h2>
         <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 20px' }}>
-          {result.success ? 'Discovery complete!' : 'Discovery completed with warnings.'}
+          Your PLC is connected and being read as <strong>{result.device_id}</strong>.
         </p>
 
         {progressBar}
@@ -208,7 +245,7 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
             <div style={{ background: 'var(--bg)', borderRadius: 8, padding: 12, textAlign: 'center', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: 28, fontWeight: 700, color: '#22c55e' }}>{result.tags_discovered}</div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Tags Discovered</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Values Found</div>
             </div>
             <div style={{ background: 'var(--bg)', borderRadius: 8, padding: 12, textAlign: 'center', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: 28, fontWeight: 700, color: '#f97316' }}>{result.tags_created}</div>
@@ -232,6 +269,10 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
             </div>
           )}
 
+          {result.next_steps.map((n, i) => (
+            <div key={i} style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 4 }}>{n}</div>
+          ))}
+
           {result.warnings.length > 0 && (
             <div style={{ marginTop: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#f59e0b', marginBottom: 6 }}>Warnings</div>
@@ -245,41 +286,11 @@ export function QuickStartGuide({ onComplete }: QuickStartGuideProps) {
         </div>
 
         <button
-          onClick={() => setStep(3)}
+          onClick={() => onOpenDashboard(result.screen_id)}
           style={{ ...successBtn, width: '100%' }}
         >
-          Go to Dashboard
+          Open the dashboard
         </button>
       </div>
-    )
-  }
-
-  // Step 3: Done
-  return (
-    <div style={{ padding: 16, maxWidth: 480, margin: '0 auto' }}>
-      <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 4px' }}>Quick Start</h2>
-      <p style={{ color: 'var(--muted)', fontSize: 13, margin: '0 0 20px' }}>
-        You're all set!
-      </p>
-
-      {progressBar}
-
-      <div style={{ ...cardStyle, textAlign: 'center', padding: '32px 16' }}>
-        <div style={{ fontSize: 48, color: '#16a34a', marginBottom: 12 }}>&#10003;</div>
-        <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8, color: '#16a34a' }}>
-          You're Up and Running!
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-          Your PLC is connected, tags are discovered, and your dashboard is ready.
-        </div>
-      </div>
-
-      <button
-        onClick={onComplete}
-        style={{ ...successBtn, width: '100%', marginTop: 16 }}
-      >
-        Done
-      </button>
-    </div>
   )
 }

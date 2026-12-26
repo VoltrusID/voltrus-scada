@@ -4,6 +4,40 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## Next release
+
+* **The wizard's Quick Start connects the PLC.** System > Wizard > Quick
+  Start said the PLC was connected, but never saved its address or started
+  polling, so its tags stayed OFFLINE. It now adds a Modbus device (Data
+  Manager > Modbus) that is polled at once and after a restart, with its tags
+  on a dashboard of their own. It scans the addresses you give, leaves out
+  registers that read 0 unless you ask for them, and adds up to 200 tags per
+  scan. A PLC that cannot be read, or a range with nothing in it, is an error
+  and nothing is set up. The Full Wizard's Modbus auto-scan had the same
+  fault and the same fix.
+  `POST /api/v1/wizard/create` now answers 400, 409, 422 or 502 in those
+  cases instead of 200 with a warning, and its result has a `screen_id`.
+  **Action** where Quick Start or the auto-scan was used before: what it left
+  behind is not removed by itself and never gets a value.
+  1. Delete the empty screen: Edit, then the × on its tab. Quick Start's is
+     named " — MODBUS"; the Full Wizard's "<industry> — MODBUS".
+  2. Delete its tags. Their keys look like `modbus_:holding_40001` (Full
+     Wizard: `modbus_<industry>:holding_40001`), with a colon; the new ones
+     have a dot. One by one with *del* in the Data Manager's tag list, or all
+     at once with an admin API key. The first command only lists them:
+
+     ```bash
+     URL=http://localhost:3000; KEY=<admin API key>
+     dead() { curl -s -H "X-API-Key: $KEY" "$URL/api/v1/data-sources" |
+       jq -r '.[] | select(.source_type == "modbus" and
+         (.key | test("^modbus_[^:]*:(holding|input|coil|discrete)_[0-9]+$")))
+         | "\(.id) \(.key)"'; }
+     dead
+     dead | while read -r id _; do
+       curl -s -X DELETE -H "X-API-Key: $KEY" "$URL/api/v1/data-sources/$id"; done
+     ```
+  3. Run Quick Start again.
+
 ## v0.74.4
 
 Nothing needs action for most sites. Two fixes for what a site keeps after a

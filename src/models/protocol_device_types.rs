@@ -91,7 +91,7 @@ pub struct CreateModbusDeviceRequest {
 }
 
 #[cfg(feature = "modbus")]
-#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, serde::Deserialize, utoipa::ToSchema)]
 pub struct ModbusRegisterInput {
     pub name: String,
     /// Legacy address: a 0-based offset below 30001, or a 5-digit reference (30001 and up, 40001 and up).
