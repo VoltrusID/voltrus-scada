@@ -34,7 +34,7 @@ export function SystemPanel({ systemInfo }: Props) {
         {tab === 'overview' && <SystemOverview systemInfo={systemInfo} />}
         {tab === 'docs' && <DocsPanel />}
         {tab === 'templates' && <TemplatesPanel />}
-        {tab === 'wizard' && <ProjectWizard onClose={() => setTab('overview')} />}
+        {tab === 'wizard' && <ProjectWizard />}
         {tab === 'health' && <HealthCheckPanel />}
         {tab === 'storage' && <StorageSettings />}
         {tab === 'config' && <ConfigSnapshotPanel />}

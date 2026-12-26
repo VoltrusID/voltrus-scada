@@ -67,6 +67,8 @@ mod traffic;
 mod ui_preferences;
 mod users;
 mod vertical_templates;
+#[cfg(feature = "modbus")]
+mod wizard;
 
 pub use helpers::*;
 

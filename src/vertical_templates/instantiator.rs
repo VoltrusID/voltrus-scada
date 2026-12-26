@@ -9,6 +9,11 @@ pub const MAX_INSTANCE_COUNT: u32 = 100;
 /// Largest number of tags one template may expand to.
 pub const MAX_EXPANDED_TAGS: usize = 2000;
 
+/// The device id of the instance named `name`.
+pub fn instance_device_id(name: &str) -> String {
+    format!("vt_{}", name.to_lowercase().replace(' ', "_"))
+}
+
 /// Instantiate a vertical template into the database.
 /// Creates devices, data sources (tags), alarm configs, screen, and flow rules.
 pub struct Instantiator<'a> {
@@ -102,13 +107,21 @@ impl<'a> Instantiator<'a> {
         // 2. Create data sources (tags) from template
         let expanded_tags = self.expand_tag_patterns();
         let mut sort_order = 0;
+        // The argument of list_data_sources is a screen id, not a device id.
+        let existing: std::collections::HashSet<String> = self
+            .storage
+            .list_data_sources(None)
+            .await?
+            .into_iter()
+            .filter(|ds| ds.device_id == device_id)
+            .map(|ds| ds.key)
+            .collect();
         for tag in &expanded_tags {
             let resolved_name = tag.name_pattern.clone();
             let key = format!("{}:{}", device_id, resolved_name);
 
             // Check if data source already exists
-            let existing = self.storage.list_data_sources(Some(&device_id)).await?;
-            if existing.iter().any(|ds| ds.key == key) {
+            if existing.contains(&key) {
                 continue; // Skip existing tags
             }
 
@@ -273,7 +286,7 @@ impl<'a> Instantiator<'a> {
     }
 
     fn device_id(&self) -> String {
-        format!("vt_{}", self.instance_name.to_lowercase().replace(' ', "_"))
+        instance_device_id(&self.instance_name)
     }
 
     /// Expand tag name patterns like "PMP{n}_RUN" into concrete tag names

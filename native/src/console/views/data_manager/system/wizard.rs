@@ -21,7 +21,7 @@ use voltrus_scada_native::api::eng_system::{
     FEED_TEMPLATES_PATH, FeedTemplate, FeedTemplateList, FeedTemplateSummary, INDUSTRIES,
     PROTOCOLS, REGISTER_AREAS, TemplateList, TemplateSource, TemplateSummary, WIZARD_CREATE_PATH,
     WizardConfig, WizardDraft, WizardResult, WizardStep, feed_template_path, quick_start_config,
-    templates_path,
+    station, templates_path,
 };
 use voltrus_scada_native::runtime::{Call, CallKey, Reply};
 use vt_ui::Icon;
@@ -69,6 +69,8 @@ struct Fields {
     ip: Entity<TextInput>,
     quick_port: Entity<TextInput>,
     quick_unit: Entity<TextInput>,
+    quick_start: Entity<TextInput>,
+    quick_end: Entity<TextInput>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -265,6 +267,8 @@ fn ensure_fields(console: &mut Console, window: &mut Window, cx: &mut Context<Co
     );
     let quick_port = make("502".to_owned(), "502", InputKind::Unsigned, cx);
     let quick_unit = make("1".to_owned(), "1", InputKind::Unsigned, cx);
+    let quick_start = make("0".to_owned(), "0", InputKind::Unsigned, cx);
+    let quick_end = make("499".to_owned(), "499", InputKind::Unsigned, cx);
     let subscriptions = [
         &address,
         &port,
@@ -276,6 +280,8 @@ fn ensure_fields(console: &mut Console, window: &mut Window, cx: &mut Context<Co
         &ip,
         &quick_port,
         &quick_unit,
+        &quick_start,
+        &quick_end,
     ]
     .into_iter()
     .map(|field| on_field(field, on_input, window, cx))
@@ -291,6 +297,8 @@ fn ensure_fields(console: &mut Console, window: &mut Window, cx: &mut Context<Co
         ip,
         quick_port,
         quick_unit,
+        quick_start,
+        quick_end,
         _subscriptions: subscriptions,
     });
 }
@@ -538,12 +546,14 @@ fn quick_connect(console: &mut Console, cx: &mut Context<Console>) {
     };
     let app: &gpui::App = cx;
     let text = |field: &Entity<TextInput>| field.read(app).value().to_owned();
-    let (ip, port, unit) = (
+    let (ip, port, unit, start, end) = (
         text(&fields.ip),
         text(&fields.quick_port),
         text(&fields.quick_unit),
+        text(&fields.quick_start),
+        text(&fields.quick_end),
     );
-    match quick_start_config(&ip, &port, &unit) {
+    match quick_start_config(&ip, &port, &unit, &start, &end) {
         Ok(config) => send_create(console, config),
         Err(error) => state.error = Some(error),
     }
@@ -641,10 +651,11 @@ fn pick_protocol(
     collect(console, cx);
     let state = console.state::<State>();
     state.draft.set_protocol(choice.id);
-    let port = state.draft.port.clone();
+    let (port, unit_id) = (state.draft.port.clone(), state.draft.unit_id.clone());
     if let Some(fields) = &state.fields {
-        let field = fields.port.clone();
-        field.update(cx, |field, cx| field.set_text(port, cx));
+        let (port_field, unit_field) = (fields.port.clone(), fields.unit_id.clone());
+        port_field.update(cx, |field, cx| field.set_text(port, cx));
+        unit_field.update(cx, |field, cx| field.set_text(unit_id, cx));
     }
     if !toggle {
         focus_field(console, |fields| &fields.address, window, cx);
@@ -939,10 +950,12 @@ fn quick(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> An
     let Some(fields) = &state.fields else {
         return div().into_any_element();
     };
-    let (ip, port, unit) = (
+    let (ip, port, unit, start, end) = (
         fields.ip.clone(),
         fields.quick_port.clone(),
         fields.quick_unit.clone(),
+        fields.quick_start.clone(),
+        fields.quick_end.clone(),
     );
     let at = match step {
         QuickStep::Connect => 1,
@@ -977,7 +990,9 @@ fn quick(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> An
                     .grid_cols(2)
                     .gap(SPACE_6)
                     .child(field("Port", port, cx))
-                    .child(field("Unit ID", unit, cx)),
+                    .child(field("Unit ID", unit, cx))
+                    .child(field("First holding register (from 0)", start, cx))
+                    .child(field("Last holding register", end, cx)),
             )
             .children(error_line(error, &theme))
             .child(
@@ -1030,7 +1045,7 @@ fn quick(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> An
                     .grid_cols(2)
                     .gap(SPACE_6)
                     .child(figure(
-                        "Tags discovered",
+                        "Values found",
                         result.tags_discovered,
                         theme.success,
                         &theme,
@@ -1055,6 +1070,13 @@ fn quick(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> An
             .when(result.flows_created > 0, |this| {
                 this.child(format!("{} flows configured", result.flows_created))
             })
+            .children(lines(
+                "Next steps",
+                &result.next_steps,
+                theme.fg_muted,
+                "→",
+                &theme,
+            ))
             .children(lines(
                 "Warnings",
                 &result.warnings,
@@ -1126,7 +1148,7 @@ fn quick(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) -> An
             div()
                 .text_size(FONT_SMALL)
                 .text_color(theme.fg_muted)
-                .child("Connect to your Modbus PLC in under a minute: Voltrus discovers its registers, makes tags of them and builds a dashboard."),
+                .child("Connect to your Modbus PLC in under a minute: Voltrus reads the registers you give, makes a tag of every value it finds and builds a dashboard."),
         )
         .child(progress)
         .child(content)
@@ -1389,7 +1411,7 @@ fn full(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -
                 chosen: on,
             })
             .collect();
-            let modbus = draft.protocol == "modbus";
+            let station = station(draft.protocol);
             card(&theme)
                 .p(SPACE_8)
                 .gap(SPACE_6)
@@ -1436,8 +1458,8 @@ fn full(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -
                                         .grid_cols(3)
                                         .gap(SPACE_5)
                                         .child(field("Port", port, cx))
-                                        .child(if modbus {
-                                            field("Unit ID", unit_id, cx).into_any_element()
+                                        .child(if let Some((label, _)) = station {
+                                            field(label, unit_id, cx).into_any_element()
                                         } else {
                                             div().into_any_element()
                                         })

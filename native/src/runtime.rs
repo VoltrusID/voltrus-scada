@@ -1783,12 +1783,14 @@ impl Actor {
                 quality,
                 ts,
                 simulated,
+                data_quality,
             } => self.out.send(Event::Updates(vec![TagUpdateEntry {
                 tag_id,
                 value,
                 quality,
                 ts,
                 simulated,
+                data_quality,
             }])),
             ServerMessage::TagUpdateBatch { updates } => self.out.send(Event::Updates(updates)),
             ServerMessage::Alarm {

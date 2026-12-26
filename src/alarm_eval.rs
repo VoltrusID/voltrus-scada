@@ -244,7 +244,8 @@ fn protocol_prefix(source_type: &str) -> Option<&'static str> {
 /// the metric name. `None` for a tag that is not read from a device.
 ///
 /// Modbus tags name the cache device directly and key their metric as
-/// `<device>.<metric>` (or just `<metric>`). The S7, OPC UA and EtherNet/IP
+/// `<device>.<metric>` (or just `<metric>`); a vertical template's tags are
+/// keyed `vt_<name>:<metric>`. The S7, OPC UA and EtherNet/IP
 /// pollers fill the cache under `<protocol>_<id>` with the tag's name as the
 /// metric. Their data sources carry the numeric device id; the tag name is
 /// `source_config.tag` (written when the tag is created, backfilled at start),
@@ -260,10 +261,13 @@ fn cache_location_with(ds: &DataSource, config: &TagConfig) -> Option<(String, S
         return Some((crate::internal_tags::DEVICE.to_string(), ds.key.clone()));
     }
     if ds.source_type == "modbus" {
-        return Some((
-            ds.device_id.clone(),
-            crate::api::data::metric_name(&ds.key, &ds.device_id).to_string(),
-        ));
+        let metric = ds
+            .key
+            .strip_prefix(ds.device_id.as_str())
+            .filter(|_| ds.device_id.starts_with("vt_"))
+            .and_then(|rest| rest.strip_prefix(':'))
+            .unwrap_or_else(|| crate::api::data::metric_name(&ds.key, &ds.device_id));
+        return Some((ds.device_id.clone(), metric.to_string()));
     }
     let prefix = format!("{}_", protocol_prefix(&ds.source_type)?);
     let device = if ds.device_id.starts_with(&prefix) {

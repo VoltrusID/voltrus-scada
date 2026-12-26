@@ -1,7 +1,10 @@
 import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { useFeedTemplates, useFeedTemplate, useWizardCreate } from '../queries/wizard'
 import type { FeedDetail, WizardResult } from '../queries/wizard'
 import { QuickStartGuide } from '../QuickStartGuide'
+import { TemplateAddresses } from '../TemplateAddresses'
+import { useTemplates } from '../queries/templates'
 import { IndustryTemplates } from './IndustryTemplates'
 
 const industries = [
@@ -20,13 +23,23 @@ const protocols = [
   { id: 'ethernet_ip', name: 'EtherNet/IP', defaultPort: 44818 },
   { id: 'dnp3', name: 'DNP3', defaultPort: 20000 },
   { id: 'bacnet', name: 'BACnet/IP', defaultPort: 47808 },
-  { id: 'mqtt', name: 'MQTT', defaultPort: 1883 },
   { id: 'simulation', name: 'Simulation', defaultPort: 0 },
 ]
 
+/** The number next to the port of a protocol that needs one, and its usual value. */
+const stations: Record<string, { label: string; usual: string }> = {
+  s7: { label: 'Slot (rack 0)', usual: '1' },
+  dnp3: { label: 'Outstation address', usual: '10' },
+  bacnet: { label: 'Device instance', usual: '' },
+}
+
 type Step = 'industry' | 'template' | 'device' | 'scan' | 'review' | 'result'
 
-export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
+export function ProjectWizard() {
+  const navigate = useNavigate()
+  const openDashboard = (screenId: string | null) =>
+    navigate({ to: '/', search: prev => ({ ...prev, screen: screenId ?? 'all', view: undefined, mode: undefined }) })
+
   const [mode, setMode] = useState<'quickstart' | 'templates' | 'wizard'>('quickstart')
   const [step, setStep] = useState<Step>('industry')
 
@@ -43,6 +56,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
   const [port, setPort] = useState(502)
   const [unitId, setUnitId] = useState(1)
   const [deviceId, setDeviceId] = useState('')
+  const [station, setStation] = useState('')
   const [instanceCount, setInstanceCount] = useState(4)
   const [autoScan, setAutoScan] = useState(true)
   const [genDashboard, setGenDashboard] = useState(true)
@@ -52,12 +66,14 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
   const [regArea, setRegArea] = useState('holding')
   const [startAddr, setStartAddr] = useState(0)
   const [endAddr, setEndAddr] = useState(499)
+  const [includeZero, setIncludeZero] = useState(false)
 
   // Result
   const [result, setResult] = useState<WizardResult | null>(null)
 
   // Queries (only fetch when on template step)
   const feedTemplatesQ = useFeedTemplates()
+  const verticalsQ = useTemplates()
   const feedDetailQ = useFeedTemplate(step === 'template' && templateSource === 'feed' ? selectedTemplate : null)
 
   // Mutation
@@ -82,12 +98,14 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
           address,
           port,
           unit_id: unitId,
+          station: stations[protocol] && station.trim() !== '' ? Number(station) : null,
           auto_scan: autoScan && protocol === 'modbus',
           scan: autoScan ? {
             register_area: regArea,
             start_address: startAddr,
             end_address: endAddr,
             scan_delay_ms: 10,
+            include_zero: includeZero,
           } : null,
         },
         instance_counts: { n: instanceCount },
@@ -103,6 +121,8 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
     )
   }
 
+  const stationField = stations[protocol]
+  const stationOk = !stationField || /^\d+$/.test(station.trim())
   const proto = protocols.find(p => p.id === protocol)!
 
   const btn = (label: string, primary?: boolean) => ({
@@ -149,7 +169,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
       </div>
 
       {mode === 'quickstart' ? (
-        <QuickStartGuide onComplete={onClose ?? (() => window.location.reload())} />
+        <QuickStartGuide onOpenDashboard={openDashboard} />
       ) : mode === 'templates' ? (
         <IndustryTemplates />
       ) : (
@@ -199,10 +219,10 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
       {step === 'template' && (
         <>
           <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-            <button onClick={() => setTemplateSource('vertical')} style={btn('Vertical Templates (v0.37)', templateSource === 'vertical')}>
+            <button onClick={() => { setTemplateSource('vertical'); setSelectedTemplate(null) }} style={btn('Vertical Templates (v0.37)', templateSource === 'vertical')}>
               Vertical Templates
             </button>
-            <button onClick={() => setTemplateSource('feed')} style={btn('FEED Templates', templateSource === 'feed')}>
+            <button onClick={() => { setTemplateSource('feed'); setSelectedTemplate(null) }} style={btn('FEED Templates', templateSource === 'feed')}>
               FEED Templates
             </button>
             <button onClick={() => { setSelectedTemplate(null); setStep('device') }} style={btn('Skip — Manual Setup')}>
@@ -231,11 +251,14 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
           {templateSource === 'vertical' && (
             <div style={{ ...cardBase }}>
               <p style={{ fontSize: 13, color: 'var(--muted)' }}>
-                Vertical templates from v0.37 will be used. These are pre-built with ISA-5.1 tags, alarms, and dashboards. The wizard will instantiate them with your device configuration.
+                Vertical templates from v0.37 will be used. These are pre-built with ISA-5.1 tags, alarms, and dashboards. They need a Modbus PLC, or Simulation; you give each tag its register address at the end.
               </p>
-              <input value={selectedTemplate || ''} onChange={e => setSelectedTemplate(e.target.value)} placeholder="Template ID (e.g. wastewater-treatment)" style={{
+              <select aria-label="Vertical template" value={selectedTemplate || ''} onChange={e => setSelectedTemplate(e.target.value || null)} style={{
                 padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13, width: 300, marginTop: 8,
-              }} />
+              }}>
+                <option value="">None</option>
+                {(verticalsQ.data?.templates ?? []).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
             </div>
           )}
 
@@ -268,7 +291,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
             <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 16 }}>Device Configuration</div>
             <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '10px 16px', alignItems: 'center' }}>
               <span style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>Protocol</span>
-              <select value={protocol} onChange={e => { setProtocol(e.target.value); const p = protocols.find(p => p.id === e.target.value); if (p) setPort(p.defaultPort) }} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13 }}>
+              <select value={protocol} onChange={e => { setProtocol(e.target.value); const p = protocols.find(p => p.id === e.target.value); if (p) setPort(p.defaultPort); setStation(stations[e.target.value]?.usual ?? '') }} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13 }}>
                 {protocols.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               <span style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>Address</span>
@@ -278,6 +301,10 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
               {protocol === 'modbus' && (<>
                 <span style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>Unit ID</span>
                 <input type="number" value={unitId} onChange={e => setUnitId(parseInt(e.target.value) || 1)} min={0} max={255} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13, width: 80 }} />
+              </>)}
+              {stationField && (<>
+                <label htmlFor="wizard-station" style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>{stationField.label}</label>
+                <input id="wizard-station" inputMode="numeric" value={station} onChange={e => setStation(e.target.value)} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13, width: 120 }} />
               </>)}
             </div>
 
@@ -301,7 +328,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
             <button onClick={() => setStep('template')} style={btn('← Back')}>Back</button>
             {autoScan && protocol === 'modbus'
               ? <button onClick={() => setStep('scan')} style={btn('Next: Scan Settings →', true)}>Next</button>
-              : <button onClick={() => setStep('review')} style={btn('Next: Review →', true)}>Next</button>
+              : <button onClick={() => setStep('review')} disabled={!stationOk} style={btn('Next: Review →', true)}>Next</button>
             }
           </div>
         </>
@@ -325,6 +352,10 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
               <span style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>End Address</span>
               <input type="number" value={endAddr} onChange={e => setEndAddr(parseInt(e.target.value) || 0)} min={0} style={{ padding: '6px 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: 13, width: 100 }} />
             </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, marginTop: 12 }}>
+              <input type="checkbox" checked={includeZero} onChange={e => setIncludeZero(e.target.checked)} />
+              Also add registers that read 0
+            </label>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 12 }}>
               Will scan {endAddr - startAddr + 1} registers on {address}:{port} (unit {unitId})
             </div>
@@ -349,6 +380,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
                   ['Protocol', proto.name],
                   ['Address', `${address}:${port}`],
                   ...(protocol === 'modbus' ? [['Unit ID', String(unitId)]] as [string,string][] : []),
+                  ...(stationField ? [[stationField.label, station]] as [string, string][] : []),
                   ['Auto-Scan', autoScan ? (protocol === 'modbus' ? `Yes (${regArea} ${startAddr}-${endAddr})` : 'Not available for this protocol') : 'No'],
                   ['Dashboard', genDashboard ? 'Yes' : 'No'],
                   ['Alarms', genAlarms ? 'Yes' : 'No'],
@@ -386,7 +418,7 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
                 ['Alarms Created', result.alarms_created, '#3b82f6'],
                 ['Flows Created', result.flows_created, '#8b5cf6'],
                 ['Dashboards', result.screens_created, '#06b6d4'],
-                ['Tags Discovered', result.tags_discovered, '#22c55e'],
+                ['Values Found', result.tags_discovered, '#22c55e'],
               ].map(([label, value, color]) => (
                 <div key={label as string} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, textAlign: 'center' }}>
                   <div style={{ fontSize: 24, fontWeight: 700, color: color as string }}>{value as number}</div>
@@ -418,9 +450,11 @@ export function ProjectWizard({ onClose }: { onClose?: () => void } = {}) {
             )}
           </div>
 
+          <TemplateAddresses deviceId={result.device_id} />
+
           <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
             <button onClick={() => { setStep('industry'); setResult(null); setSelectedTemplate(null) }} style={btn('Create Another')}>Create Another</button>
-            <button onClick={() => window.location.reload()} style={btn('Go to Dashboard →', true)}>Go to Dashboard</button>
+            <button onClick={() => openDashboard(result.screen_id)} style={btn('Go to Dashboard →', true)}>Go to Dashboard</button>
           </div>
         </>
       )}

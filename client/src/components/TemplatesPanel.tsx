@@ -92,7 +92,8 @@ export function TemplatesPanel() {
       )}
       {instantiateM.isSuccess && instantiateM.data && (
         <div style={{ color: '#16a34a', fontSize: 13, fontWeight: 500, marginBottom: 12 }}>
-          Created: {instantiateM.data.tags_created} tags, {instantiateM.data.alarms_created} alarms, {instantiateM.data.flows_created} flows on device "{instantiateM.data.device_id}"
+          Created: {instantiateM.data.tags_created} tags, {instantiateM.data.alarms_created} alarms, {instantiateM.data.flows_created} flows on device "{instantiateM.data.device_id}".
+          {' '}They show values once a Modbus device with that ID is added in the Data Manager and their addresses are entered there.
         </div>
       )}
       {(templatesQ.isLoading || detailQ.isLoading || previewM.isPending || instantiateM.isPending) && (

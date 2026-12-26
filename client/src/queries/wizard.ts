@@ -21,6 +21,8 @@ export interface FeedDetail {
 
 export interface WizardResult {
   success: boolean; device_id: string
+  /** The dashboard to open; null when no screen was made. */
+  screen_id: string | null
   tags_created: number; alarms_created: number; flows_created: number; screens_created: number; tags_discovered: number
   warnings: string[]; next_steps: string[]
 }
@@ -42,7 +44,9 @@ export function useFeedTemplate(id: string | null) {
   })
 }
 
+/** The wizard adds devices, tags and screens, so every cached query is refetched: the new dashboard shows without a reload. */
 export function useWizardCreate() {
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: any) =>
       fetchOk('/api/v1/wizard/create', {
@@ -50,5 +54,6 @@ export function useWizardCreate() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }).then(r => r.json() as Promise<WizardResult>),
+    onSuccess: () => qc.invalidateQueries(),
   })
 }
