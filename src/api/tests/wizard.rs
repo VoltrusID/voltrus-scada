@@ -320,54 +320,152 @@ async fn the_limit_of_one_scan_is_explained() {
     );
 }
 
-#[tokio::test]
-async fn a_template_is_made_without_the_plc_and_says_what_is_missing() {
-    let site = site().await;
-    let mut body = quick_start(1, 0, 99);
+/// Quick Start's body for the wastewater template.
+fn wastewater(port: u16) -> Value {
+    let mut body = quick_start(port, 0, 99);
     body["industry"] = json!("Water/Wastewater");
     body["template_id"] = json!("wastewater_treatment");
     body["instance_counts"] = json!({"n": 2});
-    let (status, made) = site.create(body.clone()).await;
+    body
+}
+
+#[tokio::test]
+async fn a_template_is_made_without_the_plc_and_says_what_is_missing() {
+    let site = site().await;
+    let (status, made) = site.create(wastewater(1)).await;
     assert_eq!(status, StatusCode::OK, "{made}");
     assert_eq!(made["success"], false, "{made}");
-    assert_eq!(made["device_id"], "modbus_water_wastewater");
+    assert_eq!(made["device_id"], "vt_water_wastewater");
     assert!(made["tags_created"].as_u64().unwrap() > 0);
     let warnings = made["warnings"].to_string();
     assert!(warnings.contains("Could not read the PLC"), "{warnings}");
-    assert!(warnings.contains("not linked"), "{warnings}");
+    assert!(warnings.contains("no register address"), "{warnings}");
     let screen = made["screen_id"].as_str().unwrap();
     assert!(site.state.storage.device_exists(screen).await.unwrap());
-    // The PLC's address is kept, so it is polled once it is there.
-    let devices = site.state.storage.list_modbus_devices().await.unwrap();
-    assert_eq!(devices.len(), 1);
+    // The PLC's address is kept, so it is polled once it is there; running
+    // the template again keeps that device.
+    for _ in 0..2 {
+        let devices = site.state.storage.list_modbus_devices().await.unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].id, "vt_water_wastewater");
+        let (status, again) = site.create(wastewater(1)).await;
+        assert_eq!(status, StatusCode::OK, "{again}");
+        assert_eq!(again["tags_created"], 0, "{again}");
+    }
+    // Another PLC gets tags of its own.
+    let (_, other) = site.create(wastewater(2)).await;
+    assert_eq!(other["device_id"], "vt_water_wastewater_2", "{other}");
+    assert!(other["tags_created"].as_u64().unwrap() > 0, "{other}");
+}
 
-    // Another template for the same PLC keeps its device.
-    body["industry"] = json!("Energy");
+#[tokio::test]
+async fn a_template_tag_reads_the_register_named_like_it() {
+    let site = site().await;
+    // 7.0 as a float at offset 10.
+    let port = plc([(10, 0x40E0)], 0..=65535).await;
+    let mut body = wastewater(port);
+    body["device"]["auto_scan"] = json!(false);
     let (status, made) = site.create(body).await;
     assert_eq!(status, StatusCode::OK, "{made}");
-    assert_eq!(made["device_id"], "modbus_water_wastewater");
-    assert_eq!(
+    let (status, body) = site
+        .send(
+            "PUT",
+            "/api/v1/modbus-devices/vt_water_wastewater/registers",
+            Some(json!({"registers": [{
+                "name": "PH-1", "offset": 10, "register_type": "float32", "register_area": "holding", "scale": 1.0
+            }]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(site.live("vt_water_wastewater:PH-1").await, 7.0);
+}
+
+#[tokio::test]
+async fn a_simulated_template_shows_values() {
+    let site = site().await;
+    let mut body = wastewater(0);
+    body["device"]["protocol"] = json!("simulation");
+    let (status, made) = site.create(body).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let sources = site.state.storage.list_data_sources(None).await.unwrap();
+    assert!(!sources.is_empty());
+    let rows = crate::api::data::evaluate_data_sources(&sources, &[], 1000.0);
+    assert!(rows.iter().all(|r| r.value.is_finite()));
+    assert!(
         site.state
             .storage
             .list_modbus_devices()
             .await
             .unwrap()
-            .len(),
-        1
+            .is_empty()
     );
 }
 
 #[tokio::test]
-async fn other_protocols_say_the_device_was_not_connected() {
+async fn what_the_wizard_cannot_do_is_refused_before_anything_is_made() {
     let site = site().await;
-    let mut body = quick_start(4840, 0, 0);
-    body["device"]["protocol"] = json!("opcua");
-    body["device"]["auto_scan"] = json!(false);
-    let (status, made) = site.create(body).await;
-    assert_eq!(status, StatusCode::OK, "{made}");
-    assert_eq!(made["success"], false, "{made}");
-    assert!(
-        made["warnings"].to_string().contains("was not set up"),
-        "{made}"
-    );
+    let mut unknown = wastewater(1);
+    unknown["template_id"] = json!("wastewater-treatment");
+    let mut mixed = wastewater(4840);
+    mixed["device"]["protocol"] = json!("opcua");
+    let mut many = wastewater(1);
+    many["instance_counts"] = json!({"n": 5000});
+    let mut mqtt = quick_start(1883, 0, 0);
+    mqtt["device"]["protocol"] = json!("mqtt");
+    let mut bacnet = quick_start(47808, 0, 0);
+    bacnet["device"]["protocol"] = json!("bacnet");
+    for (body, says) in [
+        (unknown, "no vertical template"),
+        (mixed, "Modbus tags"),
+        (many, "must be 1-"),
+        (mqtt, "cannot connect"),
+        (bacnet, "device instance"),
+    ] {
+        let (status, body) = site.create(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains(says), "{body}");
+        site.assert_empty().await;
+    }
+}
+
+#[tokio::test]
+async fn other_protocols_save_a_device_and_say_whether_it_answers() {
+    let site = site().await;
+    let there = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let open = there.local_addr().unwrap().port();
+    let closed = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    for (protocol, id, list) in [
+        ("opcua", "opcua_1", "/api/v1/opcua/devices"),
+        ("s7", "s7_1", "/api/v1/s7/devices"),
+        ("ethernet_ip", "enip_1", "/api/v1/enip/devices"),
+        ("dnp3", "dnp3_1", "/api/v1/dnp3/devices"),
+        ("bacnet", "bacnet_1", "/api/v1/bacnet/devices"),
+    ] {
+        // BACnet is UDP: there is no port to try.
+        let answers = protocol != "dnp3";
+        let mut body = quick_start(if answers { open } else { closed }, 0, 0);
+        body["industry"] = json!("Energy");
+        body["device"]["protocol"] = json!(protocol);
+        body["device"]["auto_scan"] = json!(false);
+        body["device"]["station"] = json!(3);
+        let (status, made) = site.create(body).await;
+        assert_eq!(status, StatusCode::OK, "{protocol}: {made}");
+        assert_eq!(made["device_id"], id);
+        assert_eq!(made["success"], answers, "{protocol}: {made}");
+        let said = made["warnings"].to_string().contains("Nothing answers");
+        assert_eq!(said, !answers, "{protocol}: {made}");
+        let devices = site.get(list).await.to_string();
+        assert!(
+            devices.contains("energy_127_0_0_1"),
+            "{protocol}: {devices}"
+        );
+        if protocol == "s7" {
+            assert!(devices.contains("\"slot\":3"), "{devices}");
+        }
+    }
+    // No empty screens are left behind.
+    assert!(site.state.storage.list_devices().await.unwrap().is_empty());
 }

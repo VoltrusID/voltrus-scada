@@ -108,8 +108,7 @@ async fn changes_on(
                 ds.device_id == device_id
                     && changes
                         .removed
-                        .iter()
-                        .any(|r| r == crate::api::data::metric_name(&ds.key, &ds.device_id))
+                        .contains(&crate::alarm_eval::cache_ref(ds).1)
             })
             .map(|ds| ds.key)
             .collect();

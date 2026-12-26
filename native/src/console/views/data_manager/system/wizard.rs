@@ -21,7 +21,7 @@ use voltrus_scada_native::api::eng_system::{
     FEED_TEMPLATES_PATH, FeedTemplate, FeedTemplateList, FeedTemplateSummary, INDUSTRIES,
     PROTOCOLS, REGISTER_AREAS, TemplateList, TemplateSource, TemplateSummary, WIZARD_CREATE_PATH,
     WizardConfig, WizardDraft, WizardResult, WizardStep, feed_template_path, quick_start_config,
-    templates_path,
+    station, templates_path,
 };
 use voltrus_scada_native::runtime::{Call, CallKey, Reply};
 use vt_ui::Icon;
@@ -651,10 +651,11 @@ fn pick_protocol(
     collect(console, cx);
     let state = console.state::<State>();
     state.draft.set_protocol(choice.id);
-    let port = state.draft.port.clone();
+    let (port, unit_id) = (state.draft.port.clone(), state.draft.unit_id.clone());
     if let Some(fields) = &state.fields {
-        let field = fields.port.clone();
-        field.update(cx, |field, cx| field.set_text(port, cx));
+        let (port_field, unit_field) = (fields.port.clone(), fields.unit_id.clone());
+        port_field.update(cx, |field, cx| field.set_text(port, cx));
+        unit_field.update(cx, |field, cx| field.set_text(unit_id, cx));
     }
     if !toggle {
         focus_field(console, |fields| &fields.address, window, cx);
@@ -1410,7 +1411,7 @@ fn full(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -
                 chosen: on,
             })
             .collect();
-            let modbus = draft.protocol == "modbus";
+            let station = station(draft.protocol);
             card(&theme)
                 .p(SPACE_8)
                 .gap(SPACE_6)
@@ -1457,8 +1458,8 @@ fn full(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -
                                         .grid_cols(3)
                                         .gap(SPACE_5)
                                         .child(field("Port", port, cx))
-                                        .child(if modbus {
-                                            field("Unit ID", unit_id, cx).into_any_element()
+                                        .child(if let Some((label, _)) = station {
+                                            field(label, unit_id, cx).into_any_element()
                                         } else {
                                             div().into_any_element()
                                         })

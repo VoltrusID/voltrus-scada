@@ -2,16 +2,27 @@ pub mod feed;
 pub mod feed_instantiator;
 pub mod health;
 
-use crate::api::{AppError, AppState, Rejected};
+use crate::api::{AppError, AppState, AuthUser, Rejected};
 use crate::models::ModbusRegisterInput;
 use crate::storage::Storage;
-use crate::vertical_templates::instantiator::Instantiator;
+use crate::vertical_templates::instantiator::{Instantiator, instance_device_id};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// The most tags one scan adds: a dashboard with more is of no use, and each
 /// one is polled and recorded.
 pub const MAX_SCAN_TAGS: usize = 200;
+
+/// The protocols the wizard sets a device up for.
+pub const PROTOCOLS: [&str; 7] = [
+    "modbus",
+    "opcua",
+    "s7",
+    "ethernet_ip",
+    "dnp3",
+    "bacnet",
+    "simulation",
+];
 
 /// Combined wizard configuration — what the user provides through the wizard UI
 #[derive(Debug, Clone, Deserialize)]
@@ -60,7 +71,7 @@ pub struct WizardDeviceConfig {
     /// Device ID (auto-generated if empty)
     pub id: Option<String>,
 
-    /// Protocol: modbus, opcua, s7, ethernet_ip, dnp3, bacnet, mqtt, simulation
+    /// Protocol: modbus, opcua, s7, ethernet_ip, dnp3, bacnet, simulation
     pub protocol: String,
 
     /// IP address or hostname
@@ -73,6 +84,11 @@ pub struct WizardDeviceConfig {
     /// Modbus unit ID (only for Modbus)
     #[serde(default)]
     pub unit_id: u8,
+
+    /// The number other protocols need: the S7 slot, the DNP3 outstation
+    /// address or the BACnet device instance
+    #[serde(default)]
+    pub station: Option<u32>,
 
     /// Scan: whether to auto-discover tags on this device
     pub auto_scan: bool,
@@ -145,6 +161,9 @@ pub struct Discovery {
     zeros: usize,
     /// The device that already polls this PLC: kept as it is.
     existing: Option<String>,
+    /// The name of the vertical template's instance; its tags read from the
+    /// Modbus device [`instance_device_id`] of it.
+    instance: Option<String>,
     /// Why there is nothing to add, when the project is set up anyway.
     problem: Option<String>,
 }
@@ -161,55 +180,120 @@ fn refused(status: axum::http::StatusCode, message: String) -> AppError {
 /// what is missing.
 pub async fn discover(storage: &Storage, config: &WizardConfig) -> Result<Discovery, AppError> {
     let device = &config.device;
-    if device.protocol != "modbus" {
-        return Ok(Discovery::default());
+    let protocol = device.protocol.as_str();
+    if !PROTOCOLS.contains(&protocol) {
+        return Err(AppError::bad_request(format!(
+            "The wizard cannot connect '{protocol}' devices. It connects {}.",
+            PROTOCOLS.join(", ")
+        )));
     }
-    if device.address.parse::<std::net::Ipv4Addr>().is_err() {
+    let vertical = vertical_template(config)?;
+    if vertical.is_some() && !matches!(protocol, "modbus" | "simulation") {
+        return Err(AppError::bad_request(format!(
+            "The tags of a vertical template are Modbus tags and cannot be read from a {protocol} device. Leave the template out, or choose Modbus or Simulation."
+        )));
+    }
+    if protocol == "modbus" && device.address.parse::<std::net::Ipv4Addr>().is_err() {
         return Err(AppError::bad_request(format!(
             "'{}' is not an IPv4 address, e.g. 192.168.1.100",
             device.address
         )));
     }
-    match explicit_id(config) {
-        Some(id) => {
-            if storage.get_modbus_device(id).await?.is_some() || storage.device_exists(id).await? {
+    let devices = storage.list_modbus_devices().await?;
+    let same_plc = |d: &&crate::models::ModbusDevice| {
+        protocol == "modbus"
+            && d.ip == device.address
+            && d.port == device.port
+            && d.unit_id == device.unit_id
+    };
+
+    let mut discovery = Discovery::default();
+    if let Some(template) = vertical {
+        // The template's tags read from one PLC: for another one, the
+        // project gets the next free name.
+        let base = explicit_id(config)
+            .or(industry(config))
+            .unwrap_or("Project")
+            .replace('/', " ");
+        let mut name = base.clone();
+        let mut n = 1;
+        let taken = loop {
+            let id = instance_device_id(&name);
+            match devices.iter().find(|d| d.id == id) {
+                Some(d) if !same_plc(&d) => {
+                    n += 1;
+                    name = format!("{base} {n}");
+                }
+                found => break found,
+            }
+        };
+        Instantiator::new(
+            storage,
+            template,
+            name.clone(),
+            config.instance_counts.clone(),
+        )
+        .check_limits()
+        .map_err(AppError::bad_request)?;
+        discovery.instance = Some(name);
+        discovery.existing = taken.map(|d| d.id.clone());
+    } else if protocol == "modbus" {
+        if let Some(id) = explicit_id(config) {
+            if devices.iter().any(|d| d.id == id) || storage.device_exists(id).await? {
                 return Err(AppError::conflict(format!(
                     "There is already a device or screen '{id}'. Choose another device ID."
                 )));
             }
-        }
-        None => {
-            let same = storage.list_modbus_devices().await?.into_iter().find(|d| {
-                d.ip == device.address && d.port == device.port && d.unit_id == device.unit_id
-            });
-            if let Some(d) = same {
-                // Another template for the same PLC: nothing to add to the device.
-                if config.template_id.is_some() {
-                    return Ok(Discovery {
-                        existing: Some(d.id),
-                        ..Discovery::default()
-                    });
-                }
+        } else if let Some(d) = devices.iter().find(same_plc) {
+            // A FEED template for the same PLC: nothing to add to the device.
+            if config.template_id.is_none() {
                 return Err(AppError::conflict(format!(
                     "This PLC is already set up as '{}' ({}). Add registers to it in the Data Manager, or delete it there first.",
                     d.name, d.id
                 )));
             }
+            discovery.existing = Some(d.id.clone());
         }
     }
-    if !device.auto_scan {
-        return Ok(Discovery::default());
+    if protocol != "modbus" || !device.auto_scan || discovery.existing.is_some() {
+        return Ok(discovery);
     }
     match scan(device).await {
-        Ok(discovery) => Ok(discovery),
-        Err(Rejected(_, problem)) if config.template_id.is_some() => Ok(Discovery {
-            problem: Some(problem),
-            ..Discovery::default()
-        }),
+        Ok(scanned) => {
+            discovery.found = scanned.found;
+            discovery.zeros = scanned.zeros;
+        }
+        Err(Rejected(_, problem)) if config.template_id.is_some() => {
+            discovery.problem = Some(problem);
+        }
         Err(Rejected(status, problem)) => {
-            Err(refused(status, format!("{problem} Nothing was set up.")))
+            return Err(refused(status, format!("{problem} Nothing was set up.")));
         }
     }
+    Ok(discovery)
+}
+
+/// The vertical template the wizard was given, if any.
+fn vertical_template(
+    config: &WizardConfig,
+) -> Result<Option<crate::vertical_templates::definitions::VerticalTemplate>, AppError> {
+    let Some(id) = config.template_id.as_deref() else {
+        return Ok(None);
+    };
+    if config.template_source.as_deref().unwrap_or("vertical") != "vertical" {
+        return Ok(None);
+    }
+    crate::vertical_templates::definitions::get_template(id)
+        .map(Some)
+        .ok_or_else(|| AppError::bad_request(format!("There is no vertical template '{id}'.")))
+}
+
+fn industry(config: &WizardConfig) -> Option<&str> {
+    config
+        .industry
+        .as_deref()
+        .map(str::trim)
+        .filter(|i| !i.is_empty())
 }
 
 async fn scan(device: &WizardDeviceConfig) -> Result<Discovery, Rejected> {
@@ -395,7 +479,7 @@ async fn create_scan_tags(
 /// Execute the project creation wizard with what [`discover`] found.
 pub async fn execute_wizard(
     state: &AppState,
-    username: &str,
+    user: &AuthUser,
     config: WizardConfig,
     discovery: Discovery,
 ) -> Result<WizardResult, AppError> {
@@ -411,11 +495,7 @@ pub async fn execute_wizard(
 
     // 1. The device
     let protocol = config.device.protocol.as_str();
-    let industry = config
-        .industry
-        .as_deref()
-        .map(str::trim)
-        .filter(|i| !i.is_empty());
+    let industry = industry(&config);
     let device_name = match industry {
         Some(industry) => format!("{industry} — {}", protocol.to_uppercase()),
         None if protocol == "modbus" => format!("Modbus {}", config.device.address),
@@ -434,9 +514,10 @@ pub async fn execute_wizard(
         ));
         (id, device_name)
     } else if protocol == "modbus" {
-        let (id, name) = match explicit_id(&config) {
-            Some(id) => (id.to_string(), device_name),
-            None => free_id(storage, &default_id, &device_name).await?,
+        let (id, name) = match (&discovery.instance, explicit_id(&config)) {
+            (Some(instance), _) => (instance_device_id(instance), device_name),
+            (None, Some(id)) => (id.to_string(), device_name),
+            (None, None) => free_id(storage, &default_id, &device_name).await?,
         };
         if found.len() > MAX_SCAN_TAGS {
             warnings.push(format!(
@@ -447,7 +528,7 @@ pub async fn execute_wizard(
         let registers: Vec<_> = found.iter().map(|f| f.register.clone()).collect();
         crate::api::modbus_devices::add_modbus_device(
             state,
-            username,
+            &user.username,
             &id,
             &name,
             &config.device.address,
@@ -459,21 +540,32 @@ pub async fn execute_wizard(
         )
         .await?;
         (id, name)
-    } else {
-        // The other protocols need more than an address (tags, security,
-        // rack and slot): the wizard only makes a screen for them.
+    } else if protocol == "simulation" {
         let id = explicit_id(&config).unwrap_or(&default_id).to_string();
         if !storage.device_exists(&id).await? {
             storage.create_device(&id, &device_name, 0).await?;
         }
-        if protocol != "simulation" {
-            success = false;
-            warnings.push(format!(
-                "The connection to {}:{} was not set up: the wizard connects Modbus devices only. Add the {protocol} device in the Data Manager.",
-                config.device.address, config.device.port
-            ));
-        }
         (id, device_name)
+    } else {
+        let name = match explicit_id(&config) {
+            Some(id) => id.to_string(),
+            None => slug(&format!(
+                "{} {}",
+                industry.unwrap_or(protocol),
+                config.device.address
+            )),
+        };
+        let device =
+            crate::api::wizard::add_protocol_device(state, user, &name, &config.device).await?;
+        if let Some(problem) = device.problem {
+            success = false;
+            warnings.push(problem);
+        }
+        next_steps.push(format!(
+            "The {} device '{name}' is saved. Add its tags in the Data Manager and start it there: it is read from then on.",
+            device.protocol
+        ));
+        (device.id, name)
     };
 
     // 2. Instantiate template if provided
@@ -481,38 +573,48 @@ pub async fn execute_wizard(
         let source = config.template_source.as_deref().unwrap_or("vertical");
 
         if source == "vertical" {
-            // Use v0.37 vertical template instantiator
-            if let Some(template) =
-                crate::vertical_templates::definitions::get_template(template_id)
-            {
+            if let Some(template) = vertical_template(&config)? {
                 let template_name = template.name.clone();
-                let instantiator = Instantiator::new(
-                    storage,
-                    template,
-                    config.industry.clone().unwrap_or_else(|| "Project".into()),
-                    config.instance_counts.clone(),
-                );
+                let instance = discovery.instance.unwrap_or_else(|| "Project".into());
+                let instantiator =
+                    Instantiator::new(storage, template, instance, config.instance_counts.clone());
                 let result = instantiator.instantiate().await?;
                 tags_created = result.tags_created as u32;
                 alarms_created = result.alarms_created as u32;
                 flows_created = result.flows_created as u32;
                 screen_id = Some(result.screen_id);
-                success = false;
-                warnings.push(format!(
-                    "The tags of '{template_name}' are not linked to a device yet and show no value: a template does not know your PLC's register addresses."
-                ));
 
                 if tags_created == 0 {
                     warnings.push(format!(
-                        "Template '{}' instantiated but created 0 tags. Tags may already exist.",
-                        template_name
+                        "Template '{template_name}' instantiated but created 0 tags. Tags may already exist."
                     ));
                 }
-            } else {
-                warnings.push(format!(
-                    "Template '{}' not found — skipping template instantiation",
-                    template_id
-                ));
+                let tags: Vec<_> = storage
+                    .list_data_sources(None)
+                    .await?
+                    .into_iter()
+                    .filter(|ds| ds.device_id == result.device_id && ds.source_type == "modbus")
+                    .collect();
+                if protocol == "simulation" {
+                    for ds in tags {
+                        let as_simulated = serde_json::json!({"source_type": "simulation"});
+                        storage.update_data_source(ds.id, &as_simulated).await?;
+                    }
+                } else {
+                    let registers = storage.list_modbus_registers(&result.device_id).await?;
+                    let unlinked = tags
+                        .iter()
+                        .filter_map(crate::alarm_eval::cache_location)
+                        .filter(|(_, metric)| !registers.iter().any(|r| r.name == *metric))
+                        .count();
+                    if unlinked > 0 {
+                        success = false;
+                        warnings.push(format!(
+                            "{unlinked} tags of '{template_name}' have no register address yet and show no value: a template does not know your PLC's addresses. Enter them here, or later on device '{}' in the Data Manager under Modbus.",
+                            result.device_id
+                        ));
+                    }
+                }
             }
         } else if source == "feed" {
             // FEED template instantiation — creates tags, alarms, and dashboard from I/O list
@@ -548,7 +650,7 @@ pub async fn execute_wizard(
                 ));
             }
         }
-    } else if !config.device.auto_scan {
+    } else if !config.device.auto_scan && matches!(protocol, "modbus" | "simulation") {
         warnings.push("No template selected and auto-scan disabled. Device will be created empty — add tags manually or re-run with a template.".into());
     }
 
@@ -561,10 +663,13 @@ pub async fn execute_wizard(
         let ids = create_scan_tags(storage, &device_id, &found).await?;
         tags_created += ids.len() as u32;
         if config.generate_dashboard {
-            let order = storage.max_device_sort_order().await? + 1;
-            storage
-                .create_device(&device_id, &device_name, order)
-                .await?;
+            // A template's instance has its screen already.
+            if !storage.device_exists(&device_id).await? {
+                let order = storage.max_device_sort_order().await? + 1;
+                storage
+                    .create_device(&device_id, &device_name, order)
+                    .await?;
+            }
             for (i, id) in ids.iter().enumerate() {
                 storage
                     .add_screen_data_source(&device_id, *id, i as i64)

@@ -9,6 +9,11 @@ pub const MAX_INSTANCE_COUNT: u32 = 100;
 /// Largest number of tags one template may expand to.
 pub const MAX_EXPANDED_TAGS: usize = 2000;
 
+/// The device id of the instance named `name`.
+pub fn instance_device_id(name: &str) -> String {
+    format!("vt_{}", name.to_lowercase().replace(' ', "_"))
+}
+
 /// Instantiate a vertical template into the database.
 /// Creates devices, data sources (tags), alarm configs, screen, and flow rules.
 pub struct Instantiator<'a> {
@@ -273,7 +278,7 @@ impl<'a> Instantiator<'a> {
     }
 
     fn device_id(&self) -> String {
-        format!("vt_{}", self.instance_name.to_lowercase().replace(' ', "_"))
+        instance_device_id(&self.instance_name)
     }
 
     /// Expand tag name patterns like "PMP{n}_RUN" into concrete tag names
