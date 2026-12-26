@@ -1,0 +1,10 @@
+# Windows (MSVC): link Microsoft's C runtime into the binaries. By default they
+# need VCRUNTIME140.dll, which a clean Windows doesn't have, so the installed
+# programs would not start there. native/scripts/check-windows-imports.py checks
+# the binaries that go into the installer.
+# A RUSTFLAGS environment variable replaces these flags; to add flags for a
+# Windows build, set CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS instead.
+# Cargo reads this file from the working directory, not from --manifest-path:
+# a build started outside this repository needs its own copy.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

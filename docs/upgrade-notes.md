@@ -37,6 +37,39 @@ page is where such changes are written down. Newest release first.
        curl -s -X DELETE -H "X-API-Key: $KEY" "$URL/api/v1/data-sources/$id"; done
      ```
   3. Run Quick Start again.
+* **Vertical template tags can be linked to a PLC.** The tags a vertical
+  template makes (`vt_<name>:PH-1`) never got a value. They now read the
+  register with the tag's name (`PH-1`) of the Modbus device with their device
+  ID (`vt_<name>`). The Full Wizard saves the PLC as that device and asks for
+  each tag's register address; Data Manager > Modbus asks for the ones still
+  missing. With protocol Simulation the tags are simulated. **Action** for
+  template tags made before: add a Modbus device with the ID the tags have as
+  device, then enter their addresses there.
+* **The Full Wizard connects the other protocols too.** OPC UA, Siemens S7,
+  EtherNet/IP, DNP3 and BACnet were only a screen name. The wizard now saves
+  the device and says whether its port answers; add its tags in the Data
+  Manager. MQTT is no longer offered: devices publish to Voltrus's own broker,
+  there is no MQTT device to connect.
+
+## v0.74.5
+
+The Windows installer works on a PC without Microsoft's Visual C++ runtime.
+v0.74.4 was tagged but never published, so this release also brings the
+changes listed under v0.74.4.
+
+* **Windows installer on a clean PC.** `voltrus.exe` and `voltrus-native.exe`
+  from the installer needed `VCRUNTIME140.dll`, which Windows does not
+  include. Without it neither program started, and Setup ended with "this
+  computer could not be set up as a station (voltrus station init failed)".
+  The runtime is now built into both programs. **Action** if Setup failed
+  that way: run the new Setup; it sets the station up. A Visual C++ runtime
+  installed by hand as a workaround is no longer needed by Voltrus. The
+  Windows zip never had this problem.
+* **Building the installer yourself** now needs Python 3:
+  `native/scripts/installer-windows.ps1` refuses programs that need the
+  Visual C++ runtime. The static runtime is set in `.cargo/config.toml`,
+  which a `RUSTFLAGS` environment variable replaces; add flags with
+  `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS` instead.
 
 ## v0.74.4
 

@@ -1,7 +1,9 @@
 # Build the Windows installer (Inno Setup) from release binaries: the console
 # and the server, installed as a local station (native/packaging/windows/
 # voltrus-scada.iss). Installs or upgrades Inno Setup with Chocolatey when
-# ISCC 6.3 or later is not on the machine. Writes the installer's path to the
+# ISCC 6.3 or later is not on the machine. Needs Python 3: refuses binaries
+# that need the Visual C++ runtime (check-windows-imports.py), which a clean
+# Windows doesn't have. Writes the installer's path to the
 # pipeline (everything else goes to the host).
 # Usage: native/scripts/installer-windows.ps1 [-BinDir target/release] [-Out dist]
 #          [-Version x.y.z (default: the server's version in Cargo.toml)]
@@ -22,6 +24,10 @@ $BinDir = (Resolve-Path $BinDir).Path
 foreach ($exe in 'voltrus-native.exe', 'voltrus.exe') {
     if (-not (Test-Path (Join-Path $BinDir $exe))) { throw "$exe is not in ${BinDir}: build the release first" }
 }
+# Here, not in a workflow, so every build that uses this packaging is checked.
+python (Join-Path $PSScriptRoot 'check-windows-imports.py') `
+    (Join-Path $BinDir 'voltrus-native.exe') (Join-Path $BinDir 'voltrus.exe') | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "check-windows-imports.py failed ($LASTEXITCODE): see above" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
