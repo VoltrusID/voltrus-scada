@@ -15,6 +15,7 @@ import { DataPoint } from './types'
 import { toHexColor } from './styles'
 import { bandPoints } from './historyQuery'
 import { MinMaxBand } from './minMaxBand'
+import { TICK_MARK_CHARS, localCrosshairTime, localTickMark } from './chartTime'
 import { axisDecimals, axisLabel, overlayScales } from './trend/overlayAxes'
 
 export interface OverlaySeries {
@@ -165,7 +166,10 @@ export function TvDetailChart({
         borderColor: '#27272a',
         scaleMargins: { top: 0.1, bottom: 0.1 },
       },
+      localization: { timeFormatter: localCrosshairTime },
       timeScale: {
+        tickMarkFormatter: localTickMark,
+        tickMarkMaxCharacterLength: TICK_MARK_CHARS,
         borderColor: '#27272a',
         timeVisible: true,
         secondsVisible: true,

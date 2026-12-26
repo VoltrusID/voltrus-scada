@@ -29,6 +29,8 @@ page is where such changes are written down. Newest release first.
   `api` tag was used to show a fixed number: change its type to `none`.
 * A tag's detail page shows "no data" until the first reading, no longer the
   tag's base value as `NORMAL`.
+* The trend chart on that page labels its time axis in the browser's time
+  zone (it was UTC). Editing a note no longer moves it by the UTC offset.
 
 ## v0.74.4
 
