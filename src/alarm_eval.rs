@@ -192,10 +192,11 @@ impl TagConfigs {
 /// Whether tags of this `source_type` are read from a device by a poller,
 /// as opposed to simulated or pushed through the API.
 pub fn is_device_source_type(source_type: &str) -> bool {
-    matches!(
-        source_type,
-        "modbus" | "s7" | "opcua" | "enip" | "ethernet_ip" | "iec104" | INTERNAL
-    )
+    crate::voltrus_plc::is_source_type(source_type)
+        || matches!(
+            source_type,
+            "modbus" | "s7" | "opcua" | "enip" | "ethernet_ip" | "iec104" | INTERNAL
+        )
 }
 
 /// The source type of an internal tag: a tag with no device behind it, whose
@@ -225,6 +226,10 @@ fn protocol_prefix(source_type: &str) -> Option<&'static str> {
 /// `source_config.tag` (written when the tag is created, backfilled at start),
 /// else what follows the first `:` of the key `[s7_]<device name>:<tag name>`,
 /// else the whole key (a tag made through the generic API).
+///
+/// The Voltrus PLC poller fills the cache under the bare device id, with the
+/// metric the tag's `source_config.tag` names (see
+/// `storage::schema::voltrus_plc_refs`), else the variable in its key.
 pub fn cache_location(ds: &DataSource) -> Option<(String, String)> {
     cache_location_with(ds, &TagConfig::of(ds))
 }
@@ -242,6 +247,13 @@ fn cache_location_with(ds: &DataSource, config: &TagConfig) -> Option<(String, S
             .and_then(|rest| rest.strip_prefix(':'))
             .unwrap_or_else(|| crate::api::data::metric_name(&ds.key, &ds.device_id));
         return Some((ds.device_id.clone(), metric.to_string()));
+    }
+    if crate::voltrus_plc::is_source_type(&ds.source_type) {
+        let metric = config.tag.clone().unwrap_or_else(|| {
+            let bare = crate::api::data::metric_name(&ds.key, &ds.device_id);
+            bare.split_once(':').map_or(bare, |(_, v)| v).to_string()
+        });
+        return Some((ds.device_id.clone(), metric));
     }
     let prefix = format!("{}_", protocol_prefix(&ds.source_type)?);
     let device = if ds.device_id.starts_with(&prefix) {

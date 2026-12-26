@@ -67,6 +67,7 @@ mod traffic;
 mod ui_preferences;
 mod users;
 mod vertical_templates;
+mod voltrus_plc;
 #[cfg(feature = "modbus")]
 mod wizard;
 
