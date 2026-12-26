@@ -35,8 +35,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .cargo/config.toml
       - native/packaging/**
       - native/scripts/installer-windows.ps1
+      - native/scripts/check-windows-imports.py
       - native/scripts/station-windows.ps1
   workflow_dispatch:
 
@@ -284,7 +286,8 @@ jobs:
   # Windows as a local station: the console and the server (with the web
   # client embedded) in one Inno Setup installer that runs the server as the
   # VoltrusSCADA service (native/packaging/windows/voltrus-scada.iss). Built
-  # with MSVC on Windows; the installer is not code-signed.
+  # with MSVC on Windows, the C runtime linked in (.cargo/config.toml; the
+  # installer script checks it); the installer is not code-signed.
   native-windows:
     name: native-windows-x86_64
     needs: client

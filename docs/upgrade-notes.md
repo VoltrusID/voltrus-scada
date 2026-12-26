@@ -4,6 +4,26 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.74.5
+
+The Windows installer works on a PC without Microsoft's Visual C++ runtime.
+v0.74.4 was tagged but never published, so this release also brings the
+changes listed under v0.74.4.
+
+* **Windows installer on a clean PC.** `voltrus.exe` and `voltrus-native.exe`
+  from the installer needed `VCRUNTIME140.dll`, which Windows does not
+  include. Without it neither program started, and Setup ended with "this
+  computer could not be set up as a station (voltrus station init failed)".
+  The runtime is now built into both programs. **Action** if Setup failed
+  that way: run the new Setup; it sets the station up. A Visual C++ runtime
+  installed by hand as a workaround is no longer needed by Voltrus. The
+  Windows zip never had this problem.
+* **Building the installer yourself** now needs Python 3:
+  `native/scripts/installer-windows.ps1` refuses programs that need the
+  Visual C++ runtime. The static runtime is set in `.cargo/config.toml`,
+  which a `RUSTFLAGS` environment variable replaces; add flags with
+  `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS` instead.
+
 ## v0.74.4
 
 Nothing needs action for most sites. Two fixes for what a site keeps after a

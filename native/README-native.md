@@ -573,7 +573,10 @@ cargo build --release -p voltrus-scada-native -p voltrus
 .\target\release\voltrus-native.exe
 ```
 
-Builds with the MSVC toolchain (`x86_64-pc-windows-msvc`); CI builds,
+Builds with the MSVC toolchain (`x86_64-pc-windows-msvc`) and links the C
+runtime statically (`.cargo/config.toml`), because a clean Windows has no
+`VCRUNTIME140.dll`. A `RUSTFLAGS` environment variable replaces that setting;
+the installer script (which needs Python 3) refuses binaries built without it. CI builds,
 lints and tests it on `windows-2025` and runs `native/scripts/smoke-windows.ps1`.
 A release build is a windowed program (no console window opens beside it);
 run it with redirected output (`Start-Process -RedirectStandardError …`) to

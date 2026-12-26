@@ -19,6 +19,7 @@ on:
       - scenarios/solar-farm/**
       - Cargo.toml
       - Cargo.lock
+      - .cargo/config.toml
       - .github/workflows/native.yml
       # The Designer's web code the native port is checked against, and
       # the symbol library both draw.
@@ -36,6 +37,7 @@ on:
       - scenarios/solar-farm/**
       - Cargo.toml
       - Cargo.lock
+      - .cargo/config.toml
       - .github/workflows/native.yml
       # The Designer's web code the native port is checked against, and
       # the symbol library both draw.
@@ -340,7 +342,9 @@ jobs:
     timeout-minutes: 120
     env:
       # Lints the code only Windows compiles (cfg(windows), the service).
-      RUSTFLAGS: -D warnings
+      # Not RUSTFLAGS: that would replace the flags in .cargo/config.toml (the
+      # static C runtime); these are added to them.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -D warnings
     defaults:
       run:
         shell: pwsh
