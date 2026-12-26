@@ -56,7 +56,8 @@ async function open(lang = 'en') {
   await context.addInitScript(() => localStorage.setItem('voltrus-theme', 'dark'))
   const page = await context.newPage()
   page.on('pageerror', e => errors.push(String(e)))
-  await page.goto(BASE)
+  // The sign-in page's help depends on this answer: a check that it is absent must come after it.
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/v1/auth/providers')), page.goto(BASE)])
   return page
 }
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }) }
@@ -101,7 +102,7 @@ try {
   step('once the password is chosen, the sign-in help is gone')
   const visitor = await open()
   await visitor.locator('#login-username').waitFor()
-  await visitor.waitForLoadState('networkidle')
+  await visitor.waitForTimeout(500)
   assert.equal(await visitor.getByText('First time here?').count(), 0)
 
   step('an operator is told whom to ask')

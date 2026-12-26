@@ -287,8 +287,8 @@ begin
   Text := 'To add devices and screens, open ' + StationUrl + ' in a web browser and sign in as admin.';
   PasswordFile := StationDir + '\initial-admin-password';
   if FileExists(PasswordFile) then
-    Text := Text + ' The generated password is in this file; open it with Notepad run as administrator:' +
-      #13#10 + PasswordFile;
+    Text := Text + ' The generated password is in this file; open it with Notepad run as administrator:' + #13#10 +
+      PasswordFile;
   WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + Text;
   WizardForm.IncTopDecHeight(WizardForm.RunList, WizardForm.AdjustLabelHeight(WizardForm.FinishedLabel));
 end;
