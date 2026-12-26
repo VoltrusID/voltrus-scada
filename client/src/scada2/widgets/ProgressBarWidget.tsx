@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const ProgressBarWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
@@ -16,7 +17,8 @@ const ProgressBarWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
 
@@ -75,7 +77,7 @@ const ProgressBarWidget: React.FC<WidgetProps> = (props) => {
 
           <text x={barX + barW / 2} y={barY + barH + 16}
             textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--fg)">
-            {data?.value !== undefined ? value.toFixed(decimals) : '--'}
+            {shown != null ? value.toFixed(decimals) : '--'}
           </text>
           {unit && (
             <text x={barX + barW / 2} y={barY + barH + 28}
@@ -130,7 +132,7 @@ const ProgressBarWidget: React.FC<WidgetProps> = (props) => {
 
         <text x={barX + barW / 2} y={barY + barH / 2 + 4}
           textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--fg)">
-          {data?.value !== undefined ? `${value.toFixed(decimals)} ${unit}` : '--'}
+          {shown != null ? `${value.toFixed(decimals)} ${unit}` : '--'}
         </text>
       </svg>
     </div>

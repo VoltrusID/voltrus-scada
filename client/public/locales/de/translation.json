@@ -71,7 +71,14 @@
     "changeFailed": "Passwort konnte nicht geändert werden",
     "strengthWeak": "Schwach",
     "strengthGood": "Gut",
-    "strengthStrong": "Stark"
+    "strengthStrong": "Stark",
+    "firstSignIn": {
+      "title": "Zum ersten Mal hier?",
+      "signIn": "Melden Sie sich als {{user}} mit dem bei der Einrichtung erzeugten Passwort an. Danach legen Sie Ihr eigenes fest.",
+      "windows": "Um es zu lesen, starten Sie den Editor (Notepad) als Administrator, wählen Sie Datei > Öffnen und fügen Sie diesen Pfad ein:",
+      "macos": "Es steht in dieser Datei auf diesem Computer:",
+      "dataFolder": "Es steht in der Datei {{file}} im selben Ordner wie die Datenbank des Servers."
+    }
   },
   "nav": {
     "live": "Live",
@@ -102,7 +109,17 @@
     "deleteScreenConfirm": "Bildschirm \"{{name}}\" löschen? Dies kann nicht rückgängig gemacht werden.",
     "renameScreen": "Bildschirm umbenennen",
     "autoArrange": "Auto-Anordnung",
-    "addSource": "Quelle hinzufügen"
+    "addSource": "Quelle hinzufügen",
+    "empty": {
+      "noTagsTitle": "Noch keine Geräte",
+      "noTagsConfigure": "Verbinden Sie eine SPS oder ein Messgerät, um die Live-Werte hier zu sehen. Quick Start findet die Werte eines Modbus-TCP-Geräts und erstellt ein Dashboard. Bei anderen Protokollen fügen Sie das Gerät selbst hinzu.",
+      "noTagsReadOnly": "Live-Werte erscheinen hier, sobald ein Gerät verbunden ist. Ihr Konto kann keine Geräte hinzufügen: Bitten Sie einen Administrator, sich anzumelden und eines einzurichten.",
+      "screenTitle": "Dieser Bildschirm ist noch leer",
+      "screenConfigure": "Dieser Bildschirm hat keine Tags in den Ansichten Grid und Canvas. Fügen Sie die Tags hinzu, die Sie hier sehen möchten.",
+      "screenReadOnly": "Dieser Bildschirm hat keine Tags in den Ansichten Grid und Canvas. Ein Administrator kann sie hinzufügen.",
+      "quickStart": "Quick Start",
+      "addDevice": "Gerät hinzufügen"
+    }
   },
   "alarms": {
     "title": "Alarme",

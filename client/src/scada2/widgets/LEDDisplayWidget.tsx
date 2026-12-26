@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 import { ledSegmentLines } from './ledSegments'
 
 const SEGMENTS: Record<string, [boolean, boolean, boolean, boolean, boolean, boolean, boolean]> = {
@@ -30,9 +31,10 @@ const LEDDisplayWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
 
-  const text = data?.value !== undefined ? value.toFixed(decimals) : '--'
+  const text = shown != null ? value.toFixed(decimals) : '--'
 
   const renderDigit = (char: string, idx: number) => {
     const segs = SEGMENTS[char] ?? SEGMENTS[' ']!

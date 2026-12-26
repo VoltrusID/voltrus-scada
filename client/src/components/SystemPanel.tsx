@@ -15,11 +15,15 @@ type SystemTab = 'overview' | 'docs' | 'templates' | 'config' | 'wizard' | 'heal
 
 interface Props {
   systemInfo: SystemInfo | null | undefined
+  /** Section to open first (URL `tab`, e.g. /system?tab=wizard). */
+  initialTab?: string
 }
 
-export function SystemPanel({ systemInfo }: Props) {
+const LINKED_TABS: readonly SystemTab[] = ['docs', 'templates', 'wizard', 'health', 'storage', 'config', 'tools']
+
+export function SystemPanel({ systemInfo, initialTab }: Props) {
   const { t } = useTranslation()
-  const [tab, setTab] = useState<SystemTab>('overview')
+  const [tab, setTab] = useState<SystemTab>(() => LINKED_TABS.find(id => id === initialTab) ?? 'overview')
 
   const { isAdmin } = useRole()
   // SMTP settings hold the mail password: admins only.

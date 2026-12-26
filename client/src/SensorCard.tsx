@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react'
-import { SensorConfig, SOURCE_CATEGORY } from './types'
+import { SensorConfig, SensorData, SOURCE_CATEGORY } from './types'
 import { Chart } from './Chart'
-import { valueStyle, framesWidget } from './valueStyle'
+import { valueStyle, framesWidget, shownValue } from './valueStyle'
 import { openTrend } from './trend/TrendPopup'
 import { parseConfig } from './styles'
 import { useSensorDisplayValue, useChartValues } from './store/dashboardStore'
@@ -61,7 +61,8 @@ export const SensorCard = React.memo(function SensorCard({
   const vs = valueStyle(cv);
   const st = vs.state === 'normal' ? 'normal' : vs.label.toLowerCase();
   const stateColor = vs.color ?? 'var(--ok)';
-  const stateTint = vs.tint ?? 'color-mix(in srgb, var(--ok) 12%, transparent)';
+  // Offline and no data have no tint of their own; the green one is for a normal value only.
+  const stateTint = vs.tint ?? `color-mix(in srgb, ${stateColor} 12%, transparent)`;
   const ct = s.chart_type || 'sparkline';
   const hideStatus = ct === 'image' || ct === 'text';
   const isCompact = isSmall && !hideStatus;
@@ -220,7 +221,7 @@ export const SensorCard = React.memo(function SensorCard({
           sensor={s}
           mode={mode}
           paused={offScreen}
-          simulated={cv?.simulated}
+          current={cv}
         />
       </div>
     </div>
@@ -238,19 +239,27 @@ export const SensorCard = React.memo(function SensorCard({
   return true
 })
 
-/** The card's chart, subscribed to the tag's points itself so a new sample redraws only the chart. */
-const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, simulated }: {
+/**
+ * The card's chart, subscribed to the tag's points itself so a new sample redraws only the chart.
+ * Its figure follows the card's reading: while the tag is offline or was never read there is none,
+ * in history too, as the card says OFFLINE above it.
+ */
+const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, current }: {
   sensor: SensorConfig
   mode: Props['mode']
   paused: boolean
-  simulated: boolean | undefined
+  current: SensorData | undefined
 }) {
   const data = useChartValues(s.id, mode === 'history' ? 'history' : 'live', paused)
+  const live = shownValue(current)
+  const vs = valueStyle(current)
   const config = parseConfig(s.source_config) as Record<string, string>
   return (
     <Chart
       chartType={s.chart_type || 'sparkline'}
       data={data}
+      value={live !== null && mode === 'history' ? undefined : live}
+      valueColor={mode !== 'history' && vs.state !== 'normal' ? vs.color : undefined}
       color={s.color}
       warn={s.warn_val}
       crit={s.crit_val}
@@ -260,7 +269,7 @@ const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, simul
       unit={s.unit}
       imageUrl={config.image_url}
       textContent={config.text_content}
-      simulated={simulated}
+      simulated={current?.simulated}
     />
   )
 })

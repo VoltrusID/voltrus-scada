@@ -71,7 +71,14 @@
     "changeFailed": "Failed to change password",
     "strengthWeak": "Weak",
     "strengthGood": "Good",
-    "strengthStrong": "Strong"
+    "strengthStrong": "Strong",
+    "firstSignIn": {
+      "title": "First time here?",
+      "signIn": "Sign in as {{user}} with the password generated during setup. You then choose your own.",
+      "windows": "To read it, run Notepad as administrator, choose File > Open and paste this path:",
+      "macos": "It is in this file on this computer:",
+      "dataFolder": "It is in the file {{file}}, in the same folder as the server's database."
+    }
   },
   "nav": {
     "live": "Live",
@@ -102,7 +109,17 @@
     "deleteScreenConfirm": "Delete screen \"{{name}}\"? This cannot be undone.",
     "renameScreen": "Rename Screen",
     "autoArrange": "Auto Arrange",
-    "addSource": "Add Source"
+    "addSource": "Add Source",
+    "empty": {
+      "noTagsTitle": "No devices yet",
+      "noTagsConfigure": "Connect a PLC or meter to see its live values here. Quick Start finds the values of a Modbus TCP device and builds a dashboard. For other protocols, add the device yourself.",
+      "noTagsReadOnly": "Live values appear here once a device is connected. Your account can't add devices: ask an administrator to sign in and set one up.",
+      "screenTitle": "Nothing on this screen yet",
+      "screenConfigure": "This screen has no tags in the Grid and Canvas views. Add the ones you want to see here.",
+      "screenReadOnly": "This screen has no tags in the Grid and Canvas views. An administrator can add them.",
+      "quickStart": "Quick Start",
+      "addDevice": "Add a device"
+    }
   },
   "alarms": {
     "title": "Alarms",

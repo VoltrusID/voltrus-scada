@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 import { dialArcPath } from '../../gaugeMath'
 
 const GaugeWidget: React.FC<WidgetProps> = (props) => {
@@ -15,7 +16,8 @@ const GaugeWidget: React.FC<WidgetProps> = (props) => {
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
-  const value = data?.value ?? min
+  const shown = shownValue(data)
+  const value = shown ?? min
   const range = max - min || 1
   const pct = Math.max(0, Math.min(1, (value - min) / range))
 
@@ -135,8 +137,10 @@ const GaugeWidget: React.FC<WidgetProps> = (props) => {
           )}
 
           {/* Active value arc (bright) */}
-          <path d={arcPath(startAngle, pctToAngle(pct))} fill="none"
-            stroke={valueColor} strokeWidth={arcWidth} strokeLinecap="round" opacity={0.95} />
+          {shown != null && (
+            <path d={arcPath(startAngle, pctToAngle(pct))} fill="none"
+              stroke={valueColor} strokeWidth={arcWidth} strokeLinecap="round" opacity={0.95} />
+          )}
         </g>
 
         {/* Tick marks */}
@@ -153,12 +157,14 @@ const GaugeWidget: React.FC<WidgetProps> = (props) => {
         ))}
 
         {/* Needle */}
-        <polygon
-          points={`${needleTip.x},${needleTip.y} ${b1.x},${b1.y} ${b2.x},${b2.y}`}
-          fill={valueColor}
-          filter={`url(#needle-shadow-${instance.id})`}
-          style={{ transition: 'fill 0.3s ease' }}
-        />
+        {shown != null && (
+          <polygon
+            points={`${needleTip.x},${needleTip.y} ${b1.x},${b1.y} ${b2.x},${b2.y}`}
+            fill={valueColor}
+            filter={`url(#needle-shadow-${instance.id})`}
+            style={{ transition: 'fill 0.3s ease' }}
+          />
+        )}
 
         {/* Center cap */}
         <circle cx={cx} cy={cy} r={7} fill="var(--card)" stroke="var(--border)" strokeWidth={1} />
@@ -166,7 +172,7 @@ const GaugeWidget: React.FC<WidgetProps> = (props) => {
 
         {/* Value text */}
         <text x={cx} y={cy + 30} textAnchor="middle" fontSize="18" fontWeight="700" fill="var(--fg)">
-          {data?.value !== undefined ? value.toFixed(decimals) : '--'}
+          {shown != null ? value.toFixed(decimals) : '--'}
         </text>
         {unit && (
           <text x={cx} y={cy + 43} textAnchor="middle" fontSize="10" fill="var(--muted)">

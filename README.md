@@ -339,8 +339,9 @@ password and writes it to `initial-admin-password` next to the database
 (readable by the owner only); the log shows the path, never the password.
 With `db_path: "data.db"` that is `./initial-admin-password` in the folder you
 started the server from. Sign in as `admin` with it; you must then choose a new
-password, which deletes the file. Release binaries up to v0.50.1 print the
-password in the log instead and write no file.
+password, which deletes the file. Until then the sign-in page says where the
+password is, but only to a browser on the server's own computer. Release
+binaries up to v0.50.1 print the password in the log instead and write no file.
 
 Set `auth_secret` in the config. Without it a new secret is generated at every
 start, which signs everyone out and makes a stored AI provider key unreadable.

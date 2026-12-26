@@ -21,6 +21,7 @@ mod equipment_safety;
 mod equipment_types;
 mod events;
 mod faceplates;
+mod first_sign_in;
 mod flows;
 mod go_live;
 mod helpers;

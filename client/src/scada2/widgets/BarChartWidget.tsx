@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
 const BarChartWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensors, currentValues } = props
@@ -31,7 +32,7 @@ const BarChartWidget: React.FC<WidgetProps> = (props) => {
   let globalMax = -Infinity
   const items = displaySensors.map(s => {
     const d = currentValues[String(s.id)]
-    const v = d?.value ?? 0
+    const v = shownValue(d)
     const sMin = s.min_val ?? 0
     const sMax = s.max_val ?? 100
     globalMin = Math.min(globalMin, sMin)
@@ -80,7 +81,8 @@ const BarChartWidget: React.FC<WidgetProps> = (props) => {
 
         {/* Bars */}
         {items.map((item, i) => {
-          const pct = Math.max(0, Math.min(1, (item.value - globalMin) / adjRange))
+          // No bar without a reading.
+          const pct = item.value != null ? Math.max(0, Math.min(1, (item.value - globalMin) / adjRange)) : 0
           const barH = chartH * pct
           const x = padLeft + barGap + i * (barW + barGap)
           const y = padTop + chartH - barH
@@ -111,7 +113,7 @@ const BarChartWidget: React.FC<WidgetProps> = (props) => {
                 </>
               )}
 
-              {showValues && barH > 0 && (
+              {showValues && item.value != null && barH > 0 && (
                 <text x={x + barW / 2} y={y - 3} textAnchor="middle" fontSize="6" fontWeight="600" fill="var(--fg)">
                   {item.value.toFixed(1)}
                 </text>

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { STATE_COLORS, alarmLevel, framesWidget, valueStyle } from '../src/valueStyle.ts'
+import { STATE_COLORS, alarmLevel, framesWidget, shownValue, valueStyle } from '../src/valueStyle.ts'
 
 test('both spellings of the alarm status map to one state', () => {
   // The REST snapshot says critical/warning, the live stream crit/warn.
@@ -50,4 +50,13 @@ test('every state colour is a theme variable that both themes define', () => {
       assert.ok(block.includes(`${name}:`), `${name} missing in ${sel}`)
     }
   }
+})
+
+test('only a reading gives a number to draw; a bad one is the last known value', () => {
+  assert.equal(shownValue(undefined), null)
+  assert.equal(shownValue({ value: null, status: 'offline' }), null)
+  assert.equal(shownValue({ value: 12, status: 'offline' }), null)
+  assert.equal(shownValue({ value: NaN }), null)
+  assert.equal(shownValue({ value: 0, status: 'normal' }), 0, 'a real zero stays')
+  assert.equal(shownValue({ value: 7, status: 'normal' }), 7)
 })

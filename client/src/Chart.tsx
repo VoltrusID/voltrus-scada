@@ -12,6 +12,12 @@ function fitCanvas(cv: HTMLCanvasElement, w: number, h: number, dpr: number) {
   if (cv.height !== bh) cv.height = bh;
 }
 
+/** A colour for canvas drawing: `var(--name)` is read from the theme, anything else is used as it is. */
+function canvasColor(color: string): string {
+  const name = color.match(/^var\((--[\w-]+)\)$/)?.[1];
+  return name ? themeColor(name, '#85858e') : color;
+}
+
 // ── Sparkline ──
 
 /** Minimum time between two redraws of one sparkline: 4 per second is smooth for a 300-point trend. */
@@ -54,7 +60,7 @@ function cancelSparkline(ref: DrawRef) {
   pendingDraws.delete(ref);
 }
 
-function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated }: { data: number[]; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean }) {
+function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated, stale }: { data: number[]; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean; stale?: boolean }) {
   const color = toHexColor(rawColor.replace(/"/g, ''));
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -95,6 +101,8 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
     ctx.lineTo(lx, pT + cH); ctx.lineTo(fx, pT + cH); ctx.closePath();
     const g = ctx.createLinearGradient(0, pT, 0, pT + cH); g.addColorStop(0, color + '30'); g.addColorStop(1, color + '00');
     ctx.fillStyle = g; ctx.fill();
+    // The dot and figure mark the current value: none while there is no reading.
+    if (stale) return;
     const lv = data[data.length - 1], cy = toY(lv);
     ctx.beginPath(); ctx.arc(lx, cy, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
     ctx.beginPath(); ctx.arc(lx, cy, 7, 0, Math.PI * 2); ctx.strokeStyle = color + '40'; ctx.lineWidth = 2; ctx.stroke();
@@ -103,7 +111,7 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const lastDrawRef = useRef(0);
-  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [data, color, warn, crit, min, max, size, simulated, inView]);
+  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [data, color, warn, crit, min, max, size, simulated, stale, inView]);
   useEffect(() => () => cancelSparkline(drawRef), []);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
@@ -111,18 +119,18 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
 
 // ── Big Number ──
 
-function BigNumberChart({ value, unit, color: rawColor, warn, crit, decimals }: {
-  value: number; unit: string; color: string; warn: number; crit: number; decimals: number;
+function BigNumberChart({ value, valueColor, unit, color: rawColor, warn, crit, decimals }: {
+  value: number | null; valueColor?: string; unit: string; color: string; warn: number; crit: number; decimals: number;
 }) {
   const color = rawColor.replace(/"/g, '');
-  const st = value >= crit ? 'critical' : value >= warn ? 'warning' : 'normal';
-  const stCol = st === 'critical' ? 'var(--crit)' : st === 'warning' ? 'var(--warn)' : color;
-  const pct = warn > 0 ? Math.min((value / (crit || warn)) * 100, 100) : 0;
+  const st = value == null ? 'none' : value >= crit ? 'critical' : value >= warn ? 'warning' : 'normal';
+  const stCol = valueColor ?? (st === 'none' ? 'var(--muted)' : st === 'critical' ? 'var(--crit)' : st === 'warning' ? 'var(--warn)' : color);
+  const pct = value != null && warn > 0 ? Math.min((value / (crit || warn)) * 100, 100) : 0;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', padding: '10px 16px' }}>
       <div style={{ fontFamily: "var(--font-mono)", fontSize: 48, fontWeight: 800, color: stCol, lineHeight: 1.1 }}>
-        {value.toFixed(decimals)}
+        {value != null ? value.toFixed(decimals) : '—'}
       </div>
       {unit && <div style={{ fontSize: 14, color: 'var(--muted)', marginTop: 4, textTransform: 'uppercase', letterSpacing: '.06em' }}>{unit}</div>}
       <div style={{ width: '80%', height: 4, borderRadius: 2, background: 'var(--border)', marginTop: 12 }}>
@@ -134,10 +142,10 @@ function BigNumberChart({ value, unit, color: rawColor, warn, crit, decimals }: 
 
 // ── Gauge ──
 
-function GaugeChart({ value, min, max, warn, crit, color: rawColor, decimals, unit }: {
-  value: number; min: number; max: number; warn: number; crit: number; color: string; decimals: number; unit: string;
+function GaugeChart({ value, valueColor, min, max, warn, crit, color: rawColor, decimals, unit }: {
+  value: number | null; valueColor?: string; min: number; max: number; warn: number; crit: number; color: string; decimals: number; unit: string;
 }) {
-  const color = rawColor.replace(/"/g, '');
+  const color = valueColor ?? rawColor.replace(/"/g, '');
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const size = useCanvasSize(containerRef)
@@ -157,8 +165,7 @@ function GaugeChart({ value, min, max, warn, crit, color: rawColor, decimals, un
     const startAngle = Math.PI;
     const endAngle = 2 * Math.PI;
     const range = max - min || 1;
-    const pct = Math.max(0, Math.min(1, (value - min) / range));
-    const valueAngle = startAngle + pct * Math.PI;
+    const drawColor = canvasColor(color);
 
     // Background arc
     ctx.beginPath();
@@ -202,29 +209,33 @@ function GaugeChart({ value, min, max, warn, crit, color: rawColor, decimals, un
       }
     }
 
-    // Needle
-    const needleLen = r * 0.7;
-    const nx = cx + Math.cos(valueAngle) * needleLen;
-    const ny = cy + Math.sin(valueAngle) * needleLen;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(nx, ny);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    ctx.lineCap = 'round';
-    ctx.stroke();
+    // Needle and figure; without a reading only a dash, as a needle at the minimum looks like a real 0.
+    if (value != null) {
+      const pct = Math.max(0, Math.min(1, (value - min) / range));
+      const valueAngle = startAngle + pct * Math.PI;
+      const needleLen = r * 0.7;
+      const nx = cx + Math.cos(valueAngle) * needleLen;
+      const ny = cy + Math.sin(valueAngle) * needleLen;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(nx, ny);
+      ctx.strokeStyle = drawColor;
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
 
-    // Center dot
-    ctx.beginPath();
-    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-    ctx.fillStyle = color;
-    ctx.fill();
+      // Center dot
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fillStyle = drawColor;
+      ctx.fill();
+    }
 
     // Value text
-    ctx.fillStyle = color;
+    ctx.fillStyle = value != null ? drawColor : themeColor('--text-muted', '#85858e');
     ctx.font = "bold 20px 'SF Mono','JetBrains Mono',Menlo,monospace";
     ctx.textAlign = 'center';
-    ctx.fillText(value.toFixed(decimals), cx, cy + 24);
+    ctx.fillText(value != null ? value.toFixed(decimals) : '—', cx, cy + 24);
 
     // Unit text
     if (unit) {
@@ -271,6 +282,10 @@ const TextCard = lazy(() => import('./TextCard').then(m => ({ default: m.TextCar
 export interface ChartProps {
   chartType: string;
   data: number[];
+  /** The number to show; null when there is no reading. Left out: the last point of `data`. */
+  value?: number | null;
+  /** Colour of a value that is not normal (valueStyle.ts); left out: the tag's own. */
+  valueColor?: string;
   color: string;
   warn: number;
   crit: number;
@@ -283,20 +298,20 @@ export interface ChartProps {
   simulated?: boolean;
 }
 
-export function Chart({ chartType, data: rawData, color, warn, crit, min, max, decimals, unit, imageUrl, textContent, simulated }: ChartProps) {
+export function Chart({ chartType, data: rawData, value: given, valueColor, color, warn, crit, min, max, decimals, unit, imageUrl, textContent, simulated }: ChartProps) {
   const data = rawData.filter(v => v != null && !Number.isNaN(v));
-  const value = data.length > 0 ? data[data.length - 1] : 0;
+  const value = given !== undefined ? given : data.length > 0 ? data[data.length - 1] : null;
 
   switch (chartType) {
     case 'bignumber':
-      return <BigNumberChart value={value} unit={unit} color={color} warn={warn} crit={crit} decimals={decimals} />;
+      return <BigNumberChart value={value} valueColor={valueColor} unit={unit} color={color} warn={warn} crit={crit} decimals={decimals} />;
     case 'gauge':
-      return <GaugeChart value={value} min={min} max={max} warn={warn} crit={crit} color={color} decimals={decimals} unit={unit} />;
+      return <GaugeChart value={value} valueColor={valueColor} min={min} max={max} warn={warn} crit={crit} color={color} decimals={decimals} unit={unit} />;
     case 'image':
       return <ImageCard imageUrl={imageUrl || ''} />;
     case 'text':
       return <Suspense fallback={null}><TextCard text={textContent || ''} /></Suspense>;
     default:
-      return <SparklineChart data={data} color={color} warn={warn} crit={crit} min={min} max={max} simulated={simulated} />;
+      return <SparklineChart data={data} color={color} warn={warn} crit={crit} min={min} max={max} simulated={simulated} stale={given === null} />;
   }
 }

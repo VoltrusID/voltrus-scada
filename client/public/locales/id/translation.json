@@ -71,7 +71,14 @@
     "changeFailed": "Gagal mengganti kata sandi",
     "strengthWeak": "Lemah",
     "strengthGood": "Cukup",
-    "strengthStrong": "Kuat"
+    "strengthStrong": "Kuat",
+    "firstSignIn": {
+      "title": "Baru pertama kali di sini?",
+      "signIn": "Masuk sebagai {{user}} dengan kata sandi yang dibuat saat pemasangan. Setelah itu Anda membuat kata sandi sendiri.",
+      "windows": "Untuk membacanya, jalankan Notepad sebagai administrator, pilih File > Open, lalu tempel path ini:",
+      "macos": "Kata sandinya ada di file ini di komputer ini:",
+      "dataFolder": "Kata sandinya ada di file {{file}}, di folder yang sama dengan database server."
+    }
   },
   "nav": {
     "live": "Langsung",
@@ -102,7 +109,17 @@
     "deleteScreenConfirm": "Hapus layar \"{{name}}\"? Tindakan ini tidak dapat dibatalkan.",
     "renameScreen": "Ganti Nama Layar",
     "autoArrange": "Atur Otomatis",
-    "addSource": "Tambah Sumber"
+    "addSource": "Tambah Sumber",
+    "empty": {
+      "noTagsTitle": "Belum ada perangkat",
+      "noTagsConfigure": "Hubungkan PLC atau meter untuk melihat nilai langsungnya di sini. Quick Start mencari nilai pada perangkat Modbus TCP dan membuat dasbor. Untuk protokol lain, tambahkan perangkatnya sendiri.",
+      "noTagsReadOnly": "Nilai langsung muncul di sini setelah ada perangkat yang terhubung. Akun Anda tidak dapat menambah perangkat: minta administrator masuk dan menyiapkannya.",
+      "screenTitle": "Layar ini masih kosong",
+      "screenConfigure": "Layar ini belum punya tag di tampilan Grid dan Canvas. Tambahkan tag yang ingin Anda lihat di sini.",
+      "screenReadOnly": "Layar ini belum punya tag di tampilan Grid dan Canvas. Administrator dapat menambahkannya.",
+      "quickStart": "Quick Start",
+      "addDevice": "Tambah perangkat"
+    }
   },
   "alarms": {
     "title": "Alarm",

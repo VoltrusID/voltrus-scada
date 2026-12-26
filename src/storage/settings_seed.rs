@@ -59,6 +59,20 @@ pub fn remove_initial_admin_password(db_path: &str) {
 }
 
 impl Storage {
+    /// Whether the generated admin password still waits to be used: its file is
+    /// there and `admin` has not chosen a password yet. The file alone is not
+    /// enough (it may be left over from a replaced database), and without the
+    /// file there is nothing to point anyone to.
+    pub async fn initial_admin_password_waiting(&self) -> Result<bool> {
+        if !initial_admin_password_path(self.db_path()).is_some_and(|path| path.is_file()) {
+            return Ok(false);
+        }
+        Ok(self
+            .get_user_by_username("admin")
+            .await?
+            .is_some_and(|admin| admin.must_change_password && !admin.disabled))
+    }
+
     // ── Seed ──
 
     /// Seed a fresh database: the `admin` user with a random password (written
