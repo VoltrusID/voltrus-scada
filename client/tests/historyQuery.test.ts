@@ -2,7 +2,7 @@
 // and dropped the min/max arrays of agg=minmax.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bandPoints, historyUrl } from '../src/historyQuery.ts'
+import { bandPoints, csvExportUrl, historyUrl } from '../src/historyQuery.ts'
 import { expandCompactData } from '../src/utils.ts'
 
 test('history URL names the screen, or the one tag of a detail view', () => {
@@ -68,5 +68,17 @@ test('history can be keyed by data source id', () => {
   assert.equal(
     historyUrl({ range: '1h', screen: 'plant', sensor: 'frequency', keyedBy: 'id' }),
     '/api/v1/history?range=1h&screen=plant&sensor=frequency&keyed_by=id',
+  )
+})
+
+// The CSV button left the key unescaped and did not say which view it was exporting.
+test('the CSV link asks for the tag, range and aggregation the chart shows', () => {
+  assert.equal(
+    csvExportUrl({ range: '6h', sensor: 'Plant E2E:T&P', device: '3', detail: 'auto', agg: 'minmax' }),
+    '/api/v1/export/csv?sensor=Plant+E2E%3AT%26P&range=6h&device=3&agg=minmax',
+  )
+  assert.equal(
+    csvExportUrl({ range: '24h', sensor: 'a', detail: 'full', agg: 'avg' }),
+    '/api/v1/export/csv?sensor=a&range=24h&detail=full',
   )
 })

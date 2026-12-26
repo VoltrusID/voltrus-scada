@@ -20,7 +20,11 @@ export class DataApi {
     return this.http.get('/api/v1/history', params);
   }
 
-  /** Ad-hoc CSV export from history (`sensor` + `range`). */
+  /**
+   * Stored history as CSV: `timestamp` (Unix seconds), then one column per tag in `sensor`
+   * (one key or a comma-separated list). One row per sample time, so rows are not evenly
+   * spaced; a cell is empty when that tag has no sample at that time.
+   */
   async exportCsv(params?: DataQueryParams): Promise<string> {
     return this.http.getRaw('/api/v1/export/csv', { params }).then((res) => res.data);
   }

@@ -52,15 +52,16 @@ export function useDashboardData(
       const updates: { id: string; points: DataPoint[]; value: SensorData }[] = []
       for (const s of sensors) {
         const pts = expanded[String(s.id)]
-        if (pts) {
+        // A tag without samples has no value to show until its first reading arrives.
+        if (pts?.length) {
           const trimmed = pts.length > LIVE_PTS ? pts.slice(-LIVE_PTS) : pts
           const last = trimmed[trimmed.length - 1]
           const fakeValue: SensorData = {
             id: s.id, key: s.key,
-            value: last?.value ?? s.base_val,
+            value: last.value,
             warn: s.warn_val, crit: s.crit_val,
             source_type: s.source_type,
-            status: last ? alarmStatus(s, last.value) : 'normal',
+            status: alarmStatus(s, last.value),
           }
           updates.push({ id: String(s.id), points: trimmed, value: fakeValue })
         }

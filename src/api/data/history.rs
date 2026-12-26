@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::alarm_eval::history_location;
+use crate::api::generators;
 use crate::expression;
 use crate::models::{DataPoint, DataSource};
-use crate::storage::SeriesBucket;
+use crate::storage::{SeriesBucket, Storage};
 
 /// Most points per tag that `agg=sampling` (the default) answers with. A
 /// window with fewer samples is answered with every one of them; a longer one
@@ -146,6 +148,119 @@ pub(crate) fn expression_points(
     }
 }
 
+/// One tag's answer to a history query.
+#[derive(Debug, Default)]
+pub(crate) struct TagSeries {
+    /// Ascending, one point per time.
+    pub points: Vec<DataPoint>,
+    /// The low and high of every point, for `agg=minmax`.
+    pub band: Option<Band>,
+    /// Some samples of the window are not in `points` (see `SAMPLING_MAX_POINTS`).
+    pub downsampled: bool,
+}
+
+/// The expression a tag is computed from, if it has one.
+fn expression_of(ds: &DataSource) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(&ds.source_config)
+        .ok()?
+        .get("expression")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// The history of `sources` over `window` (Unix seconds), in their order: what
+/// `/history` and the CSV export both answer. Stored samples for every tag but
+/// a simulated one (`alarm_eval::is_simulated_source_type`), whose history is
+/// generated; a tag with nothing stored has no points.
+pub(crate) async fn load(
+    storage: &Storage,
+    sources: &[DataSource],
+    agg: &str,
+    detail: Option<&str>,
+    window: (i64, i64),
+    interval_ms: u64,
+) -> anyhow::Result<Vec<TagSeries>> {
+    let (start, end) = window;
+    let plan = plan(agg, detail == Some("full"), start, end, interval_ms);
+
+    // One query per device: the whole window in buckets, per tag. Only the
+    // tags that are asked for are read, unless one of them is an expression,
+    // which may name any tag of the device.
+    let mut wanted: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    for ds in sources {
+        let Some((device, metric)) = history_location(ds) else {
+            continue;
+        };
+        let entry = wanted
+            .entry(device)
+            .or_insert_with(|| Some(Default::default()));
+        if expression_of(ds).is_some() {
+            *entry = None;
+        } else if let Some(set) = entry {
+            set.insert(metric);
+        }
+    }
+    let mut stored: HashMap<String, BTreeMap<String, Vec<SeriesBucket>>> = HashMap::new();
+    for (device, metrics) in wanted {
+        let series = storage
+            .query_device_series(&device, start, end, plan.bucket_secs, metrics)
+            .await?;
+        stored.insert(device, series);
+    }
+
+    let none = BTreeMap::new();
+    Ok(sources
+        .iter()
+        .map(|ds| {
+            let Some((device, metric)) = history_location(ds) else {
+                return generated(ds, agg, window, interval_ms);
+            };
+            let series = stored.get(&device).unwrap_or(&none);
+            let buckets = series.get(&metric);
+            let (points, band) = match (expression_of(ds), buckets) {
+                (Some(expr), _) => expression_points(&expr, series, plan.mode),
+                (None, Some(buckets)) => tag_points(buckets, plan.mode),
+                (None, None) => tag_points(&[], plan.mode),
+            };
+            TagSeries {
+                points,
+                band,
+                // Sampling leaves samples out when a bucket held more than one.
+                downsampled: plan.mode == Mode::Sampling
+                    && buckets.is_some_and(|b| b.iter().any(|b| b.count > 1)),
+            }
+        })
+        .collect())
+}
+
+/// A simulated tag's history, from its generator: evenly spaced points.
+fn generated(ds: &DataSource, agg: &str, (start, end): (i64, i64), interval_ms: u64) -> TagSeries {
+    let count = ((end - start) * 1000) / interval_ms as i64;
+    let sub_samples = (interval_ms / 1000).max(1) as usize;
+    let mut points = Vec::with_capacity(count.max(0) as usize);
+    let mut band = (agg == "minmax").then(Band::default);
+    for i in 0..count {
+        let timestamp = start + (end - start) * i / count;
+        let value = if matches!(agg, "avg" | "minmax") {
+            let (avg, low, high) = generators::aggregate_bucket(ds, timestamp as f64, sub_samples);
+            if let Some((lows, highs)) = band.as_mut() {
+                lows.push(low);
+                highs.push(high);
+            }
+            avg
+        } else {
+            (generators::generate_value(ds, timestamp as f64) * 100.0).round() / 100.0
+        };
+        points.push(DataPoint { timestamp, value });
+    }
+    TagSeries {
+        points,
+        band,
+        downsampled: false,
+    }
+}
+
 /// One aggregation bucket of a history series.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bucket {
@@ -184,8 +299,8 @@ pub(crate) fn series_from_buckets(
 
 /// Narrow the data sources a history request is about.
 ///
-/// `sensor` is one tag key or a comma-separated list of keys; `device` is a
-/// device id. Both are optional, empty means no filter, and both must match
+/// `sensor` is one tag key or a comma-separated list of keys (a key that has a
+/// comma itself is found on its own, not in a list); `device` is a device id. Both are optional, empty means no filter, and both must match
 /// when given.
 pub(crate) fn filter_sources(
     sources: Vec<DataSource>,
@@ -196,6 +311,7 @@ pub(crate) fn filter_sources(
         s.split(',')
             .map(str::trim)
             .filter(|k| !k.is_empty())
+            .chain([s])
             .collect()
     });
     let device = device.filter(|d| !d.is_empty());

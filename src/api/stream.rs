@@ -120,8 +120,7 @@ pub fn spawn_data_broadcaster(
                         value: s.value,
                         quality: s.status.clone(),
                         ts: now,
-                        simulated: !crate::alarm_eval::is_device_source_type(&s.source_type)
-                            && s.source_type != "api",
+                        simulated: crate::alarm_eval::is_simulated_source_type(&s.source_type),
                         data_quality: Some(s.quality.as_str().to_string()),
                         ts_ms: s.ts_ms,
                     });

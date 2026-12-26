@@ -198,6 +198,32 @@ pub fn is_device_source_type(source_type: &str) -> bool {
     )
 }
 
+/// Whether tags of this `source_type` are simulated: their values come from
+/// `api::generators` by design. This is the whole list on purpose. A tag of
+/// any other type (a device, a feed, a type this version does not know) shows
+/// what was read or stored, or nothing; it is never given a made-up value.
+/// `none` is a static tag, whose value is the base value typed in.
+pub fn is_simulated_source_type(source_type: &str) -> bool {
+    matches!(
+        source_type,
+        "random_walk"
+            | "sine"
+            | "step"
+            | "sawtooth"
+            | "constant"
+            | "noise"
+            | "none"
+            | "simulation"
+            | "simulated"
+    )
+}
+
+/// The device id and metric a tag's history is stored under; `None` for a
+/// simulated tag, which has no stored history.
+pub fn history_location(ds: &DataSource) -> Option<(String, String)> {
+    (!is_simulated_source_type(&ds.source_type)).then(|| cache_ref(ds))
+}
+
 /// The source type of an internal tag: a tag with no device behind it, whose
 /// value is what was last written to it (`crate::internal_tags`).
 pub const INTERNAL: &str = "internal";
@@ -1031,7 +1057,25 @@ mod tests {
         tag.source_type = "random_walk".into();
         assert_eq!(cache_location(&tag), None);
         assert!(!is_device_source_type("random_walk"));
+        assert!(is_simulated_source_type("random_walk"));
+        assert_eq!(history_location(&tag), None);
         assert_eq!(cache_ref(&tag), ("plc".to_string(), "x".to_string()));
+    }
+
+    #[test]
+    fn only_listed_types_are_simulated() {
+        for device in ["modbus", "s7", "opcua", "enip", "iec104", INTERNAL] {
+            assert!(!is_simulated_source_type(device), "{device}");
+        }
+        for fed in ["api", "voltrus-plc", "bacnet", "", "no such type"] {
+            let mut tag = ds("plc.x", 0.0, 0.0, serde_json::json!({}));
+            tag.source_type = fed.into();
+            assert_eq!(
+                history_location(&tag),
+                Some(("plc".to_string(), "x".to_string())),
+                "{fed}"
+            );
+        }
     }
 
     #[test]
