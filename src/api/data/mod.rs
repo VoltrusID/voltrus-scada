@@ -1,3 +1,4 @@
+mod csv;
 mod evaluate;
 mod handlers;
 mod helpers;

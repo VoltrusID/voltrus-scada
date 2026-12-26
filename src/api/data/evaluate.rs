@@ -32,8 +32,9 @@ pub(crate) const NEVER_READ: crate::alarm_eval::TagValue = crate::alarm_eval::Ta
     ts_ms: 0,
 };
 
-/// A synthetic tag's value: one pushed for its device (an online `snap`)
-/// wins over the generator.
+/// The value of a tag no poller reads: one pushed for its device (an online
+/// `snap`) wins. Without one, a simulated tag gets its generator's value and
+/// any other tag (`api`, `voltrus-plc`, an unknown type) was never read.
 pub(crate) fn synthetic_value(
     ds: &DataSource,
     metric: &str,
@@ -48,10 +49,15 @@ pub(crate) fn synthetic_value(
             ts_ms: s.metric_ts(metric),
         })
     })
-    .unwrap_or_else(|| crate::alarm_eval::TagValue {
-        value: generators::generate_value(ds, now),
-        quality: crate::quality::Quality::Good,
-        ts_ms: 0,
+    .unwrap_or_else(|| {
+        if !crate::alarm_eval::is_simulated_source_type(&ds.source_type) {
+            return NEVER_READ;
+        }
+        crate::alarm_eval::TagValue {
+            value: generators::generate_value(ds, now),
+            quality: crate::quality::Quality::Good,
+            ts_ms: 0,
+        }
     })
 }
 

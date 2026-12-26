@@ -52,7 +52,7 @@ export function useDashboardData(
       const updates: { id: string; points: DataPoint[]; value: SensorData }[] = []
       for (const s of sensors) {
         const pts = expanded[String(s.id)]
-        // A tag without history has no value yet: it stays "no data" until it is read.
+        // A tag without samples has no value to show until its first reading arrives.
         if (pts?.length) {
           const trimmed = pts.length > LIVE_PTS ? pts.slice(-LIVE_PTS) : pts
           const last = trimmed[trimmed.length - 1]

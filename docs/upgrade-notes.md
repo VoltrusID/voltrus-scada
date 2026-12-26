@@ -53,6 +53,31 @@ page is where such changes are written down. Newest release first.
 * **Running a template twice** (vertical or FEED, same name) made a second
   copy of every tag. It now skips the tags that are there. Copies made before
   stay: delete the ones you do not need in the Data Manager.
+* **CSV files from a tag's CSV button (`GET /api/v1/export/csv`) were not
+  measurements. Action: discard them.** In every version up to and
+  including v0.74.5 this export wrote numbers from the simulator's generator
+  for every tag, device tags included, also for times before the server was
+  installed. It never read the history. The stored history itself, its charts,
+  `GET /api/v1/data/export`, the CSV export of the native console and reports
+  are not affected: export the period again after the upgrade.
+  The file now holds stored samples only. The columns are the same
+  (`timestamp` in Unix seconds, then one per tag), but there is one row per
+  sample time instead of evenly spaced rows, values are not rounded to two
+  decimals, and a cell is empty when that tag has no sample at that time.
+  `agg`, `detail`, `device`, `screen` and a comma-separated `sensor` work as
+  they do for `/api/v1/history`. A key that holds a comma or quote is quoted,
+  and one that starts with `=`, `+`, `-` or `@` gets a leading `'`.
+* **Only simulated tags get generated values.** A tag of type `api`,
+  `voltrus-plc` or any type without a poller used to show a made-up value
+  with good quality (often `0.00 NORMAL`) while nothing fed it, and a made-up
+  history. It now reads offline until a value arrives, and its trend shows
+  what was stored. Tags of type `random_walk`, `sine`, `step`, `sawtooth`,
+  `constant`, `noise`, `none` and `simulation` are unchanged. **Action** if an
+  `api` tag was used to show a fixed number: change its type to `none`.
+* A tag's detail page shows "no data" until the first reading, no longer the
+  tag's base value as `NORMAL`.
+* The trend chart on that page labels its time axis in the browser's time
+  zone (it was UTC). Editing a note no longer moves it by the UTC offset.
 
 ## v0.74.5
 
