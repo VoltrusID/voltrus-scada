@@ -24,30 +24,36 @@ if (shots) mkdirSync(shots, { recursive: true })
 const PASSWORD = 'first-run-smoke-1'
 const step = msg => console.log(`· ${msg}`)
 
-/** A Modbus TCP device whose every register reads 42. */
-const sockets = new Set()
-const plc = createServer(socket => {
-  sockets.add(socket)
-  socket.on('error', () => {})
-  socket.on('close', () => sockets.delete(socket))
-  let buf = Buffer.alloc(0)
-  socket.on('data', chunk => {
-    buf = Buffer.concat([buf, chunk])
-    while (buf.length >= 12) {
-      const count = buf.readUInt16BE(10)
-      const reply = Buffer.alloc(9 + 2 * count)
-      buf.copy(reply, 0, 0, 4)
-      reply.writeUInt16BE(3 + 2 * count, 4)
-      reply[6] = buf[6]
-      reply[7] = buf[7]
-      reply[8] = 2 * count
-      for (let i = 0; i < count; i++) reply.writeUInt16BE(42, 9 + 2 * i)
-      buf = buf.subarray(12)
-      socket.write(reply)
-    }
+/** A Modbus TCP device whose every register reads 42; `stop` makes it disappear. */
+async function modbusDevice() {
+  const sockets = new Set()
+  const server = createServer(socket => {
+    sockets.add(socket)
+    socket.on('error', () => {})
+    socket.on('close', () => sockets.delete(socket))
+    let buf = Buffer.alloc(0)
+    socket.on('data', chunk => {
+      buf = Buffer.concat([buf, chunk])
+      while (buf.length >= 12) {
+        const count = buf.readUInt16BE(10)
+        const reply = Buffer.alloc(9 + 2 * count)
+        buf.copy(reply, 0, 0, 4)
+        reply.writeUInt16BE(3 + 2 * count, 4)
+        reply[6] = buf[6]
+        reply[7] = buf[7]
+        reply[8] = 2 * count
+        for (let i = 0; i < count; i++) reply.writeUInt16BE(42, 9 + 2 * i)
+        buf = buf.subarray(12)
+        socket.write(reply)
+      }
+    })
   })
-})
-await new Promise(resolve => plc.listen(0, '127.0.0.1', resolve))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  return { port: server.address().port, stop: () => { server.close(); for (const s of sockets) s.destroy() } }
+}
+const plc = await modbusDevice()
+// Keeps answering, as on a real site: its polls keep the live feed running.
+const meter = await modbusDevice()
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM || undefined })
 const errors = []
@@ -121,11 +127,13 @@ try {
   await page.waitForURL(/\/data\?.*tab=modbus/)
 
   step('a gauge shows the reading of its device')
-  const device = await page.request.post(`${BASE}/api/v1/modbus-devices`, { data: {
-    id: 'plc', name: 'PLC', ip: '127.0.0.1', port: plc.address().port, unit_id: 1, interval_ms: 1000, endianness: 'big',
-    registers: [{ name: 'level', offset: 0, register_type: 'uint16', scale: 1 }],
-  } })
-  assert.ok(device.ok(), `create device (${device.status()} ${await device.text()})`)
+  for (const [id, port, register] of [['plc', plc.port, 'level'], ['meter', meter.port, 'power']]) {
+    const device = await page.request.post(`${BASE}/api/v1/modbus-devices`, { data: {
+      id, name: id, ip: '127.0.0.1', port, unit_id: 1, interval_ms: 1000, endianness: 'big',
+      registers: [{ name: register, offset: 0, register_type: 'uint16', scale: 1 }],
+    } })
+    assert.ok(device.ok(), `create device ${id} (${device.status()} ${await device.text()})`)
+  }
   const tags = await (await page.request.get(`${BASE}/api/v1/data-sources`)).json()
   const tag = { key: 'level', name: 'Level', device_id: 'plc', source_type: 'modbus', chart_type: 'gauge', color: '#3b82f6', min_val: 0, max_val: 100, decimals: 2 }
   const known = tags.find(t => t.key === 'level')
@@ -140,8 +148,7 @@ try {
   await shot(page, '4-gauge-live')
 
   step('the device stops answering: OFFLINE, no needle and no number')
-  plc.close()
-  for (const s of sockets) s.destroy()
+  plc.stop()
   await page.getByText('OFFLINE').first().waitFor({ timeout: 60_000 })
   await page.waitForTimeout(500)
   assert.equal(await bluePixels(page), 0, 'no needle or figure')
@@ -153,5 +160,5 @@ try {
 }
 assert.deepEqual(errors, [], 'no page errors')
 await browser.close()
-plc.close()
+meter.stop()
 console.log('first-run smoke: ok')
