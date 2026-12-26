@@ -123,17 +123,51 @@ pub async fn create_modbus_device(
 
     let registers = ModbusRegisterInput::parse_all(&body).map_err(AppError::bad_request)?;
 
+    add_modbus_device(
+        &state,
+        &auth.username,
+        &id,
+        &name,
+        &ip,
+        port,
+        unit_id,
+        interval_ms,
+        &endianness,
+        &registers,
+    )
+    .await?;
+
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(json!({"ok": true, "id": id})),
+    ))
+}
+
+/// Save a Modbus device, list it in the asset inventory and start polling it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn add_modbus_device(
+    state: &AppState,
+    username: &str,
+    id: &str,
+    name: &str,
+    ip: &str,
+    port: u16,
+    unit_id: u8,
+    interval_ms: u64,
+    endianness: &str,
+    registers: &[ModbusRegisterInput],
+) -> anyhow::Result<()> {
     state
         .storage
         .create_modbus_device(
-            &id,
-            &name,
-            &ip,
+            id,
+            name,
+            ip,
             port,
             unit_id,
             interval_ms,
-            &endianness,
-            &registers,
+            endianness,
+            registers,
         )
         .await?;
 
@@ -141,9 +175,9 @@ pub async fn create_modbus_device(
     crate::asset::sync::on_device_created(
         &state.storage.asset(),
         "modbus",
-        &id,
-        &name,
-        Some(&ip),
+        id,
+        name,
+        Some(ip),
         "plc",
     )
     .await;
@@ -156,15 +190,12 @@ pub async fn create_modbus_device(
 
     state.audit_logger.log(crate::security::AuditEvent {
         action: "create_modbus_device".to_string(),
-        username: auth.username.clone(),
+        username: username.to_string(),
         resource: format!("modbus_device:{}", id),
         details: Some(format!("ip={}:{}", ip, port)),
     });
 
-    Ok((
-        axum::http::StatusCode::CREATED,
-        Json(json!({"ok": true, "id": id})),
-    ))
+    Ok(())
 }
 
 /// PUT /api/v1/modbus-devices/{id}

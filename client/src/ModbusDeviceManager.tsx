@@ -5,6 +5,7 @@ import { fetchOk } from './queries/fetch'
 import { queryKeys } from './queries/keys'
 import { inputStyle, btnStyle } from './styles'
 import { ModbusDeviceForm } from './ModbusDeviceForm'
+import { TemplateAddresses } from './TemplateAddresses'
 import { SimControls } from './components/SimControls'
 import { SimProfileManager } from './components/SimProfileManager'
 import type { ModbusDevice, ModbusRegister } from './types'
@@ -62,7 +63,7 @@ export function ModbusDeviceManager({ onClose, embedded, isStrictAdmin, canOpera
   const tdStyle: React.CSSProperties = { padding: '8px 12px', fontSize: 13, borderBottom: '1px solid var(--border)' };
 
   const handleDup = async (d: ModbusDevice) => {
-    const data = await fetchJson<{ registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${d.id}`)
+    const data = await fetchJson<{ registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${encodeURIComponent(d.id)}`)
     setDupDevice({ ...d, registers: data.registers })
     setShowForm(true)
   }
@@ -104,7 +105,7 @@ export function ModbusDeviceManager({ onClose, embedded, isStrictAdmin, canOpera
   }
 
   const handleEdit = async (d: ModbusDevice) => {
-    const data = await fetchJson<{ registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${d.id}`)
+    const data = await fetchJson<{ registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${encodeURIComponent(d.id)}`)
     setEditDevice({ ...d, registers: data.registers })
   }
 
@@ -209,6 +210,7 @@ export function ModbusDeviceManager({ onClose, embedded, isStrictAdmin, canOpera
             ))}
           </tbody>
         </table>
+        {canConfigure && devices.filter(d => d.id.startsWith('vt_')).map(d => <TemplateAddresses key={d.id} deviceId={d.id} />)}
       </div>
     </FileDropZone>
   );

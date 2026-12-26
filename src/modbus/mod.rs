@@ -8,7 +8,7 @@ mod write;
 
 pub use poller::poll_device;
 pub use pool::ModbusPool;
-pub use scanner::scan_registers;
+pub use scanner::{reference_base, scan_registers};
 pub use write::write_tag;
 
 #[cfg(test)]

@@ -769,6 +769,9 @@ pub struct WizardDevice {
     pub address: String,
     pub port: u16,
     pub unit_id: u8,
+    /// S7 slot, DNP3 outstation address or BACnet device instance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub station: Option<u32>,
     pub auto_scan: bool,
     pub scan: Option<WizardScan>,
 }
@@ -816,7 +819,7 @@ pub struct Protocol {
     pub port: u16,
 }
 
-pub const PROTOCOLS: [Protocol; 8] = [
+pub const PROTOCOLS: [Protocol; 7] = [
     Protocol {
         id: "modbus",
         name: "Modbus TCP",
@@ -848,16 +851,23 @@ pub const PROTOCOLS: [Protocol; 8] = [
         port: 47808,
     },
     Protocol {
-        id: "mqtt",
-        name: "MQTT",
-        port: 1883,
-    },
-    Protocol {
         id: "simulation",
         name: "Simulation",
         port: 0,
     },
 ];
+
+/// What the number next to the port is for a protocol, and its usual value
+/// (the server's); `None` for a protocol without one.
+pub fn station(protocol: &str) -> Option<(&'static str, &'static str)> {
+    match protocol {
+        "modbus" => Some(("Unit ID", "1")),
+        "s7" => Some(("Slot (rack 0)", "1")),
+        "dnp3" => Some(("Outstation address", "10")),
+        "bacnet" => Some(("Device instance", "")),
+        _ => None,
+    }
+}
 
 pub fn protocol(id: &str) -> Protocol {
     PROTOCOLS
@@ -929,6 +939,7 @@ pub struct WizardDraft {
     pub protocol: &'static str,
     pub address: String,
     pub port: String,
+    /// The Modbus unit ID, or what [`station`] says for the protocol.
     pub unit_id: String,
     pub device_id: String,
     pub instances: String,
@@ -968,6 +979,7 @@ impl Default for WizardDraft {
 pub struct DeviceNumbers {
     pub port: u16,
     pub unit_id: u8,
+    pub station: Option<u32>,
     pub instances: u32,
 }
 
@@ -995,6 +1007,7 @@ impl WizardDraft {
     pub fn set_protocol(&mut self, id: &'static str) {
         self.protocol = id;
         self.port = protocol(id).port.to_string();
+        self.unit_id = station(id).map_or("1", |(_, usual)| usual).to_owned();
     }
 
     pub fn device_numbers(&self) -> Result<DeviceNumbers, String> {
@@ -1012,7 +1025,16 @@ impl WizardDraft {
                 .parse::<u8>()
                 .map_err(|_| "Unit ID must be a whole number from 0 to 255".to_owned())?
         } else {
-            self.unit_id.trim().parse::<u8>().unwrap_or(1)
+            1
+        };
+        let station = match station(self.protocol) {
+            Some((label, _)) if self.protocol != "modbus" => Some(
+                self.unit_id
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| format!("{label} must be a whole number"))?,
+            ),
+            _ => None,
         };
         let instances = match self.instances.trim().parse::<u32>() {
             Ok(count) if (1..=100).contains(&count) => count,
@@ -1021,6 +1043,7 @@ impl WizardDraft {
         Ok(DeviceNumbers {
             port,
             unit_id,
+            station,
             instances,
         })
     }
@@ -1117,6 +1140,7 @@ impl WizardDraft {
                 address: self.address.trim().to_owned(),
                 port: numbers.port,
                 unit_id: numbers.unit_id,
+                station: numbers.station,
                 auto_scan: self.scans(),
                 scan,
             },
@@ -1145,8 +1169,8 @@ impl WizardDraft {
                 format!("{}:{}", self.address.trim(), self.port.trim()),
             ),
         ];
-        if self.protocol == "modbus" {
-            rows.push(("Unit ID", self.unit_id.trim().to_owned()));
+        if let Some((label, _)) = station(self.protocol) {
+            rows.push((label, self.unit_id.trim().to_owned()));
         }
         if !self.device_id.trim().is_empty() {
             rows.push(("Device ID", self.device_id.trim().to_owned()));
@@ -1186,9 +1210,15 @@ pub fn valid_ipv4(text: &str) -> bool {
         })
 }
 
-/// The quick start's body: Modbus at `ip`, scan holding registers 0–499,
-/// no template, as `QuickStartGuide.tsx` sends it.
-pub fn quick_start_config(ip: &str, port: &str, unit_id: &str) -> Result<WizardConfig, String> {
+/// The quick start's body: Modbus at `ip`, scan the holding registers
+/// `start` to `end`, no template, as `QuickStartGuide.tsx` sends it.
+pub fn quick_start_config(
+    ip: &str,
+    port: &str,
+    unit_id: &str,
+    start: &str,
+    end: &str,
+) -> Result<WizardConfig, String> {
     let ip = ip.trim();
     if !valid_ipv4(ip) {
         return Err("Enter the PLC's IPv4 address, e.g. 192.168.1.100".to_owned());
@@ -1203,6 +1233,12 @@ pub fn quick_start_config(ip: &str, port: &str, unit_id: &str) -> Result<WizardC
         .trim()
         .parse::<u8>()
         .map_err(|_| "Unit ID must be a whole number from 0 to 255".to_owned())?;
+    let range = WizardDraft {
+        start: start.to_owned(),
+        end: end.to_owned(),
+        ..WizardDraft::default()
+    }
+    .scan_range()?;
     Ok(WizardConfig {
         template_id: None,
         template_source: "vertical".to_owned(),
@@ -1213,11 +1249,12 @@ pub fn quick_start_config(ip: &str, port: &str, unit_id: &str) -> Result<WizardC
             address: ip.to_owned(),
             port,
             unit_id,
+            station: None,
             auto_scan: true,
             scan: Some(WizardScan {
                 register_area: "holding".to_owned(),
-                start_address: 0,
-                end_address: 499,
+                start_address: range.start,
+                end_address: range.end,
                 scan_delay_ms: 10,
             }),
         },
@@ -1884,6 +1921,13 @@ mod tests {
         assert_eq!(draft.next(WizardStep::Device), Ok(WizardStep::Review));
         assert_eq!(draft.back(WizardStep::Review), Some(WizardStep::Device));
         assert_eq!(draft.back(WizardStep::Industry), None);
+        draft.set_protocol("bacnet");
+        assert!(
+            draft.next(WizardStep::Device).is_err(),
+            "BACnet has no usual device instance"
+        );
+        draft.unit_id = "1234".to_owned();
+        assert_eq!(draft.device_numbers().unwrap().station, Some(1234));
         draft.port = "70000".to_owned();
         assert!(draft.next(WizardStep::Device).is_err());
         draft.set_protocol("modbus");
@@ -1939,12 +1983,15 @@ mod tests {
         assert!(!valid_ipv4("192.168.1"));
         assert!(!valid_ipv4("192.168.1.256"));
         assert!(!valid_ipv4("a.b.c.d"));
-        let config = quick_start_config("10.0.0.5", "502", "1").unwrap();
+        let config = quick_start_config("10.0.0.5", "502", "1", "30700", "30799").unwrap();
         assert_eq!(config.device.address, "10.0.0.5");
         assert!(config.device.auto_scan);
         assert_eq!(config.instance_counts, instance_counts(4));
-        assert!(quick_start_config("10.0.0.5", "0", "1").is_err());
-        assert!(quick_start_config("10.0.0.5", "502", "300").is_err());
+        assert!(quick_start_config("10.0.0.5", "0", "1", "0", "499").is_err());
+        assert!(quick_start_config("10.0.0.5", "502", "300", "0", "499").is_err());
+        assert!(quick_start_config("10.0.0.5", "502", "1", "9", "3").is_err());
+        let scan = config.device.scan.unwrap();
+        assert_eq!((scan.start_address, scan.end_address), (30700, 30799));
     }
 
     #[test]

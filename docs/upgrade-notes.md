@@ -4,6 +4,56 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## Next release
+
+* **The wizard's Quick Start connects the PLC.** System > Wizard > Quick
+  Start said the PLC was connected, but never saved its address or started
+  polling, so its tags stayed OFFLINE. It now adds a Modbus device (Data
+  Manager > Modbus) that is polled at once and after a restart, with its tags
+  on a dashboard of their own. It scans the addresses you give, leaves out
+  registers that read 0 unless you ask for them, and adds up to 200 tags per
+  scan. A PLC that cannot be read, or a range with nothing in it, is an error
+  and nothing is set up. The Full Wizard's Modbus auto-scan had the same
+  fault and the same fix.
+  `POST /api/v1/wizard/create` now answers 400, 409, 422 or 502 in those
+  cases instead of 200 with a warning, and its result has a `screen_id`.
+  **Action** where Quick Start or the auto-scan was used before: what it left
+  behind is not removed by itself and never gets a value.
+  1. Delete the empty screen: Edit, then the × on its tab. Quick Start's is
+     named " — MODBUS"; the Full Wizard's "<industry> — MODBUS".
+  2. Delete its tags. Their keys look like `modbus_:holding_40001` (Full
+     Wizard: `modbus_<industry>:holding_40001`), with a colon; the new ones
+     have a dot. One by one with *del* in the Data Manager's tag list, or all
+     at once with an admin API key. The first command only lists them:
+
+     ```bash
+     URL=http://localhost:3000; KEY=<admin API key>
+     dead() { curl -s -H "X-API-Key: $KEY" "$URL/api/v1/data-sources" |
+       jq -r '.[] | select(.source_type == "modbus" and
+         (.key | test("^modbus_[^:]*:(holding|input|coil|discrete)_[0-9]+$")))
+         | "\(.id) \(.key)"'; }
+     dead
+     dead | while read -r id _; do
+       curl -s -X DELETE -H "X-API-Key: $KEY" "$URL/api/v1/data-sources/$id"; done
+     ```
+  3. Run Quick Start again.
+* **Vertical template tags can be linked to a PLC.** The tags a vertical
+  template makes (`vt_<name>:PH-1`) never got a value. They now read the
+  register with the tag's name (`PH-1`) of the Modbus device with their device
+  ID (`vt_<name>`). The Full Wizard saves the PLC as that device and asks for
+  each tag's register address; Data Manager > Modbus asks for the ones still
+  missing. With protocol Simulation the tags are simulated. **Action** for
+  template tags made before: add a Modbus device with the ID the tags have as
+  device, then enter their addresses there.
+* **The Full Wizard connects the other protocols too.** OPC UA, Siemens S7,
+  EtherNet/IP, DNP3 and BACnet were only a screen name. The wizard now saves
+  the device and says whether its port answers; add its tags in the Data
+  Manager. MQTT is no longer offered: devices publish to Voltrus's own broker,
+  there is no MQTT device to connect.
+* **Running a template twice** (vertical or FEED, same name) made a second
+  copy of every tag. It now skips the tags that are there. Copies made before
+  stay: delete the ones you do not need in the Data Manager.
+
 ## v0.74.5
 
 The Windows installer works on a PC without Microsoft's Visual C++ runtime.

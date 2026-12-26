@@ -93,7 +93,7 @@ mod user_notifications;
 mod vertical_templates;
 mod voltrus_plc_devices;
 mod websocket;
-mod wizard;
+pub(crate) mod wizard;
 
 use axum::extract::DefaultBodyLimit;
 use axum::{

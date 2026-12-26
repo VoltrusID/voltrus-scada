@@ -16,7 +16,7 @@ export function useModbusDevice(id: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.modbusDevice(id),
     queryFn: async () => {
-      const r = await fetchJson<{ device: ModbusDevice; registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${id}`)
+      const r = await fetchJson<{ device: ModbusDevice; registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${encodeURIComponent(id)}`)
       return r
     },
     enabled: enabled && !!id,
@@ -27,7 +27,7 @@ export function useModbusRegisters(deviceId: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.modbusRegisters(deviceId),
     queryFn: async () => {
-      const r = await fetchJson<{ device: ModbusDevice; registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${deviceId}`)
+      const r = await fetchJson<{ device: ModbusDevice; registers: ModbusRegister[] }>(`/api/v1/modbus-devices/${encodeURIComponent(deviceId)}`)
       return r.registers
     },
     enabled: enabled && !!deviceId,
@@ -66,7 +66,7 @@ export function useUpdateModbusDevice() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, ...fields }: { id: string } & Record<string, any>) => {
-      await fetchOk(`/api/v1/modbus-devices/${id}`, {
+      await fetchOk(`/api/v1/modbus-devices/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(fields),
@@ -83,7 +83,7 @@ export function useDeleteModbusDevice() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      await fetchOk(`/api/v1/modbus-devices/${id}`, { method: 'DELETE' })
+      await fetchOk(`/api/v1/modbus-devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.modbusDevices })
@@ -96,7 +96,7 @@ export function useReplaceModbusRegisters() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ deviceId, registers }: { deviceId: string; registers: Partial<ModbusRegister>[] }) => {
-      await fetchOk(`/api/v1/modbus-devices/${deviceId}/registers`, {
+      await fetchOk(`/api/v1/modbus-devices/${encodeURIComponent(deviceId)}/registers`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ registers }),
@@ -113,7 +113,7 @@ export function useRestartModbusPoller() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      await fetchOk(`/api/v1/modbus-devices/${id}/restart`, { method: 'POST' })
+      await fetchOk(`/api/v1/modbus-devices/${encodeURIComponent(id)}/restart`, { method: 'POST' })
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.modbusStatus })
