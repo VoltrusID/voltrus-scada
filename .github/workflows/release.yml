@@ -37,6 +37,7 @@ on:
       - .github/workflows/release.yml
       - native/packaging/**
       - native/scripts/installer-windows.ps1
+      - native/scripts/check-windows-imports.py
       - native/scripts/station-windows.ps1
   workflow_dispatch:
 
