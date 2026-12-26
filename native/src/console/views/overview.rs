@@ -1122,48 +1122,81 @@ mod tests {
         }
     }
 
+    /// The Overview of a two-tag plant after `events`, in a window of its
+    /// own: GPUI keeps the bounds of what earlier frames drew.
+    fn overview(cx: &mut TestAppContext, events: Vec<Event>) -> Harness {
+        let mut h = Harness::new(cx);
+        h.sign_in("demo");
+        h.update(|console, window, cx| console.show(Page::Overview, window, cx));
+        h.update(|console, _, _| {
+            console
+                .store
+                .replace(vec![Harness::tag(1, "plc_1.a"), Harness::tag(2, "plc_1.b")]);
+            for event in events {
+                match event {
+                    Event::Updates(updates) => {
+                        console.store.apply(&updates);
+                    }
+                    Event::DeviceStatus {
+                        device_id,
+                        online,
+                        latency_ms,
+                    } => {
+                        console
+                            .devices
+                            .insert(device_id, crate::console::DeviceLink { online, latency_ms });
+                    }
+                    Event::Link(link) => console.link = link,
+                    _ => unreachable!("not used here"),
+                }
+            }
+        });
+        h.draw();
+        h
+    }
+
     /// After a restart with every device offline the server sends the
     /// device links and no values: that is not an all-clear.
     #[gpui::test]
     fn no_all_clear_until_every_tag_has_a_good_value(cx: &mut TestAppContext) {
-        let mut h = Harness::new(cx);
-        h.sign_in("demo");
-        h.update(|console, window, cx| console.show(Page::Overview, window, cx));
-        h.event(Event::Tags(vec![
-            Harness::tag(1, "plc_1.a"),
-            Harness::tag(2, "plc_1.b"),
-        ]));
-        h.draw();
-        assert!(h.cx.debug_bounds(CLEAR).is_none(), "never read");
+        let normal = || {
+            Event::Updates(vec![
+                value("plc_1.a", 5.0, "normal"),
+                value("plc_1.b", 5.0, "normal"),
+            ])
+        };
+        let mut h = overview(cx, vec![device(false)]);
+        assert!(h.cx.debug_bounds("attention-device: plc_1").is_some());
         assert!(h.cx.debug_bounds("attention-tag: 1").is_some());
         assert!(h.cx.debug_bounds("attention-tag: 2").is_some());
-        h.event(device(false));
-        h.draw();
-        assert!(h.cx.debug_bounds("attention-device: plc_1").is_some());
-
-        // One good value is not enough, nor are good values while a device
-        // is still reported offline.
-        h.event(Event::Updates(vec![value("plc_1.a", 5.0, "normal")]));
-        h.draw();
-        assert!(h.cx.debug_bounds(CLEAR).is_none());
-        h.event(Event::Updates(vec![value("plc_1.b", 5.0, "normal")]));
-        h.draw();
-        assert!(h.cx.debug_bounds(CLEAR).is_none(), "device offline");
-        h.event(device(true));
-        h.draw();
-        assert!(h.cx.debug_bounds(CLEAR).is_some(), "all read and normal");
-
-        h.event(Event::Updates(vec![value("plc_1.a", f64::NAN, "offline")]));
-        h.draw();
-        assert!(h.cx.debug_bounds(CLEAR).is_none(), "lost again");
-        h.event(Event::Updates(vec![value("plc_1.a", 5.0, "normal")]));
-        h.event(Event::Link(Link::Reconnecting {
+        let down = Link::Reconnecting {
             attempt: 1,
             retry_in_secs: 5,
             reason: "closed".into(),
-        }));
-        h.draw();
-        assert!(h.cx.debug_bounds(CLEAR).is_none(), "no live link");
+        };
+        for (events, clear, case) in [
+            (vec![], false, "never read"),
+            (vec![device(false)], false, "never read, device offline"),
+            (
+                vec![Event::Updates(vec![value("plc_1.a", 5.0, "normal")])],
+                false,
+                "one of two read",
+            ),
+            (vec![device(false), normal()], false, "device offline"),
+            (vec![device(true), normal()], true, "all read and normal"),
+            (
+                vec![
+                    normal(),
+                    Event::Updates(vec![value("plc_1.a", f64::NAN, "offline")]),
+                ],
+                false,
+                "lost again",
+            ),
+            (vec![normal(), Event::Link(down)], false, "no live link"),
+        ] {
+            let mut h = overview(cx, events);
+            assert_eq!(h.cx.debug_bounds(CLEAR).is_some(), clear, "{case}");
+        }
     }
 
     #[test]

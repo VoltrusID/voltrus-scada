@@ -15,7 +15,7 @@ use super::keys::{
 };
 use super::navfit::Fit;
 use super::shell::Shell;
-use super::station::Status;
+use super::station::{Silence, Status};
 use super::testing::Harness;
 use super::text_area::TextArea;
 use super::{Phase, pages, views};
@@ -807,21 +807,20 @@ fn a_station_whose_service_is_starting_says_so_without_an_error(cx: &mut TestApp
         launch.bundled_server = Some(server.clone());
         launch.local_station = true;
     });
-    // The answer to health check `seq` with the service at exit code `code`:
-    // whether the screen says "starting", and whether it shows an error.
-    let shown = |h: &mut Harness, seq: i64, code: &str| {
+    // What the station makes of health check `seq` failing with the service
+    // at exit code `code`.
+    let silence = |h: &mut Harness, seq: i64, code: &str| {
         std::fs::write(dir.join("code"), code).unwrap();
         h.event(Event::PublicReply {
             key: CallKey::new("station.health").with(seq),
             reply: Reply::failed("connection refused (os error 10061)"),
         });
         h.draw();
-        (
-            h.cx.debug_bounds("station-starting").is_some(),
-            h.cx.debug_bounds("station-reason").is_some(),
-        )
+        h.update(|console, _, _| console.station.local.as_ref().map(|local| local.silence()))
     };
-    assert_eq!(shown(&mut h, 1, "5"), (true, false), "starting");
+    assert_eq!(silence(&mut h, 1, "5"), Some(Silence::Starting));
+    assert!(h.cx.debug_bounds("station-starting").is_some());
+    assert!(h.cx.debug_bounds("station-reason").is_none(), "no error");
     assert!(
         h.cx.debug_bounds("station-fix: Start the station server")
             .is_none()
@@ -837,13 +836,14 @@ fn a_station_whose_service_is_starting_says_so_without_an_error(cx: &mut TestApp
         local.starting_since = Instant::now().checked_sub(Duration::from_secs(301));
         assert!(local.starting_since.is_some());
     });
-    assert_eq!(shown(&mut h, 2, "5"), (false, true), "stuck");
+    assert_eq!(silence(&mut h, 2, "5"), Some(Silence::Failure), "stuck");
+    assert!(h.cx.debug_bounds("station-reason").is_some());
     // It failed to start.
     h.update(|console, _, cx| super::station::retry(console, cx));
-    assert_eq!(shown(&mut h, 3, "3"), (false, true), "stopped");
+    assert_eq!(silence(&mut h, 3, "3"), Some(Silence::Failure), "stopped");
     // Started again, it answers and the console signs in.
     h.update(|console, _, cx| super::station::retry(console, cx));
-    assert_eq!(shown(&mut h, 4, "5"), (true, false), "starting again");
+    assert_eq!(silence(&mut h, 4, "5"), Some(Silence::Starting), "again");
     h.update(|console, _, cx| super::station::retry(console, cx));
     station_up(&mut h, 5);
     std::fs::remove_dir_all(&dir).unwrap();
