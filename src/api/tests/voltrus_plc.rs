@@ -282,6 +282,16 @@ tags:
     site.shows("voltrus_plc_Mixer:speed", 12.5).await;
 }
 
+#[tokio::test]
+async fn an_unknown_transport_is_refused() {
+    let site = site().await;
+    let body = json!({"name": "Mixer", "url": "127.0.0.1:1", "transport": "http"});
+    let uri = "/api/v1/voltrus-plc/devices";
+    let (status, body) = site.send("POST", uri, Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("websocket"), "{body}");
+}
+
 /// A database from before the tags were linked, as the old version wrote it.
 const OLD: &str = r#"
 INSERT INTO voltrus_plc_devices (id,name,url,transport,created_at) VALUES

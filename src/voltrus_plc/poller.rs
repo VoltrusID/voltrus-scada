@@ -12,7 +12,12 @@ use super::types::{VoltrusPlcDeviceConfig, metric_names};
 /// - Connect with backoff/retry
 /// - Read variables each cycle
 /// - Update the device cache for WebSocket broadcast to SCADA clients
+///
+/// A device on gRPC pushes its values instead (`grpc.rs`).
 pub async fn poll_voltrus_plc_device(config: VoltrusPlcDeviceConfig, cache: DeviceCache) {
+    if config.transport == "grpc" {
+        return super::grpc::poll(config, cache).await;
+    }
     let device_id = config.id.clone();
     let mut backoff = Backoff::new();
     let names = metric_names(&config.tags);
@@ -90,24 +95,24 @@ pub async fn write_tag(
 }
 
 /// Simple exponential backoff (mirrors the modbus Backoff pattern).
-struct Backoff {
+pub(super) struct Backoff {
     attempt: u32,
     max_delay_ms: u64,
 }
 
 impl Backoff {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             attempt: 0,
             max_delay_ms: 30_000,
         }
     }
 
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.attempt = 0;
     }
 
-    fn next(&mut self) -> u64 {
+    pub(super) fn next(&mut self) -> u64 {
         // Capped: a PLC that is off for a while must not overflow the power.
         let delay = 1000 * 2u64.pow(self.attempt.min(30));
         self.attempt = self.attempt.saturating_add(1);

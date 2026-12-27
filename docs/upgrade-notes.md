@@ -72,6 +72,12 @@ page is where such changes are written down. Newest release first.
   * `POST /api/v1/voltrus-plc/devices/{id}/tags` answered the id of the tag in
     the Data Manager; it now answers the id that
     `DELETE .../tags/{tag_id}` takes.
+* **Voltrus PLCs on Linux can be read.** A Voltrus PLC device with transport
+  `grpc`, the default, connected but never got a value. It now reads the Linux
+  runtime ([voltrus-plc.md](voltrus-plc.md)). Reading only: a write to such a
+  device is refused with the reason. A device added before starts reading by
+  itself after the upgrade. The API refuses a transport other than `grpc` and
+  `websocket`.
 
 ## v0.74.5
 

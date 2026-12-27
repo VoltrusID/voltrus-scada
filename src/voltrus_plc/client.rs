@@ -4,14 +4,8 @@ use std::time::Duration;
 
 use super::types::PlcRuntimeState;
 
-/// Lightweight client for a Voltrus PLC Runtime.
-///
-/// Supports two transport modes:
-/// - "grpc" — gRPC over HTTP/2 (Linux runtime)
-/// - "websocket" — HTTP REST + WebSocket (ESP32 runtime)
-///
-/// For now, implements the HTTP transport (ESP32) since it requires fewer deps.
-/// gRPC support will be added when the mt-grpc crate is integrated.
+/// Client for the HTTP API of a Voltrus PLC Runtime (transport "websocket",
+/// the ESP32 runtime). The Linux runtime's gRPC transport is in `grpc.rs`.
 pub struct PlcRuntimeClient {
     url: String,
     transport: String,
@@ -35,7 +29,6 @@ impl PlcRuntimeClient {
     pub async fn connect(&self) -> Result<()> {
         match self.transport.as_str() {
             "websocket" => self.ws_health_check().await,
-            "grpc" => self.tcp_health_check().await,
             _ => anyhow::bail!("Unknown transport: {}", self.transport),
         }
     }
@@ -44,10 +37,6 @@ impl PlcRuntimeClient {
     pub async fn read_variables(&self) -> Result<HashMap<String, f64>> {
         match self.transport.as_str() {
             "websocket" => self.ws_read_variables().await,
-            "grpc" => {
-                // TODO: gRPC WatchVariables streaming via mt-grpc
-                Err(anyhow::anyhow!("gRPC transport not yet implemented"))
-            }
             _ => anyhow::bail!("Unknown transport: {}", self.transport),
         }
     }
@@ -60,7 +49,10 @@ impl PlcRuntimeClient {
     ) -> Result<crate::models::WriteResult> {
         match self.transport.as_str() {
             "websocket" => self.ws_write_variable(name, value).await,
-            "grpc" => Err(anyhow::anyhow!("gRPC transport not yet implemented")),
+            "grpc" => anyhow::bail!(
+                "A Voltrus PLC on gRPC is read only: its runtime can only force a variable, \
+                 which keeps the PLC program from changing it"
+            ),
             _ => anyhow::bail!("Unknown transport: {}", self.transport),
         }
     }
@@ -69,7 +61,6 @@ impl PlcRuntimeClient {
     pub async fn get_state(&self) -> Result<PlcRuntimeState> {
         match self.transport.as_str() {
             "websocket" => self.ws_get_state().await,
-            "grpc" => Err(anyhow::anyhow!("gRPC transport not yet implemented")),
             _ => anyhow::bail!("Unknown transport: {}", self.transport),
         }
     }
@@ -168,14 +159,5 @@ impl PlcRuntimeClient {
             "error" => Ok(PlcRuntimeState::Error),
             _ => Ok(PlcRuntimeState::Stopped),
         }
-    }
-
-    // ── gRPC transport ──
-
-    async fn tcp_health_check(&self) -> Result<()> {
-        tokio::net::TcpStream::connect(&self.url)
-            .await
-            .context(format!("Cannot connect to PLC runtime at {}", self.url))?;
-        Ok(())
     }
 }

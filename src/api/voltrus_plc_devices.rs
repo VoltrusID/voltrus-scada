@@ -57,6 +57,7 @@ pub async fn create_device(
     }
 
     super::check_poll_interval(req.interval_ms)?;
+    check_transport(&req.transport)?;
     super::check_device_name_free(&state.storage, "voltrus-plc", &req.name, None).await?;
 
     let id = state
@@ -133,6 +134,9 @@ pub async fn update_device(
     if let Some(interval_ms) = req.interval_ms {
         super::check_poll_interval(interval_ms)?;
     }
+    if let Some(transport) = req.transport.as_deref() {
+        check_transport(transport)?;
+    }
     if let Some(name) = req.name.as_deref() {
         super::check_device_name_free(&state.storage, "voltrus-plc", name, Some(id)).await?;
     }
@@ -188,6 +192,16 @@ pub async fn delete_device(
     });
 
     Ok(Json(json!({"success": true})))
+}
+
+/// A transport the poller has: any other would only fail in the log.
+fn check_transport(transport: &str) -> Result<(), AppError> {
+    match transport {
+        "grpc" | "websocket" => Ok(()),
+        _ => Err(AppError::bad_request(
+            "transport must be 'grpc' (Linux runtime) or 'websocket' (ESP32 runtime)",
+        )),
+    }
 }
 
 /// The poller works from a copy of the device and its tags: give it the
