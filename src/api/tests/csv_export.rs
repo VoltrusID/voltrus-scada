@@ -421,3 +421,32 @@ async fn a_tag_that_is_not_simulated_is_never_given_a_live_value() {
         }
     }
 }
+
+/// A tag of a simulated type whose device is fed from outside is no simulation:
+/// while the device is offline it has no live value.
+#[tokio::test]
+async fn a_fed_simulated_tag_has_no_value_while_its_device_is_offline() {
+    let state = seeded_admin_app_state().await;
+    let app = create_router(state.clone());
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    create_tag(
+        &app,
+        &cookie,
+        serde_json::json!({"key": "flow", "name": "Flow", "source_type": "constant",
+            "device_id": "line-1", "base_val": 5.0}),
+    )
+    .await;
+    let live = async || {
+        let (_, body) = send_request(&app, "GET", "/api/v1/data", None, Some(&cookie), None).await;
+        (body[0]["value"].clone(), body[0]["status"].clone())
+    };
+    assert_eq!(live().await, (5.0.into(), "normal".into()), "never fed");
+    let fed = [("flow".to_string(), 12.5)].into();
+    state.cache.update("line-1", fed, false).await;
+    assert_eq!(live().await, (12.5.into(), "normal".into()));
+    state
+        .cache
+        .set_status("line-1", crate::models::DeviceStatus::Offline)
+        .await;
+    assert_eq!(live().await, (serde_json::Value::Null, "offline".into()));
+}

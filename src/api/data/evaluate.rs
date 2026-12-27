@@ -15,9 +15,7 @@ pub(crate) fn evaluate_data_sources(
                 crate::alarm_eval::resolve(ds, cache_data).unwrap_or(NEVER_READ)
             } else {
                 let metric = metric_name(&ds.key, &ds.device_id);
-                let snap = cache_data
-                    .iter()
-                    .find(|s| s.device_id == ds.device_id && s.status == DeviceStatus::Online);
+                let snap = cache_data.iter().find(|s| s.device_id == ds.device_id);
                 synthetic_value(ds, metric, snap, now)
             };
             tag_data(ds, tag, &crate::alarm_eval::Thresholds::of(ds))
@@ -32,8 +30,8 @@ pub(crate) const NEVER_READ: crate::alarm_eval::TagValue = crate::alarm_eval::Ta
     ts_ms: 0,
 };
 
-/// The value of a tag no poller reads: one pushed for its device (an online
-/// `snap`) wins. Without one, a simulated tag gets its generator's value and
+/// The value of a tag no poller reads: one pushed for its device (`snap`)
+/// wins, and there is none while that device is offline. Without one, a simulated tag gets its generator's value and
 /// any other tag (`api`, `voltrus-plc`, an unknown type) was never read.
 pub(crate) fn synthetic_value(
     ds: &DataSource,
@@ -43,6 +41,14 @@ pub(crate) fn synthetic_value(
 ) -> crate::alarm_eval::TagValue {
     snap.and_then(|s| {
         let value = *s.metrics.get(metric)?;
+        // Fed before, so not a simulation now: an outage must not turn into
+        // made-up good values.
+        if s.status != DeviceStatus::Online {
+            return Some(crate::alarm_eval::TagValue {
+                ts_ms: s.metric_ts(metric),
+                ..NEVER_READ
+            });
+        }
         Some(crate::alarm_eval::TagValue {
             value,
             quality: s.quality_of(metric),

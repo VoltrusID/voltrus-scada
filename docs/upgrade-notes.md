@@ -111,6 +111,8 @@ page is where such changes are written down. Newest release first.
   unchanged. **Action:** discard CSV files of such tags exported before, and
   give the tags the type `api`, so they never show a simulated value while
   their source is silent.
+  Its live value reads offline, no longer simulated, once its device goes
+  offline.
 
 ## v0.74.5
 
