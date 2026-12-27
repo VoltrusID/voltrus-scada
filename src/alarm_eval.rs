@@ -218,12 +218,6 @@ pub fn is_simulated_source_type(source_type: &str) -> bool {
     )
 }
 
-/// The device id and metric a tag's history is stored under; `None` for a
-/// simulated tag, which has no stored history.
-pub fn history_location(ds: &DataSource) -> Option<(String, String)> {
-    (!is_simulated_source_type(&ds.source_type)).then(|| cache_ref(ds))
-}
-
 /// The source type of an internal tag: a tag with no device behind it, whose
 /// value is what was last written to it (`crate::internal_tags`).
 pub const INTERNAL: &str = "internal";
@@ -287,7 +281,8 @@ fn cache_location_with(ds: &DataSource, config: &TagConfig) -> Option<(String, S
 
 /// The cache device id and metric a tag is read under: [`cache_location`]
 /// for a device tag, otherwise the tag's own device id and key, as every
-/// other tag kind has always been looked up.
+/// other tag kind has always been looked up. History is stored under the same
+/// two, for a simulated tag too when values are pushed for it.
 pub fn cache_ref(ds: &DataSource) -> (String, String) {
     cache_ref_with(ds, cache_location(ds).as_ref())
 }
@@ -1062,7 +1057,6 @@ mod tests {
         assert_eq!(cache_location(&tag), None);
         assert!(!is_device_source_type("random_walk"));
         assert!(is_simulated_source_type("random_walk"));
-        assert_eq!(history_location(&tag), None);
         assert_eq!(cache_ref(&tag), ("plc".to_string(), "x".to_string()));
     }
 
@@ -1074,9 +1068,10 @@ mod tests {
         for fed in ["api", "voltrus-plc", "bacnet", "", "no such type"] {
             let mut tag = ds("plc.x", 0.0, 0.0, serde_json::json!({}));
             tag.source_type = fed.into();
+            assert!(!is_simulated_source_type(fed), "{fed}");
             assert_eq!(
-                history_location(&tag),
-                Some(("plc".to_string(), "x".to_string())),
+                cache_ref(&tag),
+                ("plc".to_string(), "x".to_string()),
                 "{fed}"
             );
         }

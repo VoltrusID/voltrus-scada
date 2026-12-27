@@ -304,6 +304,78 @@ async fn the_telemetry_export_quotes_device_and_metric_names() {
     );
 }
 
+/// `random_walk` is what a tag made through the API is by default, and values can
+/// be pushed for it. The live value was the pushed one, its history made up.
+#[tokio::test]
+async fn a_fed_tag_of_a_simulated_type_answers_what_was_stored() {
+    let (app, storage, cookie) = setup().await;
+    create_tag(
+        &app,
+        &cookie,
+        serde_json::json!({
+            "key": "fed", "name": "Fed", "source_type": "random_walk", "device_id": "gw-1",
+            "source_config": {"expression": "{other} * 2"},
+        }),
+    )
+    .await;
+    // Shares the device; nothing was pushed for it.
+    create_tag(
+        &app,
+        &cookie,
+        serde_json::json!({
+            "key": "sim", "name": "Sim", "source_type": "constant", "base_val": 42.0,
+            "device_id": "gw-1",
+        }),
+    )
+    .await;
+    let bucket = (crate::timeutil::now_secs() - 3000) / 10 * 10;
+    store(
+        &storage,
+        "gw-1",
+        "fed",
+        &[(bucket, 10.0), (bucket + 2, 20.0)],
+    )
+    .await;
+
+    assert_eq!(
+        csv(&app, &cookie, "sensor=fed&range=1h").await,
+        format!("timestamp,fed\n{bucket},10\n{},20\n", bucket + 2)
+    );
+    assert_eq!(
+        csv(&app, &cookie, "sensor=fed&range=1h&agg=avg").await,
+        format!("timestamp,fed\n{bucket},15\n")
+    );
+    // A range without samples is empty, not generated.
+    assert_eq!(
+        csv(&app, &cookie, "sensor=fed&range=30m").await,
+        "timestamp,fed\n"
+    );
+    let (_, body) = send_request(
+        &app,
+        "GET",
+        "/api/v1/history?range=1h&device=gw-1",
+        None,
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(
+        body["data"]["fed"]["values"],
+        serde_json::json!([10.0, 20.0])
+    );
+    assert_eq!(body["data"]["sim"]["count"], 360);
+
+    // Also once the samples are packed into blocks.
+    storage
+        .pack_history(crate::timeutil::now_secs(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        csv(&app, &cookie, "sensor=fed&range=30m").await,
+        "timestamp,fed\n"
+    );
+}
+
 /// Simulated tags have no stored history; their generated one is the design.
 #[tokio::test]
 async fn simulated_tags_still_export_generated_values() {

@@ -103,6 +103,14 @@ page is where such changes are written down. Newest release first.
   the id of the data source made with it. **Action** for scripts that used the
   answer as a data source id: find the data source by its key instead
   (`GET /api/v1/data-sources`).
+* **Tags of a simulated type that get real values have their real history.** A
+  tag made through the API or MCP without a type is a `random_walk`. When
+  values were pushed for it, the screen showed them but its trend and CSV
+  were made up. They now hold the stored samples, and are empty for a range
+  without any. Simulated tags for which nothing was ever stored are
+  unchanged. **Action:** discard CSV files of such tags exported before, and
+  give the tags the type `api`, so they never show a simulated value while
+  their source is silent.
 
 ## v0.74.5
 

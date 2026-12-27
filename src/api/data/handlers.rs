@@ -24,9 +24,11 @@ pub async fn get_data(
 }
 
 /// GET /api/history?range=30m&screen=X&sensor=key1,key2&agg=sampling
-/// Every tag answers its stored samples, and nothing where none are stored. Only tags
+/// Every tag answers its stored samples, and nothing where none are stored. Only a tag
 /// of a simulated source type (`random_walk`, `sine`, `step`, `sawtooth`, `constant`,
-/// `noise`, `none`, `simulation`) have a generated history, as their live value has.
+/// `noise`, `none`, `simulation`) that never had a stored sample has a generated history.
+/// Once values were pushed for its device and stored, it answers those only, and nothing
+/// for a range without any: generated and stored values are never mixed.
 /// `sensor` (comma-separated tag keys) and `device` narrow the answer to those tags.
 /// `agg` is `sampling` (default), `avg` or `minmax`: the last two bucket the series into
 /// `interval` and `minmax` adds `min` and `max` arrays next to `values`.
@@ -164,7 +166,8 @@ pub async fn get_history(
 /// The same points as `GET /api/v1/history` for the same `sensor` (one tag key or a
 /// comma-separated list; empty is every tag), `device`, `screen`, `range`, `agg` and
 /// `detail`: stored samples only. A tag with no stored sample has no value, and there are
-/// no rows before the first one. Only tags of a simulated source type have generated values.
+/// no rows before the first one. Only tags of a simulated source type for which nothing was
+/// ever stored have generated values.
 ///
 /// Columns: `timestamp` (Unix seconds), then one per tag, named by its key. `agg=minmax`
 /// adds `<key>.min` and `<key>.max` after each tag. A key with a comma, quote or line

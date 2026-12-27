@@ -268,6 +268,12 @@ tags, or a deadband) is drawn as steps instead, and only left open when it misse
 its heartbeat (`history_max_interval_secs`); without one, silence and lost data
 look the same.
 
+A tag of a simulated type (`random_walk`, the default of `POST
+/api/v1/data-sources` and MCP `create_tag`, `sine`, ...) has a generated history
+only while nothing was ever stored for it. Once values are pushed for its device
+it answers its stored samples like any other tag, and no points for a range
+without any. A series never mixes generated and stored values.
+
 Ranges older than the full-resolution window are answered from the hourly and
 daily rows (count-weighted when buckets are merged); each tier is used only for
 the time before the next one starts, so no moment is counted twice.

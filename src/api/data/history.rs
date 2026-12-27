@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::alarm_eval::history_location;
+use crate::alarm_eval::{cache_ref, is_simulated_source_type};
 use crate::api::generators;
 use crate::expression;
 use crate::models::{DataPoint, DataSource};
@@ -170,9 +170,12 @@ fn expression_of(ds: &DataSource) -> Option<String> {
 }
 
 /// The history of `sources` over `window` (Unix seconds), in their order: what
-/// `/history` and the CSV export both answer. Stored samples for every tag but
-/// a simulated one (`alarm_eval::is_simulated_source_type`), whose history is
-/// generated; a tag with nothing stored has no points.
+/// `/history` and the CSV export both answer. A series is either stored samples
+/// or generated, never both. Generated is only the history of a simulated tag
+/// (`alarm_eval::is_simulated_source_type`) that has no stored sample at all.
+/// One that has some, because values are pushed for it, answers those like any
+/// other tag, and no points for a window without any: what a generator would
+/// say about an outage is not history.
 pub(crate) async fn load(
     storage: &Storage,
     sources: &[DataSource],
@@ -189,13 +192,11 @@ pub(crate) async fn load(
     // which may name any tag of the device.
     let mut wanted: HashMap<String, Option<HashSet<String>>> = HashMap::new();
     for ds in sources {
-        let Some((device, metric)) = history_location(ds) else {
-            continue;
-        };
+        let (device, metric) = cache_ref(ds);
         let entry = wanted
             .entry(device)
             .or_insert_with(|| Some(Default::default()));
-        if expression_of(ds).is_some() {
+        if expression_of(ds).is_some() && !is_simulated_source_type(&ds.source_type) {
             *entry = None;
         } else if let Some(set) = entry {
             set.insert(metric);
@@ -209,16 +210,30 @@ pub(crate) async fn load(
         stored.insert(device, series);
     }
 
+    // Simulated tags with nothing in the window: were they ever fed?
+    let empty: Vec<(String, String)> = sources
+        .iter()
+        .filter(|ds| is_simulated_source_type(&ds.source_type))
+        .map(cache_ref)
+        .filter(|(device, metric)| !stored.get(device).is_some_and(|s| s.contains_key(metric)))
+        .collect();
+    let never_fed = storage.tags_without_history(empty).await?;
+
     let none = BTreeMap::new();
     Ok(sources
         .iter()
         .map(|ds| {
-            let Some((device, metric)) = history_location(ds) else {
+            let location = cache_ref(ds);
+            let simulated = is_simulated_source_type(&ds.source_type);
+            if simulated && never_fed.contains(&location) {
                 return generated(ds, agg, window, interval_ms);
-            };
+            }
+            let (device, metric) = location;
             let series = stored.get(&device).unwrap_or(&none);
             let buckets = series.get(&metric);
-            let (points, band) = match (expression_of(ds), buckets) {
+            // The live value of a simulated tag does not use an expression either.
+            let expression = expression_of(ds).filter(|_| !simulated);
+            let (points, band) = match (expression, buckets) {
                 (Some(expr), _) => expression_points(&expr, series, plan.mode),
                 (None, Some(buckets)) => tag_points(buckets, plan.mode),
                 (None, None) => tag_points(&[], plan.mode),
