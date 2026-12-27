@@ -53,6 +53,25 @@ page is where such changes are written down. Newest release first.
 * **Running a template twice** (vertical or FEED, same name) made a second
   copy of every tag. It now skips the tags that are there. Copies made before
   stay: delete the ones you do not need in the Data Manager.
+* **Voltrus PLC tags show the PLC's values.** A tag added to a Voltrus PLC
+  device was saved under the device's name while its readings are kept under
+  the device's id, so it never found them: it showed 0.00 as a normal value,
+  live and in its history, and **its limit alarms were never raised**.
+  Existing tags are repaired at the first start, and screens bound to them
+  follow. Readings the server stored before are in their history again.
+  Tags of all other protocols were not affected. **Action:**
+  * Check the alarm limits set on these tags: they raise alarms from now on.
+  * A tag that still reads OFFLINE while its PLC is polled could not be
+    matched: two devices had the same name, or the device was renamed or
+    deleted. The server's log names each one at start. Give the devices
+    different names, delete the tag from the device and in the Data Manager,
+    and add it again.
+  * Deleting a Voltrus PLC tag or device now also deletes the tags it made in
+    the Data Manager, as for the other protocols. Two Voltrus PLC devices can
+    no longer have the same name.
+  * `POST /api/v1/voltrus-plc/devices/{id}/tags` answered the id of the tag in
+    the Data Manager; it now answers the id that
+    `DELETE .../tags/{tag_id}` takes.
 
 ## v0.74.5
 

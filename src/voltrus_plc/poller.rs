@@ -4,7 +4,7 @@ use crate::cache::DeviceCache;
 use crate::models::DeviceStatus;
 
 use super::client::PlcRuntimeClient;
-use super::types::VoltrusPlcDeviceConfig;
+use super::types::{VoltrusPlcDeviceConfig, metric_names};
 
 /// Poll a Voltrus PLC Runtime in a loop. Intended to be spawned as a tokio task.
 ///
@@ -15,6 +15,7 @@ use super::types::VoltrusPlcDeviceConfig;
 pub async fn poll_voltrus_plc_device(config: VoltrusPlcDeviceConfig, cache: DeviceCache) {
     let device_id = config.id.clone();
     let mut backoff = Backoff::new();
+    let names = metric_names(&config.tags);
 
     loop {
         let client = PlcRuntimeClient::new(&config.url, &config.transport);
@@ -30,14 +31,9 @@ pub async fn poll_voltrus_plc_device(config: VoltrusPlcDeviceConfig, cache: Devi
                         Ok(variables) => {
                             // Convert variable values to metrics map for cache
                             let mut metrics = HashMap::new();
-                            for tag in &config.tags {
-                                let key = if tag.display_name.is_empty() {
-                                    tag.variable_name.clone()
-                                } else {
-                                    tag.display_name.clone()
-                                };
+                            for (tag, name) in config.tags.iter().zip(&names) {
                                 if let Some(value) = variables.get(&tag.variable_name) {
-                                    metrics.insert(key, *value);
+                                    metrics.insert(name.clone(), *value);
                                 }
                             }
                             cache.update(&device_id, metrics, false).await;
@@ -112,8 +108,9 @@ impl Backoff {
     }
 
     fn next(&mut self) -> u64 {
-        let delay = 1000 * 2u64.pow(self.attempt);
-        self.attempt += 1;
+        // Capped: a PLC that is off for a while must not overflow the power.
+        let delay = 1000 * 2u64.pow(self.attempt.min(30));
+        self.attempt = self.attempt.saturating_add(1);
         delay.min(self.max_delay_ms)
     }
 }

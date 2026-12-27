@@ -3,6 +3,7 @@ mod device_refs;
 pub mod ledger;
 mod migrations;
 mod tables;
+pub(super) mod voltrus_plc_refs;
 
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -14,6 +15,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
     device_refs::repair_device_refs(conn);
     canonical_values::repair_canonical_values(conn);
     let state = ledger::run(conn, ledger::MIGRATIONS, env!("CARGO_PKG_VERSION"))?;
+    voltrus_plc_refs::repair(conn);
     set_state(state);
     Ok(())
 }
