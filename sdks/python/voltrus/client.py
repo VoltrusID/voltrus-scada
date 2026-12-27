@@ -284,7 +284,11 @@ class VoltrusClient:
         return self._request("GET", "/api/v1/data/export", params=params)
 
     def export_csv(self, sensor: str, range: str = "30m") -> str:
-        """CSV export for one sensor, e.g. export_csv('tank1.level', '1h')."""
+        """Stored history as CSV, e.g. export_csv('tank1.level', '1h').
+
+        Columns: ``timestamp`` (Unix seconds), then one per tag; ``sensor`` may be
+        a comma-separated list. One row per sample time, so rows are not evenly
+        spaced, and a cell is empty when that tag has no sample at that time."""
         return self._request(
             "GET", "/api/v1/export/csv", params={"sensor": sensor, "range": range}, raw=True
         )

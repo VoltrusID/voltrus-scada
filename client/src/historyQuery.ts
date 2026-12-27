@@ -24,6 +24,25 @@ export function historyUrl(q: HistoryQuery): string {
   return `/api/v1/history?${params}`
 }
 
+export interface CsvQuery {
+  range: string
+  /** The tag's key, and its device: tag keys are not unique. */
+  sensor: string
+  device?: string
+  detail?: 'auto' | 'full'
+  /** `sampling`, `avg` or `minmax`; only sent with auto detail. */
+  agg?: string
+}
+
+/** The `GET /api/v1/export/csv` URL of one tag: the points `historyUrl` draws for the same range, detail and agg. */
+export function csvExportUrl(q: CsvQuery): string {
+  const params = new URLSearchParams({ sensor: q.sensor, range: q.range })
+  if (q.device) params.set('device', q.device)
+  if (q.detail === 'full') params.set('detail', 'full')
+  else if (q.agg) params.set('agg', q.agg)
+  return `/api/v1/export/csv?${params}`
+}
+
 export interface BandPoint { time: number; lo: number; hi: number }
 
 /**

@@ -1,11 +1,6 @@
 import { useState } from 'react';
+import { toLocalDatetime } from './unixTime';
 import { inputStyle, labelStyle, labelTextStyle, btnStyle } from './styles';
-
-function toLocalDatetime(ts: number) {
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 export function CustomRangePicker({ onApply, onClose }: { onApply: (range: string) => void; onClose: () => void }) {
   const now = Date.now();

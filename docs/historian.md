@@ -249,6 +249,7 @@ carries, it is thinned evenly over its whole length.
 | `GET /api/v1/history` (trends, MCP `read_history`), `agg=sampling` (default) | every sample up to 2 000 per tag, otherwise the newest sample of each of 2 000 equal slices of the window; such a series carries `"downsampled": true` |
 | the same with `detail=full` | the same rule with 10 000 points per tag |
 | the same with `agg=avg` or `agg=minmax` | one bucket per `interval` of the range (10 s for 30 min, 8 min for 24 h, ...), widened if that would exceed 10 000 points; `minmax` adds the lowest and highest sample of each bucket |
+| `GET /api/v1/export/csv` (the CSV button of a tag) | the points of `/history` for the same `sensor`, `device`, `range`, `agg` and `detail`, one row per sample time and one column per tag; a cell is empty where a tag has no sample |
 | tags defined by an `expression` | the expression evaluated on the bucketed values of its inputs (their means, newest samples, or lows and highs by `agg`), so the band of a non-monotonic expression is approximate |
 | `GET /api/v1/analytics/spc`, `histogram`, `run-chart` | up to 10 000 samples; a longer window gives every k-th sample plus the last |
 | `Storage::query_history`, `query_history_multi` (reports) | up to 10 000 / 5 000 samples per tag; a longer window keeps the lowest and highest sample of every stretch, so a minimum or maximum taken from the points is the real one |
