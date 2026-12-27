@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::api::{AppError, AppState, AuthUser};
 use crate::voltrus_plc::{
     CreateVoltrusPlcDeviceRequest, CreateVoltrusPlcTagRequest, UpdateVoltrusPlcDeviceRequest,
-    VoltrusPlcDeviceConfig, write_tag,
+    VoltrusPlcDeviceConfig,
 };
 
 // ── Device CRUD ──
@@ -57,6 +57,8 @@ pub async fn create_device(
     }
 
     super::check_poll_interval(req.interval_ms)?;
+    check_transport(&req.transport)?;
+    super::check_device_name_free(&state.storage, "voltrus-plc", &req.name, None).await?;
 
     let id = state
         .storage
@@ -132,6 +134,12 @@ pub async fn update_device(
     if let Some(interval_ms) = req.interval_ms {
         super::check_poll_interval(interval_ms)?;
     }
+    if let Some(transport) = req.transport.as_deref() {
+        check_transport(transport)?;
+    }
+    if let Some(name) = req.name.as_deref() {
+        super::check_device_name_free(&state.storage, "voltrus-plc", name, Some(id)).await?;
+    }
 
     state
         .storage
@@ -145,25 +153,7 @@ pub async fn update_device(
         )
         .await?;
 
-    // Restart poller if running with updated config
-    let device_id = id.to_string();
-    if state.poller_manager.is_running(&device_id).await
-        && let Ok(Some(device)) = state.storage.get_voltrus_plc_device(id).await
-    {
-        if device.enabled {
-            let tags = state.storage.list_voltrus_plc_tags(id).await?;
-            let config = VoltrusPlcDeviceConfig {
-                id: device_id,
-                url: device.url,
-                transport: device.transport,
-                interval_ms: device.interval_ms,
-                tags,
-            };
-            state.poller_manager.start_voltrus_plc(config).await;
-        } else {
-            state.poller_manager.stop(&id.to_string()).await;
-        }
-    }
+    restart_if_running(&state, id).await?;
 
     state.audit_logger.log(crate::security::AuditEvent {
         action: "update_voltrus_plc_device".to_string(),
@@ -202,6 +192,31 @@ pub async fn delete_device(
     });
 
     Ok(Json(json!({"success": true})))
+}
+
+/// A transport the poller has: any other would only fail in the log.
+fn check_transport(transport: &str) -> Result<(), AppError> {
+    match transport {
+        "grpc" | "websocket" => Ok(()),
+        _ => Err(AppError::bad_request(
+            "transport must be 'grpc' (Linux runtime) or 'websocket' (ESP32 runtime)",
+        )),
+    }
+}
+
+/// The poller works from a copy of the device and its tags: give it the
+/// stored ones, if it runs.
+async fn restart_if_running(state: &AppState, id: i64) -> Result<(), AppError> {
+    let device_id = id.to_string();
+    if !state.poller_manager.is_running(&device_id).await {
+        return Ok(());
+    }
+    let configs = state.storage.get_all_voltrus_plc_device_configs().await?;
+    match configs.into_iter().find(|c| c.id == device_id) {
+        Some(config) => state.poller_manager.start_voltrus_plc(config).await,
+        None => state.poller_manager.stop(&device_id).await,
+    }
+    Ok(())
 }
 
 // ── Tag CRUD ──
@@ -269,6 +284,7 @@ pub async fn create_tag(
                 AppError(e)
             }
         })?;
+    restart_if_running(&state, device_id).await?;
 
     Ok((
         StatusCode::CREATED,
@@ -280,13 +296,14 @@ pub async fn create_tag(
 pub async fn delete_tag(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    Path((_device_id, tag_id)): Path<(i64, i64)>,
+    Path((device_id, tag_id)): Path<(i64, i64)>,
 ) -> Result<impl IntoResponse, AppError> {
     if user.role != "admin" {
         return Err(AppError::forbidden("Admin access required"));
     }
 
     state.storage.delete_voltrus_plc_tag(tag_id).await?;
+    restart_if_running(&state, device_id).await?;
     Ok(Json(json!({"success": true})))
 }
 
@@ -401,8 +418,9 @@ pub async fn restart_device(
 }
 
 /// The tag (data source) of PLC device `device_id` that reads `variable`:
-/// its key is the variable name, or `<device>.<variable>` or
-/// `<anything>:<variable>`, as the command queue resolves points.
+/// the one its `source_config.variable` records, else its key is the variable
+/// name, or `<device>.<variable>` or `<anything>:<variable>`, as the command
+/// queue resolves points.
 async fn tag_of_variable(
     state: &AppState,
     device_id: i64,
@@ -414,6 +432,11 @@ async fn tag_of_variable(
         .iter()
         .filter(|ds| ds.device_id == device_ref)
         .find(|ds| {
+            let config: serde_json::Value =
+                serde_json::from_str(&ds.source_config).unwrap_or_default();
+            if let Some(recorded) = config["variable"].as_str() {
+                return recorded == variable;
+            }
             ds.key == variable
                 || ds
                     .key
@@ -496,19 +519,8 @@ pub async fn write_variable(
     };
 
     let previous = checked.previous;
-    // With Voltrus PLC isolated, the write runs in its driver process.
-    let result = match crate::driver_host::host_for("voltrus_plc") {
-        Some(host) => {
-            host.write(crate::driver_host::WriteOp::VoltrusPlc {
-                url: device.url.clone(),
-                transport: device.transport.clone(),
-                variable: variable_name.to_string(),
-                value,
-            })
-            .await
-        }
-        None => write_tag(&device.url, &device.transport, variable_name, value).await,
-    };
+    let result =
+        crate::voltrus_plc::write(&device.url, &device.transport, variable_name, value).await;
     // Counts toward the tag's write_max_rate, and goes into the command
     // audit trail, like a queued write.
     if let Err(e) = crate::api::commands::record_direct_write(

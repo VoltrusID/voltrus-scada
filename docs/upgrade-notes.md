@@ -67,8 +67,7 @@ page is where such changes are written down. Newest release first.
   `agg`, `detail`, `device`, `screen` and a comma-separated `sensor` work as
   they do for `/api/v1/history`. A key that holds a comma or quote is quoted,
   and one that starts with `=`, `+`, `-` or `@` gets a leading `'`.
-* **Only simulated tags get generated values.** A tag of type `api`,
-  `voltrus-plc` or any type without a poller used to show a made-up value
+* **Only simulated tags get generated values.** A tag of type `api` or any type without a poller used to show a made-up value
   with good quality (often `0.00 NORMAL`) while nothing fed it, and a made-up
   history. It now reads offline until a value arrives, and its trend shows
   what was stored. Tags of type `random_walk`, `sine`, `step`, `sawtooth`,
@@ -78,6 +77,37 @@ page is where such changes are written down. Newest release first.
   tag's base value as `NORMAL`.
 * The trend chart on that page labels its time axis in the browser's time
   zone (it was UTC). Editing a note no longer moves it by the UTC offset.
+* **Voltrus PLC tags show the PLC's values.** A tag added to a Voltrus PLC
+  device was saved under the device's name while its readings are kept under
+  the device's id, so it never found them: it showed 0.00 as a normal value,
+  live and in its history, and **its limit alarms were never raised**.
+  Existing tags are repaired at the first start, and screens bound to them
+  follow. Readings the server stored before are in their history again.
+  Tags of all other protocols were not affected. **Action:**
+  * Check the alarm limits set on these tags: they raise alarms from now on.
+  * A tag that still reads OFFLINE while its PLC is polled could not be
+    matched: two devices had the same name, or the device was renamed or
+    deleted. The server's log names each one at start. Give the devices
+    different names, delete the tag from the device and in the Data Manager,
+    and add it again.
+  * Deleting a Voltrus PLC tag or device now also deletes the tags it made in
+    the Data Manager, as for the other protocols. Two Voltrus PLC devices can
+    no longer have the same name.
+  * `POST /api/v1/voltrus-plc/devices/{id}/tags` answered the id of the tag in
+    the Data Manager; it now answers the id that
+    `DELETE .../tags/{tag_id}` takes.
+* **Voltrus PLCs on Linux can be read.** A Voltrus PLC device with transport
+  `grpc`, the default, connected but never got a value. It now reads the Linux
+  runtime ([voltrus-plc.md](voltrus-plc.md)). A device added before starts reading by
+  itself after the upgrade. The API refuses a transport other than `grpc` and
+  `websocket`.
+* **Voltrus PLC tags can be written from screens**, flows, recipes and the
+  commands API once they are set writable; before, such a command failed with
+  "Unsupported protocol". A write the PLC refuses is now a failed command with
+  the PLC's reason; an ESP32's refusal used to count as a success. **Action**:
+  update the PLC's runtime first ([voltrus-plc.md](voltrus-plc.md#writing)).
+  ESP32 firmware from before the change *forces* the variable and drops the
+  decimals.
 
 ## v0.74.5
 

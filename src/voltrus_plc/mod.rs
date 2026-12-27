@@ -1,4 +1,5 @@
 mod client;
+mod grpc;
 mod poller;
 mod types;
 

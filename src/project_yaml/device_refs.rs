@@ -1,4 +1,4 @@
-//! Device names in tag refs of S7, OPC UA and EtherNet/IP tags.
+//! Device names in tag refs of S7, OPC UA, EtherNet/IP and Voltrus PLC tags.
 //!
 //! The database stores a tag of these protocols with its device's numeric id
 //! as `device_id` (`storage::schema::device_refs` repairs older rows at
@@ -16,14 +16,21 @@ use rusqlite::Connection;
 use serde_yaml_neo::{Mapping, Value};
 
 /// Data source type and the project section (and table) of its devices.
-pub(super) const PROTOCOLS: [(&str, &str); 3] = [
+pub(super) const PROTOCOLS: [(&str, &str); 4] = [
     ("s7", "s7_devices"),
     ("opcua", "opcua_devices"),
     ("enip", "enip_devices"),
+    (crate::voltrus_plc::SOURCE_TYPE, "voltrus_plc_devices"),
 ];
 
 /// Sections never rewritten: the devices themselves and script sources.
-const SKIP: [&str; 4] = ["s7_devices", "opcua_devices", "enip_devices", "scripts"];
+const SKIP: [&str; 5] = [
+    "s7_devices",
+    "opcua_devices",
+    "enip_devices",
+    "voltrus_plc_devices",
+    "scripts",
+];
 
 /// A protocol device by name: its data source type and numeric id.
 #[derive(Debug, Clone, PartialEq)]

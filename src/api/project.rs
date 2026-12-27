@@ -283,6 +283,7 @@ pub async fn run_import(
         #[cfg(feature = "modbus")]
         sync_modbus_pollers(state, &plan).await;
         sync_protocol_pollers(state, &plan).await;
+        sync_voltrus_plc_pollers(state, &plan).await;
 
         state.audit_logger.log(crate::security::AuditEvent {
             action: "project_import".to_string(),
@@ -428,6 +429,42 @@ pub(crate) async fn sync_protocol_pollers(state: &AppState, plan: &project_yaml:
                     None if running => state.poller_manager.stop(&id).await,
                     None => {}
                 }
+            }
+        }
+    }
+}
+
+/// [`sync_protocol_pollers`] for Voltrus PLC devices, whose tags are linked
+/// to them first.
+pub(crate) async fn sync_voltrus_plc_pollers(state: &AppState, plan: &project_yaml::ImportPlan) {
+    use project_yaml::Action;
+    if let Err(e) = state.storage.link_voltrus_plc_tags().await {
+        tracing::warn!("Linking Voltrus PLC tags after an import failed: {e:#}");
+    }
+    let devices = state
+        .storage
+        .list_voltrus_plc_devices()
+        .await
+        .unwrap_or_default();
+    let configs = state
+        .storage
+        .get_all_voltrus_plc_device_configs()
+        .await
+        .unwrap_or_default();
+    for change in plan.changes_in("voltrus_plc_devices") {
+        if change.action == Action::Delete {
+            continue;
+        }
+        for device in devices.iter().filter(|d| d.name == change.key) {
+            let id = device.id.to_string();
+            let running = state.poller_manager.is_running(&id).await;
+            match configs.iter().find(|c| c.id == id) {
+                Some(c) if change.action == Action::Create || running => {
+                    state.poller_manager.start_voltrus_plc(c.clone()).await
+                }
+                Some(_) => {}
+                None if running => state.poller_manager.stop(&id).await,
+                None => {}
             }
         }
     }
