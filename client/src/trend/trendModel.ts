@@ -60,6 +60,17 @@ export function timeRange(pens: Point[][]): [number, number] | null {
   return Number.isFinite(t0) && t1 > t0 ? [t0, t1] : null
 }
 
+/**
+ * The time axis several live series share: from the oldest of each one's newest `count` points to the
+ * newest point of any. A series that is sampled faster keeps the points it has over all of it.
+ */
+export function sharedWindow<P extends Point>(all: P[][], count: number): { t0: number; t1: number; series: P[][] } {
+  const range = timeRange(all.map(pts => pts.slice(-count)))
+  if (!range) return { t0: 0, t1: 0, series: all.map(pts => pts.slice(-count)) }
+  const [t0, t1] = range
+  return { t0, t1, series: all.map(pts => pts.filter(p => p.ts >= t0)) }
+}
+
 /** Pen list after adding a tag (no duplicates, at most MAX_PENS, the newest kept). */
 export function addPen(pens: number[], id: number): number[] {
   if (pens.includes(id)) return pens

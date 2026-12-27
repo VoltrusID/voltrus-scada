@@ -98,6 +98,23 @@ page is where such changes are written down. Newest release first.
 * New shift handover and maintenance entries start on today's date in the
   browser's time zone. They used the UTC date, which is yesterday until 07:00
   in Jakarta. Dates of entries saved before are not changed.
+* **The automatic shift report follows the time zone of the computer that shows
+  it.** Morning, afternoon and night (06-14, 14-22, 22-06) were counted in UTC, so
+  in Jakarta a "morning" report covered 13:00-21:00. The web client and the
+  native console now work out the shift on their own clock and ask the server
+  for it; the server still stores and compares UTC only. A new handover entry
+  starts on the shift in progress, and after midnight a night entry has the date
+  the shift started on. Entries saved before are not changed. Upgrade
+  the native console too: an older one still shows the UTC shift. **Action** for
+  scripts: `GET /api/v1/shift-handover/auto-report` without parameters is still
+  the UTC shift; send `shift_date`, `shift_period`, `from` and `to` (Unix
+  seconds) for another one.
+* **More charts leave outages open.** The native console's trends, tag chart and
+  sparklines and `<vt-trend>` on custom pages no longer draw a line across a
+  stretch without data. The multi-tag trend widget draws every tag at its own
+  sample times on one time axis, and starts with history instead of empty.
+* The history archive (`retention` with `archive: true`) puts a leading `'` before
+  a device or tag name that starts with `=`, `+`, `-` or `@`, like the other CSV files.
 * Adding a Siemens S7 or EtherNet/IP tag or an OPC UA node through the API
   answers the `id` that `DELETE .../tags/{id}` (or `/nodes/{id}`) takes. It was
   the id of the data source made with it. **Action** for scripts that used the

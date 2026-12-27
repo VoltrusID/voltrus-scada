@@ -1979,12 +1979,14 @@ fn spline(points: &[(f32, f32)]) -> String {
             pair[1],
             points[(i + 2).min(last)],
         );
+        // Kept between the two points: with uneven times the curve would
+        // loop back.
         let c1 = (
-            p1.0 + (p2.0 - p0.0) * TENSION,
+            (p1.0 + (p2.0 - p0.0) * TENSION).min(p2.0),
             p1.1 + (p2.1 - p0.1) * TENSION,
         );
         let c2 = (
-            p2.0 - (p3.0 - p1.0) * TENSION,
+            (p2.0 - (p3.0 - p1.0) * TENSION).max(p1.0),
             p2.1 - (p3.1 - p1.1) * TENSION,
         );
         let _ = write!(d, " C{} {} {} {} {} {}", c1.0, c1.1, c2.0, c2.1, p2.0, p2.1);
@@ -2025,17 +2027,31 @@ struct Plot {
 }
 
 impl Plot {
-    fn points(&self, values: &[f64], low: f64, range: f64) -> Vec<(f32, f32)> {
-        let step = self.width / (values.len().max(2) - 1) as f32;
-        values
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let at = ((v - low) / range) as f32;
-                (
-                    self.left + i as f32 * step,
-                    self.top + self.height - at * self.height,
-                )
+    /// The samples as points, each at its own time between `from` and `to`,
+    /// in pieces: a `NaN` (offline, or no data) ends one.
+    fn points(
+        &self,
+        samples: &[(f64, f64)],
+        (from, to): (f64, f64),
+        low: f64,
+        range: f64,
+    ) -> Vec<Vec<(f32, f32)>> {
+        let span = nonzero(to - from);
+        samples
+            .split(|(_, value)| !value.is_finite())
+            .filter(|piece| !piece.is_empty())
+            .map(|piece| {
+                piece
+                    .iter()
+                    .map(|(at, value)| {
+                        let x = ((at - from) / span) as f32;
+                        let y = ((value - low) / range) as f32;
+                        (
+                            self.left + x * self.width,
+                            self.top + self.height - y * self.height,
+                        )
+                    })
+                    .collect()
             })
             .collect()
     }
@@ -2069,29 +2085,38 @@ impl Plot {
         }
     }
 
-    /// A smooth line with its fill and the last point's dot.
+    /// Smooth lines with their fill and the last point's dot.
     fn line(
         &self,
         c: &mut Canvas<'_>,
         xf: &Xf,
-        points: &[(f32, f32)],
+        pieces: &[Vec<(f32, f32)>],
         color: Hsla,
         fill: (f32, f32),
     ) {
-        let (Some(first), Some(last)) = (points.first(), points.last()) else {
-            return;
-        };
-        let d = spline(points);
         let bottom = self.top + self.height;
-        let area = format!("{d} L{} {bottom} L{} {bottom} Z", last.0, first.0);
-        let paint = Paint::gradient(
-            180.0,
-            (fade(color, fill.0), 0.0),
-            (fade(color, fill.1), 1.0),
-        );
-        c.fill(xf, &Shape::svg_owned(&area), paint);
-        c.stroke(xf, &Shape::svg_owned(&d), color, Line::scaled(1.5).round());
-        c.fill(xf, &Shape::circle(last.0, last.1, 3.0), color);
+        for points in pieces {
+            let (Some(first), Some(last)) = (points.first(), points.last()) else {
+                continue;
+            };
+            if points.len() == 1 {
+                // A sample on its own between two gaps.
+                c.fill(xf, &Shape::circle(first.0, first.1, 0.75), color);
+                continue;
+            }
+            let d = spline(points);
+            let area = format!("{d} L{} {bottom} L{} {bottom} Z", last.0, first.0);
+            let paint = Paint::gradient(
+                180.0,
+                (fade(color, fill.0), 0.0),
+                (fade(color, fill.1), 1.0),
+            );
+            c.fill(xf, &Shape::svg_owned(&area), paint);
+            c.stroke(xf, &Shape::svg_owned(&d), color, Line::scaled(1.5).round());
+        }
+        if let Some(last) = pieces.last().and_then(|points| points.last()) {
+            c.fill(xf, &Shape::circle(last.0, last.1, 3.0), color);
+        }
     }
 
     fn placeholder(&self, c: &mut Canvas<'_>, xf: &Xf, y: f32) {
@@ -2111,14 +2136,32 @@ fn nonzero(range: f64) -> f64 {
     if range == 0.0 { 1.0 } else { range }
 }
 
+/// The values of the samples that have one.
+fn finite(samples: &[(f64, f64)]) -> Vec<f64> {
+    samples
+        .iter()
+        .map(|(_, value)| *value)
+        .filter(|value| value.is_finite())
+        .collect()
+}
+
+/// The first and last time of all `series` (each oldest first).
+fn time_span<'a>(series: impl IntoIterator<Item = &'a [(f64, f64)]>) -> (f64, f64) {
+    series
+        .into_iter()
+        .filter_map(|samples| Some((samples.first()?.0, samples.last()?.0)))
+        .reduce(|(from, to), (first, last)| (from.min(first), to.max(last)))
+        .unwrap_or((0.0, 0.0))
+}
+
 fn trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let widget = &item.widget;
     let color = token(hmi, widget.text("lineColor"), hmi.accent);
     let tag = item.primary.as_ref();
-    let values: Vec<f64> =
-        tag.map_or_else(Vec::new, |tag| tag.samples.iter().map(|s| s.1).collect());
+    let samples: &[(f64, f64)] = tag.map_or(&[], |tag| &tag.samples);
+    let values = finite(samples);
     let plot = Plot {
         left: 32.0,
         top: 18.0,
@@ -2137,9 +2180,9 @@ fn trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         plot.placeholder(c, xf, plot.top + plot.height / 2.0);
         return;
     }
-    let points = plot.points(&values, low, range);
+    let points = plot.points(samples, time_span([samples]), low, range);
     plot.line(c, xf, &points, color, (0.19, 0.02));
-    if let Some(last) = points.last() {
+    if let Some(last) = points.last().and_then(|piece| piece.last()) {
         c.stroke(
             xf,
             &Shape::circle(last.0, last.1, 5.0),
@@ -2192,11 +2235,9 @@ fn multi_trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         width: w - 40.0,
         height: h - 26.0,
     };
-    let series: Vec<Vec<f64>> = item
-        .tags
-        .iter()
-        .map(|tag| tag.samples.iter().map(|s| s.1).collect())
-        .collect();
+    let series: Vec<Vec<f64>> = item.tags.iter().map(|tag| finite(&tag.samples)).collect();
+    // One time axis for all tags, so what happened together is drawn together.
+    let times = time_span(item.tags.iter().map(|tag| tag.samples.as_ref()));
     let low = series
         .iter()
         .flatten()
@@ -2219,7 +2260,7 @@ fn multi_trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         if values.len() < 2 {
             continue;
         }
-        let points = plot.points(values, low, range);
+        let points = plot.points(&item.tags[index].samples, times, low, range);
         plot.line(c, xf, &points, colors[index % colors.len()], (0.125, 0.012));
     }
     let y = h - 4.0;
@@ -2286,6 +2327,29 @@ mod tests {
         assert!(d.starts_with("M0 0 C"), "{d}");
         assert_eq!(d.matches('C').count(), 2);
         assert!(d.ends_with(" 20 0"), "{d}");
+    }
+
+    #[test]
+    fn samples_sit_at_their_own_times_and_a_break_splits_the_line() {
+        let plot = Plot {
+            left: 0.0,
+            top: 0.0,
+            width: 100.0,
+            height: 10.0,
+        };
+        let slow = [(0.0, 0.0), (50.0, 5.0), (100.0, 10.0)];
+        let fast = [(80.0, 1.0), (85.0, f64::NAN), (90.0, 2.0), (100.0, 3.0)];
+        let times = time_span([&slow[..], &fast[..], &[]]);
+        assert_eq!(times, (0.0, 100.0));
+        let xs = |samples: &[(f64, f64)]| -> Vec<Vec<f32>> {
+            plot.points(samples, times, 0.0, 10.0)
+                .iter()
+                .map(|piece| piece.iter().map(|point| point.0.round()).collect())
+                .collect()
+        };
+        assert_eq!(xs(&slow), [vec![0.0, 50.0, 100.0]]);
+        assert_eq!(xs(&fast), [vec![80.0], vec![90.0, 100.0]]);
+        assert_eq!(finite(&fast), [1.0, 2.0, 3.0]);
     }
 
     #[test]

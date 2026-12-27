@@ -226,28 +226,51 @@ customElements.define('vt-value', class extends VtBase {
   }
 });
 
+/**
+ * The indices of `points` ([time ms, value], ascending) after which nothing was stored for longer than
+ * usual: over three times the usual spacing and that of a neighbour (old history is coarse, not empty).
+ * `silence` is the tag's `history_silence_ms`; null: silence is normal. Same rule as the web client's trendGaps.ts.
+ */
+export function gapsAfter(points, silence) {
+  const gaps = new Set();
+  if (points.length < 3 || silence == null) return gaps;
+  const d = points.slice(1).map((p, i) => p[0] - points[i][0]);
+  const usual = [...d].sort((a, b) => a - b)[Math.floor((d.length - 1) / 2)];
+  const limit = Math.max(3 * usual, 10000, 1.5 * silence);
+  d.forEach((gap, i) => { if (gap > limit && gap > 3 * Math.min(d[i - 1] ?? Infinity, d[i + 1] ?? Infinity)) gaps.add(i); });
+  return gaps;
+}
+
 /** <vt-trend tag="clearwell_level" minutes="10" label="Clearwell"> live values, after the history the session may read. */
 customElements.define('vt-trend', class extends VtBase {
   get tagAttrs() { return ['tag']; }
   bind() {
-    this.points = [];
+    // [time ms, value]; a null value breaks the line. Up to `stored` they come from the history.
+    this.points = []; this.stored = 0;
+    this.offs.push(onStatus((st) => { if (st === 'closed' || st === 'signed_out') this.cut(); }));
     const tag = this.getAttribute('tag'), minutes = +(this.getAttribute('minutes') || 10);
     if (tag) fetch(`/api/v1/history?range=${minutes}m&sensor=${encodeURIComponent(tag)}`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null)).then((h) => {
         const s = h && h.data && h.data[tag];
         if (!s) return;
         const hist = s.values.map((v, k) => [s.times ? s.times[k] : s.start + k * s.interval, v]).filter((p) => p[1] != null);
-        this.points = hist.concat(this.points.filter((p) => p[0] > (hist.length ? hist[hist.length - 1][0] : 0)));
+        this.stored = hist.length ? hist[hist.length - 1][0] : 0;
+        this.points = hist.concat(this.points.filter((p) => p[0] > this.stored));
         this.render();
       }).catch(() => {});
     super.bind();
+  }
+  /** Break the line after the newest point. */
+  cut() {
+    const last = this.points[this.points.length - 1];
+    if (last && last[1] != null) this.points.push([last[0], null]);
   }
   render() {
     const i = this.vals.tag, minutes = +(this.getAttribute('minutes') || 10);
     if (i && i.v != null && !isStale(i)) {
       const t = i.ts || Date.now();
       if (!this.points.length || this.points[this.points.length - 1][0] < t) this.points.push([t, i.v]);
-    }
+    } else if (i) this.cut();
     const now = Date.now(), from = now - minutes * 60000;
     this.points = this.points.filter((p) => p[0] >= from);
     // A fixed scale: the tag's engineering range (or min/max given), never the data's own spread,
@@ -255,7 +278,7 @@ customElements.define('vt-trend', class extends VtBase {
     const num = (a, m) => { const v = this.getAttribute(a); return v != null ? +v : m != null ? +m : null; };
     let lo = num('min', i?.min), hi = num('max', i?.max);
     if (lo == null || hi == null || !(hi > lo)) {
-      const ys = this.points.map((p) => p[1]);
+      const ys = this.points.map((p) => p[1]).filter((v) => v != null);
       lo = ys.length ? Math.min(...ys) : 0; hi = ys.length ? Math.max(...ys) : 1;
       if (!(hi > lo)) { lo -= 1; hi += 1; }
     }
@@ -264,7 +287,15 @@ customElements.define('vt-trend', class extends VtBase {
     const bandLo = lim.low_warn ?? lim.low_crit ?? lo, bandHi = lim.high_warn ?? lim.high_crit ?? hi;
     const limitLines = [lim.low_crit, lim.low_warn, lim.high_warn, lim.high_crit].filter((v) => v != null && v > lo && v < hi)
       .map((v) => `<path d="M0 ${y(v)} H${W}" stroke="${C.muted}" stroke-width="0.75" stroke-dasharray="3 3"/>`).join('');
-    const pts = this.points.map(([t, v]) => `${((t - from) / (now - from)) * W},${y(v)}`).join(' ');
+    // Live values come only when they change, so only stored ones can show a gap by their times.
+    const gaps = gapsAfter(this.points.filter((p) => p[0] <= this.stored && p[1] != null), i?.history_silence_ms);
+    let d0 = '', open = false;
+    this.points.forEach(([t, v], k) => {
+      if (v == null) { open = false; return; }
+      const at = `${(((t - from) / (now - from)) * W).toFixed(2)} ${y(v).toFixed(2)}`;
+      d0 += open ? ` L${at}` : ` M${at} h0`; // h0: a point on its own is a dot
+      open = !gaps.has(k);
+    });
     const al = this.alarm(), stale = isStale(i), d = this.getAttribute('decimals'), unit = this.getAttribute('unit') ?? i?.unit ?? '';
     const ax = (v) => `${(+v).toFixed(d == null ? i?.decimals ?? 1 : +d)} ${esc(unit)}`;
     this.root.innerHTML = `<div class="card ${stale ? 'stale' : ''}" style="width:${W + 26}px">
@@ -274,7 +305,7 @@ customElements.define('vt-trend', class extends VtBase {
         <rect x="0" y="${y(bandHi)}" width="${W}" height="${Math.max(0, y(bandLo) - y(bandHi))}" fill="${C.band}"/>
         ${limitLines}
         <path d="M0 ${H - 0.5} H${W}" stroke="${C.rule}"/>
-        <polyline points="${pts}" fill="none" stroke="${stale ? C.stale : C.line}" stroke-width="1.5"${stale ? ' stroke-dasharray="4 3"' : ''}/></svg>
+        <path d="${d0}" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="${stale ? C.stale : C.line}" stroke-width="1.5"${stale ? ' stroke-dasharray="4 3"' : ''}/></svg>
       <div class="state" style="display:flex;justify-content:space-between"><span>${ax(lo)}</span><span>${ax(hi)}</span></div></div>`;
   }
 });

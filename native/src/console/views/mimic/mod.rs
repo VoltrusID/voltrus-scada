@@ -1121,6 +1121,10 @@ fn animates(def: &mimic::SymbolDef, live: &mimic::Live) -> bool {
     }
 }
 
+/// Samples per line of a multi-tag trend at most: it is drawn as a curve on
+/// every new value.
+const MULTI_TREND_MOST: usize = 600;
+
 /// How many samples a widget's line needs.
 fn samples_for(widget: &Widget) -> usize {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -1191,9 +1195,21 @@ fn prepare(console: &Console, widget: &Widget, state: &State) -> Item {
             | WidgetKind::MultiTrend
     );
     let tags = if multi {
-        shown_multi(store, widget)
+        let shown: Vec<_> = shown_multi(store, widget)
             .into_iter()
-            .filter_map(|id| store.get(id).map(|tag| TagView::of(tag, samples)))
+            .filter_map(|id| store.get(id))
+            .collect();
+        // One time axis: a tag sampled faster shows what it has over all of it.
+        let since = shown
+            .iter()
+            .filter_map(|tag| tag.since_newest(samples))
+            .reduce(f64::min);
+        shown
+            .into_iter()
+            .map(|tag| match since {
+                Some(since) => TagView::since(tag, since, MULTI_TREND_MOST),
+                None => TagView::of(tag, samples),
+            })
             .collect()
     } else {
         primary.iter().cloned().collect()

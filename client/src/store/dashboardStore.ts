@@ -297,6 +297,17 @@ export function useChartData(sensorId: number | string, mode: 'live' | 'history'
   }, paused)
 }
 
+/** The live series of several tags, in the order of `sensorIds`; the same array until one of them changes. */
+export function useChartDataMap(sensorIds: (number | string)[]): DataPoint[][] {
+  const shown = useRef<DataPoint[][]>([])
+  return useDashboardSelector(s => {
+    const next = sensorIds.map(id => s.dataMap[String(id)] ?? EMPTY_DATA)
+    const same = next.length === shown.current.length && next.every((d, i) => d === shown.current[i])
+    if (!same) shown.current = next
+    return shown.current
+  })
+}
+
 export function useDetailData(sensorId: number | string, mode: 'live' | 'history' | 'flows'): DataPoint[] {
   const k = String(sensorId)
   return useDashboardSelector(s => {

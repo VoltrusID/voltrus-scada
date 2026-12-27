@@ -246,6 +246,11 @@ async fn live_socket_snapshot_then_only_changes() {
     assert_eq!(snap["meta"]["dev1.speed"]["unit"], "rpm");
     assert_eq!(snap["meta"]["dev1.speed"]["max"], 100.0);
     assert!(snap["meta"]["dev1.speed"]["limits"].is_object());
+    assert!(
+        snap["meta"]["dev1.speed"]
+            .get("history_silence_ms")
+            .is_some()
+    );
     let err = next(&mut ws).await;
     assert_eq!(err["code"], "unknown_tags");
     assert_eq!(err["tags"], json!(["nope"]));

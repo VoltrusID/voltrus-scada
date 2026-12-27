@@ -17,7 +17,8 @@ use gpui::{
 use time::Duration as Days;
 use voltrus_scada_native::api::Method;
 use voltrus_scada_native::api::ops::{
-    self, Created, Handover, HandoverList, NewHandover, SHIFT_PERIODS, ShiftReport, mention_spans,
+    self, Created, Handover, HandoverList, NewHandover, SHIFT_PERIODS, ShiftReport, ShiftWindow,
+    mention_spans,
 };
 use voltrus_scada_native::runtime::{Call, CallKey, Reply};
 use voltrus_scada_native::zone::LocalZone;
@@ -102,17 +103,26 @@ impl State {
     }
 }
 
-/// Today's date and the shift of this hour, on the operator's clock.
+/// Today on the operator's clock.
+fn today(console: &Console) -> String {
+    ops::format_date(console.zone.now().date())
+}
+
+/// The shift in progress on the operator's clock.
+fn this_shift(console: &Console) -> Option<ShiftWindow> {
+    ShiftWindow::at(crate::console::time_now_secs(), &console.zone)
+}
+
+/// The date the shift in progress started on, and its period.
 fn now_shift(console: &Console) -> (String, usize) {
-    let now = console.zone.now();
-    let period = ops::shift_of_hour(now.hour());
-    (
-        ops::format_date(now.date()),
-        SHIFT_PERIODS
-            .iter()
-            .position(|known| *known == period)
-            .unwrap_or(0),
-    )
+    let Some(shift) = this_shift(console) else {
+        return (today(console), 0);
+    };
+    let period = SHIFT_PERIODS
+        .iter()
+        .position(|known| *known == shift.period)
+        .unwrap_or(0);
+    (shift.date, period)
 }
 
 pub fn on_show(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) {
@@ -204,12 +214,15 @@ fn fetch_log(console: &mut Console, cx: &gpui::App) {
 }
 
 fn fetch_report(console: &mut Console) {
+    let Some(shift) = this_shift(console) else {
+        return;
+    };
     let state = console.state::<State>();
     state.report_seq += 1;
     let seq = state.report_seq;
     console.call(
         CallKey::new("shift.report").with(seq),
-        Call::get::<ShiftReport>(ops::SHIFT_REPORT_PATH),
+        Call::get::<ShiftReport>(shift.report_path()),
     );
 }
 
@@ -304,7 +317,7 @@ fn step_date(console: &mut Console, days: i64, cx: &mut Context<Console>) {
     let text = date_filter_text(console, cx);
     let date = match ops::parse_date(&text) {
         Some(date) => date.checked_add(Days::days(days)),
-        None => ops::parse_date(&now_shift(console).0),
+        None => ops::parse_date(&today(console)),
     };
     set_date(console, date.map(ops::format_date).unwrap_or_default(), cx);
 }
@@ -364,9 +377,9 @@ pub fn new_entry(console: &mut Console, window: &mut Window, cx: &mut Context<Co
 }
 
 fn new_form(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -> Form {
-    let (today, period) = now_shift(console);
+    let (started, period) = now_shift(console);
     let date = text_field("YYYY-MM-DD", true, cx);
-    date.update(cx, |field, cx| field.set_text(today, cx));
+    date.update(cx, |field, cx| field.set_text(started, cx));
     let area = |placeholder: &'static str, rows: usize, cx: &mut Context<Console>| {
         cx.new(|cx| TextArea::new(rows, cx).placeholder(placeholder))
     };
@@ -709,7 +722,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                         .compact()
                         .ghost()
                         .on_click(cx.listener(|console, _, _, cx| {
-                            let today = now_shift(console).0;
+                            let today = today(console);
                             set_date(console, today, cx);
                         })),
                 )

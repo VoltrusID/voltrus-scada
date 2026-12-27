@@ -2,6 +2,7 @@ use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
+use crate::api::data::csv::no_formula;
 use crate::license::LicenseStatus;
 use crate::models::{ComplianceHold, RetentionConfig};
 use crate::storage::{ArchiveSink, PurgeKind, Sample, Storage, VacuumReport};
@@ -323,8 +324,15 @@ impl ArchiveSink for CsvGzArchive {
             csv.write_record(["device_id", "metric", "timestamp", "value"])?;
             *is_new = false;
         }
+        let device_id = no_formula(device_id);
+        let metric = no_formula(metric);
         for (ts, value) in samples {
-            csv.write_record([device_id, metric, &ts.to_string(), &value.to_string()])?;
+            csv.write_record([
+                device_id.as_ref(),
+                metric.as_ref(),
+                &ts.to_string(),
+                &value.to_string(),
+            ])?;
         }
         csv.flush()?;
         Ok(())
@@ -477,6 +485,25 @@ mod tests {
             std::fs::read_dir(&archive_dir).unwrap().count(),
             files,
             "no new archive files"
+        );
+    }
+
+    #[test]
+    fn archived_names_are_no_formulas() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut archive = CsvGzArchive::new(dir.path().to_str().unwrap());
+        archive.begin(0).unwrap();
+        archive.series("=1+1", "a,b", &[(5, -2.5)]).unwrap();
+        archive.series("plc", "-5", &[(6, 1.0)]).unwrap();
+        archive.commit().unwrap();
+        let file = File::open(dir.path().join("1970-01-01.csv.gz")).unwrap();
+        let mut text = String::new();
+        flate2::read::MultiGzDecoder::new(file)
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(
+            text,
+            "device_id,metric,timestamp,value\n'=1+1,\"a,b\",5,-2.5\nplc,-5,6,1\n"
         );
     }
 

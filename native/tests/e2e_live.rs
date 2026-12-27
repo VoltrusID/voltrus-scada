@@ -928,7 +928,7 @@ async fn operations_pages(url: &str, user: &str, pass: &str) {
     use voltrus_scada_native::api::Method;
     use voltrus_scada_native::api::ops::{
         self, AuditPage, AuditQuery, AuditSort, CommandAudit, Created, ExportAnswer, ExportQuery,
-        Format, HandoverList, NewHandover, QueuedCommand, ShiftReport,
+        Format, HandoverList, NewHandover, QueuedCommand, ShiftReport, ShiftWindow,
     };
 
     let mut api = VoltrusApi::new(url);
@@ -1087,8 +1087,10 @@ async fn operations_pages(url: &str, user: &str, pass: &str) {
         morning.handovers.iter().all(|entry| entry.id != created.id),
         "the shift filter holds"
     );
+    let zone = voltrus_scada_native::zone::LocalZone::named("Asia/Jakarta").expect("a zone");
+    let shift = ShiftWindow::at(now, &zone).expect("the shift in progress");
     let report: ShiftReport = api
-        .get_json(ops::SHIFT_REPORT_PATH)
+        .get_json(&shift.report_path())
         .await
         .expect("the automatic shift report");
     assert!(ops::SHIFT_PERIODS.contains(&report.shift_period.as_str()));
@@ -1097,7 +1099,12 @@ async fn operations_pages(url: &str, user: &str, pass: &str) {
         .period_start
         .zip(report.period_end)
         .expect("the report names its window");
-    assert_eq!(end - start, 8 * 3600, "a shift is eight hours");
+    assert_eq!(
+        (start, end),
+        (shift.from, shift.to),
+        "the operator's shift, not the server's"
+    );
+    assert_eq!(report.shift_date, shift.date);
     println!(
         "shift report {} {}: {} alarms, {} security events",
         report.shift_date,

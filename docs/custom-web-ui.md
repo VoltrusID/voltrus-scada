@@ -144,7 +144,9 @@ the value (`null` when it could not be read), `q` the data quality (`good`,
 `offline`), `ts` when the value was read (Unix ms). `meta` on the snapshot gives
 each tag's `name`, `unit`, `decimals`, `min` and `max` as configured, and its
 alarm `limits` (`high_warn`, `high_crit`, `low_warn`, `low_crit`, `null` when not
-set).
+set). `history_silence_ms` is the longest stretch without stored samples that is
+normal for the tag: 0 when every reading is stored, the heartbeat of its history
+deadband, or `null` when it is stored on change only.
 
 ```
 → {"type":"hello","token":"vlt1.…","version":1}
@@ -315,7 +317,10 @@ it to an area, an asset or a tag query instead, set one of:
 `<vt-trend>` draws on a fixed scale: the tag's engineering range (`min` and
 `max` of the tag, or `min=` / `max=` on the element), never the spread of the
 data, so a small move looks small. The band between the tag's low and high
-alarm limits is shaded as the normal band, and the limits are dashed lines.
+alarm limits is shaded as the normal band, and the limits are dashed lines. The
+line is open where there is no data: an outage in the stored history, a value
+that went stale, or a lost connection. For a tag stored on change only, a silent
+stretch of history is normal and stays joined.
 
 ![The example page with one unacknowledged alarm: pump P-101B outlined red with a blinking priority-1 square, the banner and the alarm list offering Acknowledge](images/custom-web-ui-alarm.png)
 

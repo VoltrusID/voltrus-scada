@@ -303,7 +303,7 @@ pub fn handovers_path(date: Option<&str>, period: Option<&str>) -> String {
 }
 
 pub const HANDOVER_PATH: &str = "/api/v1/shift-handover";
-pub const SHIFT_REPORT_PATH: &str = "/api/v1/shift-handover/auto-report";
+const SHIFT_REPORT_PATH: &str = "/api/v1/shift-handover/auto-report";
 
 /// Mirrors `models::Annotation`, as the shift report lists them.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -331,9 +331,8 @@ pub struct SecurityEvent {
     pub created_at: i64,
 }
 
-/// `GET /api/v1/shift-handover/auto-report`: the shift in progress (as the
-/// server's UTC clock places it, a night shift on the date it started) and
-/// what happened in it.
+/// `GET /api/v1/shift-handover/auto-report`: the shift asked for
+/// ([`ShiftWindow::report_path`]) and what happened in it.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct ShiftReport {
@@ -365,6 +364,59 @@ pub fn shift_hours(period: &str) -> Option<(u8, u8)> {
         "afternoon" => Some((14, 22)),
         "night" => Some((22, 6)),
         _ => None,
+    }
+}
+
+/// A shift as the operator's clock places it. The server keeps UTC only, so
+/// the console tells it which hours to report on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShiftWindow {
+    /// The date the shift started on: after midnight the night shift still
+    /// has yesterday's.
+    pub date: String,
+    /// One of [`SHIFT_PERIODS`].
+    pub period: &'static str,
+    /// `[from, to)` in Unix seconds.
+    pub from: i64,
+    pub to: i64,
+}
+
+impl ShiftWindow {
+    /// The shift in progress at `unix_secs` on the clock of `zone`.
+    pub fn at(unix_secs: i64, zone: &LocalZone) -> Option<Self> {
+        let wall = zone.at(unix_secs)?;
+        let period = shift_of_hour(wall.hour());
+        let (start, end) = shift_hours(period)?;
+        let date = if wall.hour() < end && end < start {
+            wall.date().previous_day()?
+        } else {
+            wall.date()
+        };
+        let last = if end < start { date.next_day()? } else { date };
+        let instant = |date: Date, hour: u8| {
+            let time = Time::from_hms(hour, 0, 0).ok()?;
+            zone.unix_from_local(PrimitiveDateTime::new(date, time))
+        };
+        Some(Self {
+            date: format_date(date),
+            period,
+            from: instant(date, start)?,
+            to: instant(last, end)?,
+        })
+    }
+
+    /// `GET` the report of this shift. A server that does not know the
+    /// parameters answers for the shift in progress in UTC.
+    pub fn report_path(&self) -> String {
+        with_query(
+            SHIFT_REPORT_PATH,
+            &[
+                ("shift_date", self.date.as_str()),
+                ("shift_period", self.period),
+                ("from", &self.from.to_string()),
+                ("to", &self.to.to_string()),
+            ],
+        )
     }
 }
 
@@ -960,6 +1012,42 @@ mod tests {
         assert_eq!(shift_of_hour(6), "morning");
         assert_eq!(shift_of_hour(14), "afternoon");
         assert_eq!(shift_of_hour(22), "night");
+    }
+
+    #[test]
+    fn the_shift_in_progress_follows_the_operators_clock() {
+        let jakarta = LocalZone::named("Asia/Jakarta").unwrap();
+        // 2026-05-04 07:00 in Jakarta is midnight UTC: a morning shift there.
+        let seven = 1_777_852_800;
+        let morning = ShiftWindow::at(seven, &jakarta).unwrap();
+        assert_eq!(
+            (morning.date.as_str(), morning.period),
+            ("2026-05-04", "morning")
+        );
+        assert_eq!((morning.from, morning.to), (seven - 3600, seven + 7 * 3600));
+        assert_eq!(
+            morning.report_path(),
+            "/api/v1/shift-handover/auto-report?shift_date=2026-05-04&shift_period=morning\
+             &from=1777849200&to=1777878000"
+        );
+        let utc = ShiftWindow::at(seven, &LocalZone::utc()).unwrap();
+        assert_eq!((utc.date.as_str(), utc.period), ("2026-05-03", "night"));
+
+        // Every hour of a day lies in its shift; 02:00 is in yesterday's night.
+        for hour in 0..24 {
+            let at = seven + hour * 3600;
+            let shift = ShiftWindow::at(at, &jakarta).unwrap();
+            assert!(shift.from <= at && at < shift.to, "{shift:?}");
+            assert_eq!(shift.to - shift.from, 8 * 3600);
+        }
+        let night = ShiftWindow::at(seven + 19 * 3600, &jakarta).unwrap();
+        assert_eq!((night.date.as_str(), night.period), ("2026-05-04", "night"));
+
+        // The clocks go back in the night of 1 November 2026: nine hours.
+        let york = LocalZone::named("America/New_York").unwrap();
+        let long = ShiftWindow::at(1_793_512_800, &york).unwrap();
+        assert_eq!((long.date.as_str(), long.period), ("2026-10-31", "night"));
+        assert_eq!(long.to - long.from, 9 * 3600);
     }
 
     #[test]

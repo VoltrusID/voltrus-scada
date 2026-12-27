@@ -60,6 +60,12 @@ impl TagView {
         }
     }
 
+    /// The tag with its newest samples from `since` on, `most` at most.
+    pub fn since(tag: &Tag, since: f64, most: usize) -> Self {
+        let fresh = tag.samples_since(since).count().min(most);
+        Self::of(tag, fresh)
+    }
+
     /// The value with the tag's decimals, as `toFixed` writes it.
     pub fn text(&self) -> Option<String> {
         self.value.map(|value| format!("{value:.*}", self.decimals))

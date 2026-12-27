@@ -5,7 +5,7 @@ import { tidyAlarmMessage } from './alarmFormat'
 import type { ShiftHandover as ShiftHandoverType } from './queries'
 import { btnStyle, inputStyle, labelStyle, labelTextStyle, tabStyle } from './styles'
 import { authorLabel } from './authorLabel'
-import { toLocalDate } from './unixTime'
+import { currentShift } from './unixTime'
 import { useRole } from './RoleContext'
 
 function formatTimestamp(epoch: number): string {
@@ -71,9 +71,14 @@ interface HandoverFormState {
   what_to_watch: string
 }
 
+/** The date and period of the shift in progress. */
+const thisShift = () => {
+  const { shift_date, shift_period } = currentShift()
+  return { shift_date, shift_period }
+}
+
 const emptyForm = (): HandoverFormState => ({
-  shift_date: toLocalDate(),
-  shift_period: 'morning',
+  ...thisShift(),
   what_happened: '',
   whats_pending: '',
   what_to_watch: '',
@@ -89,9 +94,9 @@ function HandoverLogTab({ showCreate, onCreateToggle }: { showCreate: boolean; o
   const [dateFilter, setDateFilter] = useState('')
   const [periodFilter, setPeriodFilter] = useState('')
   const [form, setForm] = useState<HandoverFormState>(emptyForm)
-  // A page left open overnight starts its next entry on the new day; one being written keeps its date.
+  // A page left open starts its next entry on the shift then in progress; one being written keeps its own.
   useEffect(() => {
-    if (showCreate) setForm(f => f.what_happened ? f : { ...f, shift_date: toLocalDate() })
+    if (showCreate) setForm(f => f.what_happened ? f : { ...f, ...thisShift() })
   }, [showCreate])
 
   const queryParams = useMemo(() => ({

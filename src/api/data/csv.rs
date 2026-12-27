@@ -1,4 +1,5 @@
 //! Tag history as a CSV file.
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use super::history::TagSeries;
@@ -74,13 +75,17 @@ pub(crate) fn field(text: &str) -> String {
 /// [`field`] for a format that quotes every text itself: what goes between the
 /// quotes. A number is no formula and stays one, also when it is negative.
 pub(crate) fn inside_quotes(text: &str) -> String {
-    let guard =
-        if text.starts_with(['=', '+', '-', '@', '\t', '\r']) && text.parse::<f64>().is_err() {
-            "'"
-        } else {
-            ""
-        };
-    format!("{guard}{}", text.replace('"', "\"\""))
+    no_formula(text).replace('"', "\"\"")
+}
+
+/// The text with a leading `'` when a spreadsheet would read it as a formula, for
+/// a CSV writer that does the quoting.
+pub(crate) fn no_formula(text: &str) -> Cow<'_, str> {
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) && text.parse::<f64>().is_err() {
+        Cow::Owned(format!("'{text}"))
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 #[cfg(test)]

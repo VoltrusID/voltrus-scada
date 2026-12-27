@@ -197,7 +197,9 @@ Once per `run_interval_secs`:
 * full-resolution hours older than the `raw` window are written as hourly
   aggregates and removed (blocks of the same hour go together, one transaction
   per tag-hour). With `archive: true` they are first appended to
-  `<archive_dir>/<YYYY-MM-DD>.csv.gz` (columns `device_id,metric,timestamp,value`);
+  `<archive_dir>/<YYYY-MM-DD>.csv.gz` (columns `device_id,metric,timestamp,value`;
+  a name that starts with `=`, `+`, `-` or `@` has a leading `'` so a spreadsheet
+  does not run it as a formula);
   if the archive cannot be written the hour stays where it is and the next cycle
   retries. A file is a sequence of gzip members, one per hour, which `zcat` and
   any gzip library read as a single stream. Archives are opt-in because they are
