@@ -84,7 +84,7 @@ pub async fn nis2_export(State(state): State<AppState>) -> Result<impl IntoRespo
     ))
 }
 
-/// Escape a string for CSV: wrap in quotes and double any internal quotes.
+/// A text for between the quotes of a CSV field.
 fn escape_csv(s: &str) -> String {
-    s.replace('"', "\"\"")
+    crate::api::data::csv::inside_quotes(s)
 }

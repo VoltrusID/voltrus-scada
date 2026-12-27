@@ -236,7 +236,8 @@ pub async fn export_csv(
 /// - `aggregation` — avg, min, max, count, sum (default: raw/no aggregation)
 /// - `interval` — aggregation window (1m, 5m, 15m, 1h, 1d)
 /// - `limit` / `offset` — pagination (default limit: 1000, max: 10000)
-/// - `format` — json (default), csv
+/// - `format` — json (default), csv. In CSV a device or metric with a comma, quote or line
+///   break is quoted, and one a spreadsheet would run as a formula gets a leading `'`
 #[utoipa::path(
     get,
     path = "/api/v1/data/export",
@@ -330,7 +331,11 @@ pub async fn export_data(
             let mut csv = String::with_capacity(rows.len() * 80);
             csv.push_str("timestamp,device,metric,value\n");
             for (ts, device, metric, value) in &rows {
-                csv.push_str(&format!("{ts},{device},{metric},{value}\n"));
+                csv.push_str(&format!(
+                    "{ts},{},{},{value}\n",
+                    csv::field(device),
+                    csv::field(metric)
+                ));
             }
             Ok((
                 StatusCode::OK,

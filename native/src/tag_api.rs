@@ -830,12 +830,20 @@ pub fn csv(
     (out, instants.len())
 }
 
-/// A CSV field, quoted when it holds a comma, a quote or a line break.
-fn csv_field(text: &str) -> String {
+/// A CSV field, quoted when it holds a comma, a quote or a line break, and
+/// with a leading `'` when a spreadsheet would read it as a formula (the
+/// server's exports do the same).
+pub fn csv_field(text: &str) -> String {
+    let guard =
+        if text.starts_with(['=', '+', '-', '@', '\t', '\r']) && text.parse::<f64>().is_err() {
+            "'"
+        } else {
+            ""
+        };
     if text.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", text.replace('"', "\"\""))
+        format!("\"{guard}{}\"", text.replace('"', "\"\""))
     } else {
-        text.to_owned()
+        format!("{guard}{text}")
     }
 }
 
@@ -1240,6 +1248,15 @@ mod tests {
         assert_eq!((stats.min, stats.max), (3.0, 5.0));
         assert!((stats.mean - 4.0).abs() < 1e-9);
         assert_eq!(super::stats(&merged, 5000.0, 6000.0), None);
+    }
+
+    #[test]
+    fn csv_fields_cannot_shift_columns_or_start_a_formula() {
+        assert_eq!(csv_field("ac_power"), "ac_power");
+        assert_eq!(csv_field("odd,\"key\""), "\"odd,\"\"key\"\"\"");
+        assert_eq!(csv_field("=1+1"), "'=1+1");
+        assert_eq!(csv_field("@x,y"), "\"'@x,y\"");
+        assert_eq!(csv_field("-5"), "-5");
     }
 
     #[test]

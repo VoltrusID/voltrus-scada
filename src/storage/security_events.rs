@@ -1,4 +1,5 @@
 use super::Storage;
+use crate::api::data::csv::{field, inside_quotes};
 use anyhow::{Context, Result};
 
 impl Storage {
@@ -150,12 +151,12 @@ impl Storage {
                 csv.push_str(&format!(
                     "{},\"{}\",\"{}\",{},{},{},{},{}\n",
                     event.id,
-                    event.event_type.replace('"', "\"\""),
-                    event.severity.replace('"', "\"\""),
-                    event.source_ip.as_deref().unwrap_or(""),
-                    event.user_agent.as_deref().unwrap_or("").replace('"', "\"\""),
-                    event.username.as_deref().unwrap_or("").replace('"', "\"\""),
-                    event.details.as_deref().unwrap_or("").replace('"', "\"\"").replace('\n', "\\n"),
+                    inside_quotes(&event.event_type),
+                    inside_quotes(&event.severity),
+                    field(event.source_ip.as_deref().unwrap_or("")),
+                    field(event.user_agent.as_deref().unwrap_or("")),
+                    field(event.username.as_deref().unwrap_or("")),
+                    field(&event.details.as_deref().unwrap_or("").replace('\n', "\\n")),
                     event.created_at,
                 ));
             }

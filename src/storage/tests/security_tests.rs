@@ -186,6 +186,10 @@ async fn test_security_events_csv_escapes_special_chars() {
         .export_security_events_csv(None, None)
         .await
         .unwrap();
-    assert!(csv.contains("user,test"));
+    // One column each: a comma in a user name does not shift the ones after it.
+    assert!(
+        csv.contains(",192.168.1.1,\"Agent with \"\"quotes\"\"\",\"user,test\",Line1\\nLine2,"),
+        "{csv}"
+    );
     assert!(csv.contains("\\n"));
 }

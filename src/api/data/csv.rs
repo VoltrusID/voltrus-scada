@@ -26,10 +26,10 @@ pub(crate) fn history_csv(keys: &[&str], series: &[TagSeries]) -> Result<String,
 
     let mut out = String::from("timestamp");
     for (key, tag) in keys.iter().zip(series) {
-        let _ = write!(out, ",{}", header_field(key));
+        let _ = write!(out, ",{}", field(key));
         if tag.band.is_some() {
             for edge in ["min", "max"] {
-                let _ = write!(out, ",{}", header_field(&format!("{key}.{edge}")));
+                let _ = write!(out, ",{}", field(&format!("{key}.{edge}")));
             }
         }
     }
@@ -59,25 +59,51 @@ fn cell(out: &mut String, value: Option<f64>) {
     }
 }
 
-/// A tag key as a header cell: quoted when it holds a comma, a quote or a line
-/// break, and with a leading `'` when a spreadsheet would read it as a formula.
-fn header_field(text: &str) -> String {
-    let guard = if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        "'"
-    } else {
-        ""
-    };
+/// A text as a CSV field: quoted when it holds a comma, a quote or a line break,
+/// and with a leading `'` when a spreadsheet would read it as a formula. Every
+/// CSV the server writes puts its texts through this or [`inside_quotes`].
+pub(crate) fn field(text: &str) -> String {
+    let inner = inside_quotes(text);
     if text.contains([',', '"', '\n', '\r']) {
-        format!("\"{guard}{}\"", text.replace('"', "\"\""))
+        format!("\"{inner}\"")
     } else {
-        format!("{guard}{text}")
+        inner
     }
+}
+
+/// [`field`] for a format that quotes every text itself: what goes between the
+/// quotes. A number is no formula and stays one, also when it is negative.
+pub(crate) fn inside_quotes(text: &str) -> String {
+    let guard =
+        if text.starts_with(['=', '+', '-', '@', '\t', '\r']) && text.parse::<f64>().is_err() {
+            "'"
+        } else {
+            ""
+        };
+    format!("{guard}{}", text.replace('"', "\"\""))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::DataPoint;
+
+    #[test]
+    fn texts_cannot_shift_columns_or_start_a_formula() {
+        for (text, expected) in [
+            ("plain", "plain"),
+            ("Tank 1, level", "\"Tank 1, level\""),
+            ("say \"hi\"", "\"say \"\"hi\"\"\""),
+            ("two\nlines", "\"two\nlines\""),
+            ("=1+1", "'=1+1"),
+            ("-cmd,x", "\"'-cmd,x\""),
+            ("-5.5", "-5.5"),
+            ("", ""),
+        ] {
+            assert_eq!(field(text), expected);
+        }
+        assert_eq!(inside_quotes("@a\"b"), "'@a\"\"b");
+    }
 
     #[test]
     fn a_file_too_large_to_build_is_refused() {

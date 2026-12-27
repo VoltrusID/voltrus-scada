@@ -272,6 +272,38 @@ async fn tag_keys_cannot_break_the_header_or_start_a_formula() {
     }
 }
 
+/// `GET /api/v1/data/export` wrote names as they are, so a comma moved the value
+/// into another column.
+#[tokio::test]
+async fn the_telemetry_export_quotes_device_and_metric_names() {
+    let (app, storage, cookie) = setup().await;
+    let ts = crate::timeutil::now_secs() - 300;
+    store(&storage, "Line 1, PLC", "say \"hi\"", &[(ts, 1.5)]).await;
+    store(&storage, "plc-2", "=1+1", &[(ts - 10, -2.0)]).await;
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/data/export?format=csv")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(bytes.to_vec()).unwrap(),
+        format!(
+            "timestamp,device,metric,value\n{ts},\"Line 1, PLC\",\"say \"\"hi\"\"\",1.5\n{},plc-2,'=1+1,-2\n",
+            ts - 10
+        )
+    );
+}
+
 /// Simulated tags have no stored history; their generated one is the design.
 #[tokio::test]
 async fn simulated_tags_still_export_generated_values() {

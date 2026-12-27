@@ -1,5 +1,6 @@
 //! BI connector helpers — provides data in formats optimized for external BI tools.
 
+use crate::api::data::csv::field as csv_field;
 use crate::storage::Storage;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -177,7 +178,11 @@ pub fn render_bi_csv(data: &[BiRow]) -> String {
     for row in data {
         csv.push_str(&format!(
             "{},{},{},{},{:.6}\n",
-            row.timestamp, row.timestamp_iso, row.device_id, row.metric, row.value
+            row.timestamp,
+            row.timestamp_iso,
+            csv_field(&row.device_id),
+            csv_field(&row.metric),
+            row.value
         ));
     }
     csv
@@ -236,5 +241,20 @@ mod tests {
         }];
         let csv = render_bi_csv(&rows);
         assert!(csv.contains("220.500000"));
+    }
+
+    #[test]
+    fn bi_csv_names_cannot_shift_columns() {
+        let csv = render_bi_csv(&[BiRow {
+            timestamp: 1,
+            timestamp_iso: "t".into(),
+            device_id: "Line 1, PLC".into(),
+            metric: "=temp".into(),
+            value: 2.0,
+        }]);
+        assert!(
+            csv.ends_with("\n1,t,\"Line 1, PLC\",'=temp,2.000000\n"),
+            "{csv}"
+        );
     }
 }

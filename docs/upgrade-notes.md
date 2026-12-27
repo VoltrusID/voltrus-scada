@@ -87,6 +87,14 @@ page is where such changes are written down. Newest release first.
   series for this (Unix ms of each value); everything else in the answer is
   unchanged. **Action** for programs that compute a time as
   `start + i * interval`: read `times[i]` instead.
+* **CSV exports keep their columns when a name has a comma.** The telemetry
+  export (`GET /api/v1/data/export?format=csv`), the BI query, scheduled egress
+  files, the security event export and both analytics exports wrote names as they
+  are. A name with a comma, quote or line break is now quoted. In these files, the
+  audit log and the NIS2 asset export, a text that starts with `=`, `+`, `-` or
+  `@` gets a leading `'` so a spreadsheet does not run it as a formula; numbers
+  are left alone. **Action** only for programs that split such lines at every
+  comma: use a CSV reader.
 
 ## v0.74.5
 
