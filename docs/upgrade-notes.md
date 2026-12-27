@@ -4,7 +4,12 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Next release
+## v0.75.0
+
+Read two items first. CSV files made with a tag's CSV button in v0.47.0 to
+v0.74.5 hold generated numbers, not measurements: discard them and export the
+period again. Tags of a Voltrus PLC showed 0.00 as a normal value and never
+raised their limit alarms: check their limits, because they alarm from now on.
 
 * **The wizard's Quick Start connects the PLC.** System > Wizard > Quick
   Start said the PLC was connected, but never saved its address or started
