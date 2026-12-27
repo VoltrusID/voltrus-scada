@@ -52,7 +52,7 @@ struct Site {
 async fn site() -> Site {
     let state = seeded_admin_app_state().await;
     let app = create_router(state.clone());
-    let cookie = admin_cookie(&app).await;
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
     Site { app, state, cookie }
 }
 
