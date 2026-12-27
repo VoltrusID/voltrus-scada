@@ -236,7 +236,7 @@ customElements.define('vt-trend', class extends VtBase {
       .then((r) => (r.ok ? r.json() : null)).then((h) => {
         const s = h && h.data && h.data[tag];
         if (!s) return;
-        const hist = s.values.map((v, k) => [s.start + k * s.interval, v]).filter((p) => p[1] != null);
+        const hist = s.values.map((v, k) => [s.times ? s.times[k] : s.start + k * s.interval, v]).filter((p) => p[1] != null);
         this.points = hist.concat(this.points.filter((p) => p[0] > (hist.length ? hist[hist.length - 1][0] : 0)));
         this.render();
       }).catch(() => {});

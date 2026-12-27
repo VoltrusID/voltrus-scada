@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useCallback, useSyncExternalStore, useMemo } from 'react'
+import { createContext, useContext, useRef, useCallback, useSyncExternalStore } from 'react'
 import { isSameReading } from '../liveSample'
 import type { DataPoint, SensorData } from '../types'
 import type { Transport } from '../api/websocket'
@@ -305,12 +305,6 @@ export function useDetailData(sensorId: number | string, mode: 'live' | 'history
     }
     return s.dataMap[k] ?? EMPTY_DATA
   })
-}
-
-// Convenience hook that maps DataPoint[] → number[] with stable memoization.
-export function useChartValues(sensorId: number | string, mode: 'live' | 'history', paused = false): number[] {
-  const raw = useChartData(sensorId, mode, paused)
-  return useMemo(() => raw.map(d => d.value), [raw])
 }
 
 export function useDashboardStoreActions() {

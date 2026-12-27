@@ -151,9 +151,11 @@ export interface DataSourceSummary {
 
 export interface HistorySeries {
   values: number[];
-  /** unix ms */
+  /** unix ms of each value; absent from servers up to v0.74.5 */
+  times?: number[];
+  /** unix ms of the first value */
   start: number;
-  /** ms between samples */
+  /** mean ms between samples, which need not be evenly spaced: see `times` */
   interval: number;
   count: number;
 }

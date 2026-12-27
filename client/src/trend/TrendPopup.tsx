@@ -3,6 +3,7 @@ import type { SensorConfig } from '../types'
 import { fetchJson } from '../queries/fetch'
 import { historyUrl } from '../historyQuery'
 import { expandCompactData } from '../utils'
+import { gapsAfter, normalSilenceMs, pathWithGaps } from '../trendGaps'
 import { MAX_PENS, addPen, normalisePoints, penAxis, penColor, tickLabel, timeRange, yOf } from './trendModel'
 import type { PenAxis, Point } from './trendModel'
 
@@ -120,8 +121,8 @@ export function TrendPopup({ sensors }: { sensors: SensorConfig[] }) {
                   <text key={k} x={ax - 4} y={Math.min(H - 2, Math.max(10, yOf(axis, t, H) + 4))} textAnchor="end" fontSize={10} fill={s.color} fontFamily="var(--font-mono)">{tickLabel(t, axis)}</text>
                 ))}
                 {s.points.length > 1 && (
-                  <path fill="none" stroke={s.color} strokeWidth={1.6} strokeLinejoin="round"
-                    d={s.points.map((p, k) => `${k === 0 ? 'M' : 'L'}${x(p.ts).toFixed(1)} ${yOf(axis, p.value, H).toFixed(1)}`).join(' ')} />
+                  <path fill="none" stroke={s.color} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round"
+                    d={pathWithGaps(s.points, gapsAfter(s.points.map(p => p.ts), normalSilenceMs(s.tag)), p => x(p.ts), p => yOf(axis, p.value, H))} />
                 )}
               </g>
             )

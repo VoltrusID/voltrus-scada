@@ -22,6 +22,13 @@ describe('detail chart updates', () => {
     expect(plan.kind === 'append' && plan.points.map(p => p.time)).toEqual([301, 302, 303, 304])
   })
 
+  it('sends the last drawn point again when a gap opened after it', () => {
+    const hidden = { time: 300 as Time, value: 300, color: 'transparent' }
+    const next = [...pts(5, 299), hidden, { time: 350 as Time }, ...pts(400, 400)]
+    const plan = planSeriesUpdate({ first: 1, last: 300 }, next)
+    expect(plan.kind === 'append' && plan.points).toEqual([hidden, { time: 350 }, { time: 400, value: 400 }])
+  })
+
   it('does nothing when no newer point arrived', () => {
     expect(planSeriesUpdate({ first: 1, last: 300 }, pts(1, 300)).kind).toBe('none')
     expect(planSeriesUpdate({ first: 1, last: 300 }, []).kind).toBe('none')

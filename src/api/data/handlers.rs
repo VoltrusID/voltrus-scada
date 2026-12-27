@@ -41,7 +41,11 @@ pub async fn get_data(
 /// `data` is keyed by tag key, and keys are not unique (two devices may share a register
 /// name), so the later source overwrites the earlier one; `keyed_by=id` keys it by data
 /// source id (the `id` of each `sensors` entry) instead, which is always unique.
-/// Returns compact format: each sensor has {values: [f64], start: unix_ms, interval: ms, count: usize}
+/// Returns compact format: each sensor has {values: [f64], times: [unix_ms], start: unix_ms,
+/// interval: ms, count: usize}. `times[i]` is when `values[i]` was taken (for `avg` and
+/// `minmax`, the start of its bucket). Samples need not be evenly spaced: a stretch without
+/// data has no points. `interval` is only their mean spacing, so use `times` to place a value,
+/// not `start + i * interval`.
 #[utoipa::path(
     get,
     path = "/api/v1/history",
@@ -109,6 +113,7 @@ pub async fn get_history(
         if points.is_empty() {
             let mut sensor_data = serde_json::Map::new();
             sensor_data.insert("values".into(), json!(Vec::<f64>::new()));
+            sensor_data.insert("times".into(), json!(Vec::<i64>::new()));
             if agg == "minmax" {
                 sensor_data.insert("min".into(), json!(Vec::<f64>::new()));
                 sensor_data.insert("max".into(), json!(Vec::<f64>::new()));
@@ -128,6 +133,8 @@ pub async fn get_history(
             };
             let mut sensor_data = serde_json::Map::new();
             sensor_data.insert("values".into(), json!(values));
+            let times: Vec<i64> = points.iter().map(|p| p.timestamp * 1000).collect();
+            sensor_data.insert("times".into(), json!(times));
             if let Some((lo, hi)) = &band {
                 sensor_data.insert("min".into(), json!(lo));
                 sensor_data.insert("max".into(), json!(hi));

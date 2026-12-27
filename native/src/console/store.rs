@@ -869,6 +869,7 @@ mod tests {
                 values: vec![1.0, 2.0],
                 start: 50_000,
                 interval: 10_000,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);
@@ -885,6 +886,7 @@ mod tests {
             values: vec![value],
             start: 50_000,
             interval: 10_000,
+            ..Default::default()
         };
         store.backfill(&HashMap::from([
             ("1".to_string(), series(49.9)),
@@ -979,6 +981,7 @@ mod tests {
                 values: vec![5.0; 180],
                 start,
                 interval,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);
@@ -1016,6 +1019,7 @@ mod tests {
                 values: vec![1.0, 2.0, 3.0],
                 start: 81_000,
                 interval: 10_000,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);
@@ -1078,6 +1082,7 @@ mod tests {
                     values,
                     start,
                     interval: 60_000,
+                    ..Default::default()
                 },
             )])
         };
@@ -1266,6 +1271,7 @@ mod tests {
                 values: vec![1.0],
                 start: 100_000,
                 interval: 10_000,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);

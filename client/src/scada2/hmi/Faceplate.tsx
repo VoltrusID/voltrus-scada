@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type { DataPoint, SensorConfig, SensorData } from '../../types'
 import type { WidgetInstance } from '../widgets/types'
+import { gapsAfter, normalSilenceMs, pathWithGaps } from '../../trendGaps'
 import { useChartData, useTrackedCurrentValues } from '../../store/dashboardStore'
 import { resolveSymbol } from './resolve'
 import { symbolLiveState, symbolWritable, stateText, stateColor } from './SymbolView'
@@ -253,7 +254,7 @@ function Sparkline({ sensor, digital }: { sensor: SensorConfig; digital?: boolea
     const y = (v: number) => H - ((v - lo) / (hi - lo)) * H
     const d = digital
       ? points.map((p, i) => (i === 0 ? `M${x(p.ts)} ${y(p.value)}` : `H${x(p.ts)} V${y(p.value)}`)).join(' ')
-      : points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.ts).toFixed(1)} ${y(p.value).toFixed(1)}`).join(' ')
+      : pathWithGaps(points, gapsAfter(points.map(p => secs(p.ts) * 1000), normalSilenceMs(sensor)), p => x(p.ts), p => y(p.value))
     const lines = [limit(sensor.warn_val, sensor), limit(sensor.crit_val, sensor)]
       .map((v, i) => (v != null && v > lo && v < hi ? { y: y(v), color: i ? 'var(--hmi-fault)' : 'var(--hmi-warn)' } : null))
       .filter(Boolean) as { y: number; color: string }[]
@@ -270,7 +271,7 @@ function Sparkline({ sensor, digital }: { sensor: SensorConfig; digital?: boolea
       <svg width={W} height={H} style={{ display: 'block', background: 'var(--hmi-badge)', borderRadius: 3, border: '1px solid var(--border)' }}>
         {[0.25, 0.5, 0.75].map(f => <line key={f} x1={0} x2={W} y1={H * f} y2={H * f} stroke="var(--border)" strokeDasharray="2 4" />)}
         {geo?.lines.map((l, i) => <line key={i} x1={0} x2={W} y1={l.y} y2={l.y} stroke={l.color} strokeDasharray="4 3" opacity={0.8} />)}
-        {geo ? <path d={geo.d} fill="none" stroke="var(--cyan)" strokeWidth={1.5} strokeLinejoin="round" />
+        {geo ? <path d={geo.d} fill="none" stroke="var(--cyan)" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
           : <text x={W / 2} y={H / 2} textAnchor="middle" dominantBaseline="central" fontSize={11} fill="var(--text-muted)">Collecting samples…</text>}
       </svg>
     </div>

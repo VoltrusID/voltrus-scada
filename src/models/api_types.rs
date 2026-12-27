@@ -157,6 +157,10 @@ pub struct DataSourceData {
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub struct HistoryResponse {
     pub sensors: Vec<DataSourceSummary>,
+    /// One series per tag: `values`, `times` (Unix ms of each value), `start` (Unix ms of
+    /// the first), `interval` (mean spacing in ms) and `count`; `min` and `max` with
+    /// `agg=minmax`, `downsampled` when samples were left out. Values are not evenly
+    /// spaced in general: `times[i]` is the time of `values[i]`.
     #[schema(value_type = Object)]
     pub data: serde_json::Value,
     pub range: String,

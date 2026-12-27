@@ -78,6 +78,15 @@ page is where such changes are written down. Newest release first.
   tag's base value as `NORMAL`.
 * The trend chart on that page labels its time axis in the browser's time
   zone (it was UTC). Editing a note no longer moves it by the UTC offset.
+* **History charts show samples at the time they were taken.** Trends drew the
+  samples of a range evenly spaced between the first and the last one, so
+  after an outage every point sat at the wrong time and the line ran across the
+  outage. Points are now at their own times and the line is open where
+  there is no data. Tags stored only on change (OPC UA, IEC 104, a deadband) are
+  drawn as steps. `GET /api/v1/history` has a new `times` array per
+  series for this (Unix ms of each value); everything else in the answer is
+  unchanged. **Action** for programs that compute a time as
+  `start + i * interval`: read `times[i]` instead.
 
 ## v0.74.5
 

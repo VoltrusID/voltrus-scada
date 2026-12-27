@@ -256,6 +256,18 @@ carries, it is thinned evenly over its whole length.
 | BI and Grafana queries, scheduled egress | every sample of the range, or an error naming the limit (1 000 000 samples per device for BI, 3 000 000 per file for egress); narrow the range or split the job |
 | `GET /api/v1/data/export` | paged with `limit` and `offset` (newest first), counts included |
 
+Each series of `/history` carries `times`, the Unix ms of each value (for `avg`
+and `minmax`, the start of its bucket). Values are not evenly spaced: a stretch
+without samples has no points. `interval` is only their mean spacing. MCP
+`read_history` leaves `times` out of evenly spaced series, and out of all of them
+(`"times_omitted": true`) when the answer would not fit its size limit.
+
+The web charts leave a stretch open when it is over three times the tag's usual
+spacing and over 10 s. A tag that is stored on change (OPC UA, IEC 104, internal
+tags, or a deadband) is drawn as steps instead, and only left open when it misses
+its heartbeat (`history_max_interval_secs`); without one, silence and lost data
+look the same.
+
 Ranges older than the full-resolution window are answered from the hourly and
 daily rows (count-weighted when buckets are merged); each tier is used only for
 the time before the next one starts, so no moment is counted twice.
