@@ -2,7 +2,7 @@ use super::*;
 use crate::models::WriteResult;
 
 impl CommandQueue {
-    pub(super) async fn execute_write(&self, cmd: &crate::models::Command) -> WriteResult {
+    pub(crate) async fn execute_write(&self, cmd: &crate::models::Command) -> WriteResult {
         let value: f64 = match cmd.value.parse() {
             Ok(v) => v,
             Err(_) => {
@@ -35,6 +35,9 @@ impl CommandQueue {
             "iec104" => self.execute_iec104_write(cmd, value).await,
             #[cfg(feature = "bacnet")]
             "bacnet" => self.execute_bacnet_write(cmd, value).await,
+            p if crate::voltrus_plc::is_source_type(p) => {
+                self.execute_voltrus_plc_write(cmd, value).await
+            }
             crate::alarm_eval::INTERNAL => self.execute_internal_write(cmd, value).await,
             _ => WriteResult {
                 success: false,
@@ -90,6 +93,37 @@ impl CommandQueue {
             Ok(None) => Err(failed("Data source not found")),
             Err(e) => Err(failed(format!("Data source lookup failed: {e}"))),
         }
+    }
+}
+
+impl CommandQueue {
+    async fn execute_voltrus_plc_write(
+        &self,
+        cmd: &crate::models::Command,
+        value: f64,
+    ) -> WriteResult {
+        let ds = match self.command_data_source(cmd).await {
+            Ok(ds) => ds,
+            Err(r) => return r,
+        };
+        let device = match self.storage.get_voltrus_plc_device(cmd.device_id).await {
+            Ok(Some(d)) => d,
+            _ => return failed(format!("Voltrus PLC device {} not found", cmd.device_id)),
+        };
+        let tags = match self.storage.list_voltrus_plc_tags(device.id).await {
+            Ok(t) => t,
+            Err(e) => return failed(format!("Tags of Voltrus PLC {}: {e}", device.id)),
+        };
+        let variable = match super::resolve::voltrus_plc_variable(
+            &ds.key,
+            &ds.device_id,
+            &ds.source_config,
+            &tags,
+        ) {
+            Ok(v) => v,
+            Err(e) => return failed(e),
+        };
+        crate::voltrus_plc::write(&device.url, &device.transport, &variable, value).await
     }
 }
 

@@ -205,6 +205,55 @@ async fn a_write_reaches_the_variable_of_a_tag_made_on_the_device() {
 }
 
 #[tokio::test]
+async fn a_refusal_with_status_200_is_a_failed_write() {
+    let app = Router::new().route(
+        "/api/variables/{name}",
+        post(|| async { Json(json!({"success": false, "error": "Variable not found"})) }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let result = crate::voltrus_plc::write_tag(&url, "websocket", "gone", 1.0).await;
+    assert!(!result.success);
+    assert!(result.error.unwrap().contains("Variable not found"));
+}
+
+/// The write path of the screens: a queued command.
+#[tokio::test]
+async fn a_queued_write_reaches_the_plc() {
+    let (url, vars) = runtime(&[("speed", 12.5)]).await;
+    let site = site().await;
+    let plc = site.device("Mixer", &url).await;
+    site.tag(plc, "speed", "Motor speed").await;
+    let sources = site.state.storage.list_data_sources(None).await.unwrap();
+    let mut command: crate::models::Command = serde_json::from_value(json!({
+        "id": "cmd-1", "data_source_id": sources[0].id, "device_id": plc,
+        "protocol": sources[0].source_type, "value": "10.7", "status": "pending",
+        "policy": "immediate", "scheduled_at": null, "retry_count": 0, "max_retries": 0,
+        "error_message": null, "created_at": 0, "sent_at": null, "acked_at": null,
+        "resolved_at": null, "created_by": "admin",
+    }))
+    .unwrap();
+    #[cfg(feature = "modbus")]
+    let queue = crate::command_queue::CommandQueue::new(
+        site.state.storage.clone(),
+        site.state.cache.clone(),
+        site.state.modbus_pool.clone(),
+    );
+    #[cfg(not(feature = "modbus"))]
+    let queue = crate::command_queue::CommandQueue::new(
+        site.state.storage.clone(),
+        site.state.cache.clone(),
+    );
+    let result = queue.execute_write(&command).await;
+    assert!(result.success, "{:?}", result.error);
+    assert_eq!(vars.lock().unwrap()["speed"], 10.7);
+
+    command.device_id = plc + 1;
+    assert!(!queue.execute_write(&command).await.success);
+}
+
+#[tokio::test]
 async fn deleting_a_tag_or_its_device_deletes_the_data_sources() {
     let site = site().await;
     let plc = site.device("Mixer", "127.0.0.1:1").await;

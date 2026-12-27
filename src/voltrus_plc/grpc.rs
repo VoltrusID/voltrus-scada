@@ -1,5 +1,5 @@
 //! The gRPC transport of a Voltrus PLC Runtime (the Linux runtime, default
-//! port 50051). Read only.
+//! port 50051).
 //!
 //! The service is `plc_runtime.PlcRuntime` of `plc_runtime.proto` in
 //! <https://github.com/VoltrusID/voltrus-explorers> (`crates/mt-grpc`). Only
@@ -21,7 +21,7 @@ use tonic_prost::ProstCodec;
 use super::poller::Backoff;
 use super::types::{VoltrusPlcDeviceConfig, metric_names};
 use crate::cache::DeviceCache;
-use crate::models::DeviceStatus;
+use crate::models::{DeviceStatus, WriteResult};
 use crate::quality::Quality;
 
 const DEFAULT_PORT: u16 = 50051;
@@ -49,6 +49,22 @@ pub(crate) mod pb {
         pub variable_names: Vec<String>,
         #[prost(uint32, tag = "2")]
         pub interval_ms: u32,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct WriteVariableRequest {
+        #[prost(string, tag = "1")]
+        pub variable_name: String,
+        #[prost(double, tag = "2")]
+        pub value: f64,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct WriteVariableResponse {
+        #[prost(bool, tag = "1")]
+        pub success: bool,
+        #[prost(string, tag = "2")]
+        pub error_message: String,
     }
 
     #[derive(Clone, PartialEq, prost::Message)]
@@ -192,6 +208,41 @@ impl Client {
             Err(e) => format!("{e:#}"),
         }
     }
+}
+
+/// Set a variable once; the PLC program may change it afterwards. A runtime
+/// without `WriteVariable` is not written: its only other way is a force,
+/// which would keep the program from changing the variable.
+pub(super) async fn write(url: &str, name: &str, value: f64) -> Result<WriteResult> {
+    let start = Instant::now();
+    let client = Client::connect(url).await?;
+    let mut grpc = client.grpc().await?;
+    let call = grpc.unary(
+        tonic::Request::new(pb::WriteVariableRequest {
+            variable_name: name.to_string(),
+            value,
+        }),
+        axum::http::uri::PathAndQuery::from_static("/plc_runtime.PlcRuntime/WriteVariable"),
+        ProstCodec::<pb::WriteVariableRequest, pb::WriteVariableResponse>::default(),
+    );
+    let error = match tokio::time::timeout(CALL_TIMEOUT, call).await {
+        Ok(Ok(answer)) => {
+            let answer = answer.into_inner();
+            (!answer.success).then(|| format!("PLC refused the write: {}", answer.error_message))
+        }
+        Ok(Err(status)) if status.code() == tonic::Code::Unimplemented => Some(
+            "This PLC runtime is too old to be written to; update voltrus-runtime on the PLC"
+                .into(),
+        ),
+        Ok(Err(status)) => Some(format!("PLC refused the write: {}", status.message())),
+        Err(_) => Some("PLC runtime did not answer; the write may or may not have landed".into()),
+    };
+    Ok(WriteResult {
+        success: error.is_none(),
+        device_response: error.is_none().then(|| format!("{name} = {value}")),
+        error,
+        latency_ms: start.elapsed().as_millis() as u64,
+    })
 }
 
 /// The last value of each of the device's variables.
@@ -524,10 +575,51 @@ mod tests {
         assert!(!metrics.contains_key("Motor speed"));
     }
 
+    async fn write_one(req: Request) -> axum::http::Response<tonic::body::Body> {
+        let service =
+            tower::service_fn(|req: tonic::Request<pb::WriteVariableRequest>| async move {
+                let req = req.into_inner();
+                let ok = req.variable_name == "speed" && req.value == 10.7;
+                Ok::<_, tonic::Status>(tonic::Response::new(pb::WriteVariableResponse {
+                    success: ok,
+                    error_message: if ok { "" } else { "Variable not found" }.into(),
+                }))
+            });
+        let codec = ProstCodec::<pb::WriteVariableResponse, pb::WriteVariableRequest>::default();
+        tonic::server::Grpc::new(codec).unary(service, req).await
+    }
+
     #[tokio::test]
-    async fn writes_are_refused() {
-        let result = crate::voltrus_plc::write_tag("127.0.0.1:1", "grpc", "speed", 1.0).await;
+    async fn writes_one_variable_and_says_why_it_was_refused() {
+        let app =
+            axum::Router::new().route("/plc_runtime.PlcRuntime/WriteVariable", post(write_one));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let result = crate::voltrus_plc::write_tag(&url, "grpc", "speed", 10.7).await;
+        assert!(result.success, "{:?}", result.error);
+        let result = crate::voltrus_plc::write_tag(&url, "grpc", "gone", 10.7).await;
         assert!(!result.success);
-        assert!(result.error.unwrap().contains("read only"));
+        assert!(result.error.unwrap().contains("Variable not found"));
+    }
+
+    #[tokio::test]
+    async fn an_old_runtime_is_not_written_by_force() {
+        // As tonic answers a call the service does not have.
+        let app = axum::Router::new().fallback(|| async {
+            axum::http::Response::builder()
+                .header("content-type", "application/grpc")
+                .header("grpc-status", "12")
+                .body(axum::body::Body::empty())
+                .unwrap()
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let result = crate::voltrus_plc::write_tag(&url, "grpc", "speed", 1.0).await;
+        assert!(!result.success);
+        let error = result.error.unwrap();
+        assert!(error.contains("too old"), "{error}");
     }
 }

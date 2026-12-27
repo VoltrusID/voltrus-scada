@@ -49,10 +49,7 @@ impl PlcRuntimeClient {
     ) -> Result<crate::models::WriteResult> {
         match self.transport.as_str() {
             "websocket" => self.ws_write_variable(name, value).await,
-            "grpc" => anyhow::bail!(
-                "A Voltrus PLC on gRPC is read only: its runtime can only force a variable, \
-                 which keeps the PLC program from changing it"
-            ),
+            "grpc" => super::grpc::write(&self.url, name, value).await,
             _ => anyhow::bail!("Unknown transport: {}", self.transport),
         }
     }
@@ -118,21 +115,20 @@ impl PlcRuntimeClient {
 
         let latency_ms = start.elapsed().as_millis() as u64;
 
-        if resp.status().is_success() {
-            Ok(crate::models::WriteResult {
-                success: true,
-                device_response: Some(format!("{} = {}", name, value)),
-                error: None,
-                latency_ms,
-            })
-        } else {
-            Ok(crate::models::WriteResult {
-                success: false,
-                device_response: None,
-                error: Some(format!("PLC returned status {}", resp.status())),
-                latency_ms,
-            })
-        }
+        // The runtime says why it refused; firmware from before 2027 answered
+        // a refusal with status 200 too.
+        let status = resp.status();
+        let answer: serde_json::Value = resp.json().await.unwrap_or_default();
+        let refused = !status.is_success() || answer["success"] == false;
+        Ok(crate::models::WriteResult {
+            success: !refused,
+            device_response: (!refused).then(|| format!("{name} = {value}")),
+            error: refused.then(|| match answer["error"].as_str() {
+                Some(error) => format!("PLC refused the write: {error}"),
+                None => format!("PLC returned status {status}"),
+            }),
+            latency_ms,
+        })
     }
 
     async fn ws_get_state(&self) -> Result<PlcRuntimeState> {

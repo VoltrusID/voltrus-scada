@@ -70,6 +70,27 @@ pub async fn poll_voltrus_plc_device(config: VoltrusPlcDeviceConfig, cache: Devi
     }
 }
 
+/// [`write_tag`], in the driver process when Voltrus PLC is isolated.
+pub async fn write(
+    url: &str,
+    transport: &str,
+    variable: &str,
+    value: f64,
+) -> crate::models::WriteResult {
+    match crate::driver_host::host_for("voltrus_plc") {
+        Some(host) => {
+            host.write(crate::driver_host::WriteOp::VoltrusPlc {
+                url: url.to_string(),
+                transport: transport.to_string(),
+                variable: variable.to_string(),
+                value,
+            })
+            .await
+        }
+        None => write_tag(url, transport, variable, value).await,
+    }
+}
+
 /// Write a value to a variable on a Voltrus PLC Runtime.
 pub async fn write_tag(
     url: &str,

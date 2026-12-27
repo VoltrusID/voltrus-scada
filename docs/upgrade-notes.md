@@ -98,10 +98,16 @@ page is where such changes are written down. Newest release first.
     `DELETE .../tags/{tag_id}` takes.
 * **Voltrus PLCs on Linux can be read.** A Voltrus PLC device with transport
   `grpc`, the default, connected but never got a value. It now reads the Linux
-  runtime ([voltrus-plc.md](voltrus-plc.md)). Reading only: a write to such a
-  device is refused with the reason. A device added before starts reading by
+  runtime ([voltrus-plc.md](voltrus-plc.md)). A device added before starts reading by
   itself after the upgrade. The API refuses a transport other than `grpc` and
   `websocket`.
+* **Voltrus PLC tags can be written from screens**, flows, recipes and the
+  commands API once they are set writable; before, such a command failed with
+  "Unsupported protocol". A write the PLC refuses is now a failed command with
+  the PLC's reason; an ESP32's refusal used to count as a success. **Action**:
+  update the PLC's runtime first ([voltrus-plc.md](voltrus-plc.md#writing)).
+  ESP32 firmware from before the change *forces* the variable and drops the
+  decimals.
 
 ## v0.74.5
 
