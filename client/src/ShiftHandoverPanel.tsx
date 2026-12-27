@@ -5,6 +5,7 @@ import { tidyAlarmMessage } from './alarmFormat'
 import type { ShiftHandover as ShiftHandoverType } from './queries'
 import { btnStyle, inputStyle, labelStyle, labelTextStyle, tabStyle } from './styles'
 import { authorLabel } from './authorLabel'
+import { toLocalDate } from './unixTime'
 import { useRole } from './RoleContext'
 
 function formatTimestamp(epoch: number): string {
@@ -70,15 +71,13 @@ interface HandoverFormState {
   what_to_watch: string
 }
 
-const today = () => new Date().toISOString().slice(0, 10)
-
-const emptyForm: HandoverFormState = {
-  shift_date: today(),
+const emptyForm = (): HandoverFormState => ({
+  shift_date: toLocalDate(),
   shift_period: 'morning',
   what_happened: '',
   whats_pending: '',
   what_to_watch: '',
-}
+})
 
 const SHIFT_PERIODS = [
   { value: 'morning', label: 'Morning' },
@@ -90,6 +89,10 @@ function HandoverLogTab({ showCreate, onCreateToggle }: { showCreate: boolean; o
   const [dateFilter, setDateFilter] = useState('')
   const [periodFilter, setPeriodFilter] = useState('')
   const [form, setForm] = useState<HandoverFormState>(emptyForm)
+  // A page left open overnight starts its next entry on the new day; one being written keeps its date.
+  useEffect(() => {
+    if (showCreate) setForm(f => f.what_happened ? f : { ...f, shift_date: toLocalDate() })
+  }, [showCreate])
 
   const queryParams = useMemo(() => ({
     shift_date: dateFilter || undefined,
@@ -104,7 +107,7 @@ function HandoverLogTab({ showCreate, onCreateToggle }: { showCreate: boolean; o
   const handleCreate = () => {
     if (!form.shift_date || !form.shift_period || !form.what_happened) return
     createMut.mutate(form, {
-      onSuccess: () => { setForm({ ...emptyForm, shift_date: today(), shift_period: 'morning' }); onCreateToggle() },
+      onSuccess: () => { setForm(emptyForm()); onCreateToggle() },
     })
   }
 
@@ -153,7 +156,7 @@ function HandoverLogTab({ showCreate, onCreateToggle }: { showCreate: boolean; o
             }}>
               {createMut.isPending ? 'Creating...' : 'Create'}
             </button>
-            <button onClick={() => { onCreateToggle(); setForm({ ...emptyForm, shift_date: today() }) }} style={{
+            <button onClick={() => { onCreateToggle(); setForm(emptyForm()) }} style={{
               ...btnStyle, padding: '5px 10px', color: 'var(--muted)',
             }}>Cancel</button>
             {createMut.isError && <span style={{ fontSize: 12, color: 'var(--crit)' }}>{createMut.error?.message || 'Failed'}</span>}

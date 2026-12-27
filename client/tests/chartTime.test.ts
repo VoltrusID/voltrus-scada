@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Time } from 'lightweight-charts'
 import { TICK_MARK_CHARS, localCrosshairTime, localTickMark } from '../src/chartTime.ts'
-import { toLocalDatetime, unixSecsFromInput } from '../src/unixTime.ts'
+import { toLocalDate, toLocalDatetime, unixSecsFromInput } from '../src/unixTime.ts'
 
 const at = (iso: string) => (Date.parse(iso) / 1000) as Time
 const [DAY, TIME, SECONDS] = [2, 3, 4]
@@ -28,4 +28,10 @@ test('a time put in a datetime-local field is read back as the same time', () =>
   const secs = Date.parse('2026-12-26T14:53:00Z') / 1000
   assert.equal(toLocalDatetime(secs * 1000), '2026-12-26T21:53')
   assert.equal(unixSecsFromInput(toLocalDatetime(secs * 1000)), secs)
+})
+
+// Shift handovers and maintenance entries started on yesterday's date until 07:00 in UTC+7.
+test('the default of a date field is the local day', () => {
+  assert.equal(toLocalDate(Date.parse('2026-12-26T18:30:00Z')), '2026-12-27')
+  assert.equal(toLocalDate(Date.parse('2026-12-26T16:59:00Z')), '2026-12-26')
 })

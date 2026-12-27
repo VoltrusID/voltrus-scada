@@ -95,6 +95,9 @@ page is where such changes are written down. Newest release first.
   `@` gets a leading `'` so a spreadsheet does not run it as a formula; numbers
   are left alone. **Action** only for programs that split such lines at every
   comma: use a CSV reader.
+* New shift handover and maintenance entries start on today's date in the
+  browser's time zone. They used the UTC date, which is yesterday until 07:00
+  in Jakarta. Dates of entries saved before are not changed.
 
 ## v0.74.5
 

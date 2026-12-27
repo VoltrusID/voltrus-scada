@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { useAuditLogs, useExportAuditCsv, type AuditQueryParams } from './queries';
 import { inputStyle, btnStyle } from './styles';
 import { OverlayScreen } from './components/OverlayScreen';
-import { auditRangeParams } from './unixTime';
+import { auditRangeParams, toLocalDate } from './unixTime';
 
 const LIMIT = 25;
 
@@ -41,7 +41,7 @@ export function AuditLogPanel({ onClose }: { onClose?: () => void } = {}) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.download = `audit-log-${toLocalDate()}.csv`;
         a.click();
         URL.revokeObjectURL(url);
       },

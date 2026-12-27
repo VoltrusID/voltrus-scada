@@ -13,6 +13,11 @@ export function toLocalDatetime(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** The value of a date input for a time in milliseconds: the browser's local day, which `toISOString` is not. */
+export function toLocalDate(ms: number = Date.now()): string {
+  return toLocalDatetime(ms).slice(0, 10)
+}
+
 /** Date and time of a Unix-seconds timestamp in the browser's locale. */
 export function fmtUnixSecs(secs: number): string {
   return new Date(secs * 1000).toLocaleString(undefined, {

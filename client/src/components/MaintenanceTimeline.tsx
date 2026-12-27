@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMaintenanceLogs, useCreateMaintenanceLog } from '../queries/assets'
+import { toLocalDate } from '../unixTime'
 import { inputStyle, labelStyle, labelTextStyle, btnStyle } from '../styles'
 
 interface Props {
@@ -19,7 +20,7 @@ export function MaintenanceTimeline({ assetId }: Props) {
     createLog.mutate({
       description: description.trim(),
       technician: technician.trim(),
-      performed_at: performedAt || new Date().toISOString().slice(0, 10),
+      performed_at: performedAt || toLocalDate(),
     }, {
       onSuccess: () => {
         setDescription('')
