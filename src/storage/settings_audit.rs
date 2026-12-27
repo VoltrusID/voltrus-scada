@@ -1,4 +1,5 @@
 use super::Storage;
+use crate::api::data::csv::inside_quotes;
 use anyhow::{Context, Result};
 use rusqlite::OptionalExtension;
 
@@ -399,14 +400,14 @@ impl Storage {
                 csv.push_str(&format!(
                     "{},\"{}\",\"{}\",\"{}\",\"{}\",{},\"{}\",\"{}\",\"{}\"\n",
                     entry.id,
-                    entry.action.replace('"', "\"\""),
-                    entry.username.replace('"', "\"\""),
-                    entry.resource.replace('"', "\"\""),
-                    details.replace('"', "\"\"").replace('\n', "\\n"),
+                    inside_quotes(&entry.action),
+                    inside_quotes(&entry.username),
+                    inside_quotes(&entry.resource),
+                    inside_quotes(&details.replace('\n', "\\n")),
                     entry.created_at,
-                    previous.replace('"', "\"\""),
-                    new.replace('"', "\"\""),
-                    signature.replace('"', "\"\""),
+                    inside_quotes(&previous),
+                    inside_quotes(&new),
+                    inside_quotes(&signature),
                 ));
             }
 

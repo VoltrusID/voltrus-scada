@@ -16,6 +16,7 @@ use gpui::{
 };
 use reqwest::Method;
 use serde::de::IgnoredAny;
+use voltrus_scada_native::gaps;
 use voltrus_scada_native::runtime::{Call, CallKey, Link, Reply};
 use voltrus_scada_native::tag_api::{
     self, Aggregation, Annotation, Annotations, Created, CsvColumn, Detail, NewAnnotation, SPANS,
@@ -80,6 +81,17 @@ impl TagDialog {
     }
 }
 
+/// A line's samples, and what they were made from.
+struct KeptLine {
+    fetched: usize,
+    /// The newest live sample's time, as bits.
+    newest: u64,
+    samples: Samples,
+    /// `samples` with a break where the tag has no data; the figures and the
+    /// CSV export use `samples`.
+    drawn: Samples,
+}
+
 #[derive(Default)]
 pub(crate) struct DetailState {
     query: tag_api::HistoryQuery,
@@ -96,8 +108,8 @@ pub(crate) struct DetailState {
     seq: i64,
     history_error: Option<String>,
     /// Each line's samples (fetched, then live), rebuilt only when either
-    /// changes: tag id → (fetched length, newest live time, samples).
-    lines: HashMap<i64, (usize, u64, Samples)>,
+    /// changes.
+    lines: HashMap<i64, KeptLine>,
     overlays: Vec<i64>,
     cursor: Option<f64>,
     plot: PlotCell,
@@ -271,8 +283,13 @@ fn fetch_notes(console: &mut Console, key: String) {
 /// The samples of tag `id`'s line: the fetched history, then the live
 /// samples after it.
 fn line_samples(console: &mut Console, id: i64) -> Samples {
+    line(console, id).0
+}
+
+/// Tag `id`'s samples, and the same with breaks for the chart.
+fn line(console: &mut Console, id: i64) -> (Samples, Samples) {
     let Some(index) = console.store.position(id) else {
-        return Rc::default();
+        return Default::default();
     };
     let latest = console.store.tags[index]
         .latest()
@@ -280,22 +297,29 @@ fn line_samples(console: &mut Console, id: i64) -> Samples {
     let state = console.state::<DetailState>();
     let fetched = state.fetched.get(&id).cloned();
     let fetched_len = fetched.as_ref().map_or(0, |samples| samples.len());
-    if let Some((len, at, samples)) = state.lines.get(&id)
-        && *len == fetched_len
-        && *at == latest
+    if let Some(kept) = state.lines.get(&id)
+        && kept.fetched == fetched_len
+        && kept.newest == latest
     {
-        return Rc::clone(samples);
+        return (Rc::clone(&kept.samples), Rc::clone(&kept.drawn));
     }
     let tag = &console.store.tags[index];
     let merged = Rc::new(match &fetched {
         Some(fetched) => tag_api::merge(fetched, tag.samples()),
         None => tag.samples().collect(),
     });
-    console
-        .state::<DetailState>()
-        .lines
-        .insert(id, (fetched_len, latest, Rc::clone(&merged)));
-    merged
+    let silence = gaps::normal_silence_ms(&tag.info.source_type, &tag.info.source_config);
+    let drawn = gaps::with_breaks(&merged, silence).map_or_else(|| Rc::clone(&merged), Rc::new);
+    console.state::<DetailState>().lines.insert(
+        id,
+        KeptLine {
+            fetched: fetched_len,
+            newest: latest,
+            samples: Rc::clone(&merged),
+            drawn: Rc::clone(&drawn),
+        },
+    );
+    (merged, drawn)
 }
 
 /// The tag first, then each overlay still in the store.
@@ -818,10 +842,13 @@ pub(crate) fn panel(
     let (from, to) = bounds_of(query.span, now);
 
     let ids = line_ids(console, id);
-    let lines: Vec<(i64, Samples)> = ids
+    let (lines, drawn): (Vec<(i64, Samples)>, Vec<Samples>) = ids
         .iter()
-        .map(|line| (*line, line_samples(console, *line)))
-        .collect();
+        .map(|id| {
+            let (samples, drawn) = line(console, *id);
+            ((*id, samples), drawn)
+        })
+        .unzip();
     let tag = &console.store.tags[index];
     let color = status_color(tag.status, &theme);
     let main_color = if tag.status == Status::Normal {
@@ -995,9 +1022,10 @@ pub(crate) fn panel(
         lines: lines
             .iter()
             .enumerate()
-            .map(|(position, (_, samples))| Line {
+            .zip(drawn)
+            .map(|((position, _), samples)| Line {
                 color: line_color(position),
-                samples: Rc::clone(samples),
+                samples,
             })
             .collect(),
         from_ms: from,

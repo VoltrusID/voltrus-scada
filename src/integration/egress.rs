@@ -1,5 +1,6 @@
 //! Data egress scheduler — scheduled CSV/Parquet export to filesystem or S3-compatible storage.
 
+use crate::api::data::csv::field as csv_field;
 use crate::storage::Storage;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -236,7 +237,10 @@ fn render_csv(records: &[TelemetryRecord]) -> Result<String> {
         let ts_str = format_timestamp_iso(rec.timestamp);
         csv.push_str(&format!(
             "{},{},{},{:.6}\n",
-            ts_str, rec.device_id, rec.metric, rec.value
+            ts_str,
+            csv_field(&rec.device_id),
+            csv_field(&rec.metric),
+            rec.value
         ));
     }
     Ok(csv)

@@ -197,12 +197,15 @@ struct ChangePasswordBody<'a> {
     new_password: &'a str,
 }
 
-/// One tag's history in the server's compact form: evenly spaced values from
-/// `start` (Unix ms), `interval` ms apart.
+/// One tag's history in the server's compact form: `values`, taken at
+/// `times` (Unix ms). A server before `times` was added sends only the
+/// `start` (Unix ms) and the mean `interval` (ms) between values.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct HistorySeries {
     #[serde(default)]
     pub values: Vec<f64>,
+    #[serde(default)]
+    pub times: Vec<i64>,
     #[serde(default)]
     pub start: i64,
     #[serde(default)]
@@ -213,7 +216,11 @@ impl HistorySeries {
     /// `(Unix ms, value)` of every sample.
     pub fn samples(&self) -> impl Iterator<Item = (i64, f64)> + '_ {
         let interval = i64::try_from(self.interval).unwrap_or(i64::MAX);
+        let times = (self.times.len() == self.values.len()).then_some(&self.times);
         self.values.iter().enumerate().map(move |(index, value)| {
+            if let Some(at_ms) = times.and_then(|times| times.get(index)) {
+                return (*at_ms, *value);
+            }
             let offset = i64::try_from(index)
                 .unwrap_or(i64::MAX)
                 .saturating_mul(interval);
@@ -1029,6 +1036,18 @@ mod tests {
             ]
         );
         assert_eq!(decoded.data["PLC01.empty"].samples().count(), 0);
+    }
+
+    #[test]
+    fn history_samples_are_at_their_own_times() {
+        // Two samples either side of an outage: not at start + i * interval.
+        let series: HistorySeries = serde_json::from_str(
+            r#"{"values": [1.0, 2.0, 3.0], "times": [1000, 6000, 606000],
+                "start": 1000, "interval": 302500, "count": 3}"#,
+        )
+        .unwrap();
+        let samples: Vec<_> = series.samples().collect();
+        assert_eq!(samples, [(1000, 1.0), (6000, 2.0), (606_000, 3.0)]);
     }
 
     #[test]

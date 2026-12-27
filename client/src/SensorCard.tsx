@@ -2,9 +2,10 @@ import React, { useMemo, useState, useEffect, useRef } from 'react'
 import { SensorConfig, SensorData, SOURCE_CATEGORY } from './types'
 import { Chart } from './Chart'
 import { valueStyle, framesWidget, shownValue } from './valueStyle'
+import { normalSilenceMs } from './trendGaps'
 import { openTrend } from './trend/TrendPopup'
 import { parseConfig } from './styles'
-import { useSensorDisplayValue, useChartValues } from './store/dashboardStore'
+import { useSensorDisplayValue, useChartData } from './store/dashboardStore'
 import { useRemoveSensorFromScreen } from './queries'
 import { useInView } from './hooks/useInView'
 
@@ -250,7 +251,7 @@ const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, curre
   paused: boolean
   current: SensorData | undefined
 }) {
-  const data = useChartValues(s.id, mode === 'history' ? 'history' : 'live', paused)
+  const data = useChartData(s.id, mode === 'history' ? 'history' : 'live', paused)
   const live = shownValue(current)
   const vs = valueStyle(current)
   const config = parseConfig(s.source_config) as Record<string, string>
@@ -258,6 +259,7 @@ const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, curre
     <Chart
       chartType={s.chart_type || 'sparkline'}
       data={data}
+      silenceMs={normalSilenceMs(s)}
       value={live !== null && mode === 'history' ? undefined : live}
       valueColor={mode !== 'history' && vs.state !== 'normal' ? vs.color : undefined}
       color={s.color}

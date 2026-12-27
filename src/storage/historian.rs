@@ -1376,6 +1376,20 @@ pub(super) fn bucket_series(
     Ok(b.finish())
 }
 
+/// Whether a tag has a sample of any age, in any tier. Each table is looked up
+/// through its index on the device and tag.
+pub(super) fn has_history(conn: &Connection, device_id: &str, metric: &str) -> Result<bool> {
+    conn.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM telemetry WHERE device_id = ?1 AND metric = ?2)
+             OR EXISTS(SELECT 1 FROM telemetry_blocks WHERE device_id = ?1 AND metric = ?2)
+             OR EXISTS(SELECT 1 FROM telemetry_hourly WHERE device_id = ?1 AND metric = ?2)
+             OR EXISTS(SELECT 1 FROM telemetry_daily WHERE device_id = ?1 AND metric = ?2)",
+    )
+    .context("Prepare history check failed")?
+    .query_row(params![device_id, metric], |row| row.get(0))
+    .context("History check failed")
+}
+
 /// Tags of a device with anything (full resolution or aggregate) in `[from, to]`.
 pub(super) fn series_metrics(
     conn: &Connection,

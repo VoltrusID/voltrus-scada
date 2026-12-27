@@ -24,9 +24,11 @@ pub async fn get_data(
 }
 
 /// GET /api/history?range=30m&screen=X&sensor=key1,key2&agg=sampling
-/// Every tag answers its stored samples, and nothing where none are stored. Only tags
+/// Every tag answers its stored samples, and nothing where none are stored. Only a tag
 /// of a simulated source type (`random_walk`, `sine`, `step`, `sawtooth`, `constant`,
-/// `noise`, `none`, `simulation`) have a generated history, as their live value has.
+/// `noise`, `none`, `simulation`) that never had a stored sample has a generated history.
+/// Once values were pushed for its device and stored, it answers those only, and nothing
+/// for a range without any: generated and stored values are never mixed.
 /// `sensor` (comma-separated tag keys) and `device` narrow the answer to those tags.
 /// `agg` is `sampling` (default), `avg` or `minmax`: the last two bucket the series into
 /// `interval` and `minmax` adds `min` and `max` arrays next to `values`.
@@ -41,7 +43,11 @@ pub async fn get_data(
 /// `data` is keyed by tag key, and keys are not unique (two devices may share a register
 /// name), so the later source overwrites the earlier one; `keyed_by=id` keys it by data
 /// source id (the `id` of each `sensors` entry) instead, which is always unique.
-/// Returns compact format: each sensor has {values: [f64], start: unix_ms, interval: ms, count: usize}
+/// Returns compact format: each sensor has {values: [f64], times: [unix_ms], start: unix_ms,
+/// interval: ms, count: usize}. `times[i]` is when `values[i]` was taken (for `avg` and
+/// `minmax`, the start of its bucket). Samples need not be evenly spaced: a stretch without
+/// data has no points. `interval` is only their mean spacing, so use `times` to place a value,
+/// not `start + i * interval`.
 #[utoipa::path(
     get,
     path = "/api/v1/history",
@@ -109,6 +115,7 @@ pub async fn get_history(
         if points.is_empty() {
             let mut sensor_data = serde_json::Map::new();
             sensor_data.insert("values".into(), json!(Vec::<f64>::new()));
+            sensor_data.insert("times".into(), json!(Vec::<i64>::new()));
             if agg == "minmax" {
                 sensor_data.insert("min".into(), json!(Vec::<f64>::new()));
                 sensor_data.insert("max".into(), json!(Vec::<f64>::new()));
@@ -128,6 +135,8 @@ pub async fn get_history(
             };
             let mut sensor_data = serde_json::Map::new();
             sensor_data.insert("values".into(), json!(values));
+            let times: Vec<i64> = points.iter().map(|p| p.timestamp * 1000).collect();
+            sensor_data.insert("times".into(), json!(times));
             if let Some((lo, hi)) = &band {
                 sensor_data.insert("min".into(), json!(lo));
                 sensor_data.insert("max".into(), json!(hi));
@@ -157,7 +166,8 @@ pub async fn get_history(
 /// The same points as `GET /api/v1/history` for the same `sensor` (one tag key or a
 /// comma-separated list; empty is every tag), `device`, `screen`, `range`, `agg` and
 /// `detail`: stored samples only. A tag with no stored sample has no value, and there are
-/// no rows before the first one. Only tags of a simulated source type have generated values.
+/// no rows before the first one. Only tags of a simulated source type for which nothing was
+/// ever stored have generated values.
 ///
 /// Columns: `timestamp` (Unix seconds), then one per tag, named by its key. `agg=minmax`
 /// adds `<key>.min` and `<key>.max` after each tag. A key with a comma, quote or line
@@ -229,7 +239,8 @@ pub async fn export_csv(
 /// - `aggregation` — avg, min, max, count, sum (default: raw/no aggregation)
 /// - `interval` — aggregation window (1m, 5m, 15m, 1h, 1d)
 /// - `limit` / `offset` — pagination (default limit: 1000, max: 10000)
-/// - `format` — json (default), csv
+/// - `format` — json (default), csv. In CSV a device or metric with a comma, quote or line
+///   break is quoted, and one a spreadsheet would run as a formula gets a leading `'`
 #[utoipa::path(
     get,
     path = "/api/v1/data/export",
@@ -323,7 +334,11 @@ pub async fn export_data(
             let mut csv = String::with_capacity(rows.len() * 80);
             csv.push_str("timestamp,device,metric,value\n");
             for (ts, device, metric, value) in &rows {
-                csv.push_str(&format!("{ts},{device},{metric},{value}\n"));
+                csv.push_str(&format!(
+                    "{ts},{},{},{value}\n",
+                    csv::field(device),
+                    csv::field(metric)
+                ));
             }
             Ok((
                 StatusCode::OK,

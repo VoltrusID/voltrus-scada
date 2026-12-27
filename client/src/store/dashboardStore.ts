@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useCallback, useSyncExternalStore, useMemo } from 'react'
+import { createContext, useContext, useRef, useCallback, useSyncExternalStore } from 'react'
 import { isSameReading } from '../liveSample'
 import type { DataPoint, SensorData } from '../types'
 import type { Transport } from '../api/websocket'
@@ -297,6 +297,17 @@ export function useChartData(sensorId: number | string, mode: 'live' | 'history'
   }, paused)
 }
 
+/** The live series of several tags, in the order of `sensorIds`; the same array until one of them changes. */
+export function useChartDataMap(sensorIds: (number | string)[]): DataPoint[][] {
+  const shown = useRef<DataPoint[][]>([])
+  return useDashboardSelector(s => {
+    const next = sensorIds.map(id => s.dataMap[String(id)] ?? EMPTY_DATA)
+    const same = next.length === shown.current.length && next.every((d, i) => d === shown.current[i])
+    if (!same) shown.current = next
+    return shown.current
+  })
+}
+
 export function useDetailData(sensorId: number | string, mode: 'live' | 'history' | 'flows'): DataPoint[] {
   const k = String(sensorId)
   return useDashboardSelector(s => {
@@ -305,12 +316,6 @@ export function useDetailData(sensorId: number | string, mode: 'live' | 'history
     }
     return s.dataMap[k] ?? EMPTY_DATA
   })
-}
-
-// Convenience hook that maps DataPoint[] → number[] with stable memoization.
-export function useChartValues(sensorId: number | string, mode: 'live' | 'history', paused = false): number[] {
-  const raw = useChartData(sensorId, mode, paused)
-  return useMemo(() => raw.map(d => d.value), [raw])
 }
 
 export function useDashboardStoreActions() {

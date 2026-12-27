@@ -41,9 +41,12 @@ pub fn tools() -> Vec<Tool> {
             description: "Stored trend data for one or more tags. Pick a `range` preset (30m, 1h, \
                 6h, 24h, 7d, 30d) or an absolute window with `from` and `to` (Unix seconds). \
                 `agg`: avg (default, bucketed averages), minmax (averages plus min and max per \
-                bucket), sampling (raw samples). Result: `data[key] = {values, start (ms), \
-                interval (ms), count}`; value i is at start + i * interval. Buckets are coarse \
-                for long ranges, so narrow the window to see detail.",
+                bucket), sampling (raw samples). Result: `data[key] = {values, times (ms), \
+                start (ms), interval (ms), count}`; value i is at times[i], or at \
+                start + i * interval for an evenly spaced series, which has no `times`. \
+                `times_omitted: true` means the times were left out to fit the size limit: \
+                positions are then approximate, so ask for fewer keys or a shorter window. \
+                Buckets are coarse for long ranges, so narrow the window to see detail.",
             access: Access::Read,
             destructive: false,
             input_schema: || {
@@ -120,6 +123,38 @@ fn read_live_values(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
     })
 }
 
+/// Remove `times` from the series of a history answer that `which` picks.
+/// True when any was removed.
+fn drop_times(answer: &mut Value, which: fn(&Value) -> bool) -> bool {
+    let mut dropped = false;
+    for series in answer["data"]
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|data| data.values_mut())
+    {
+        if which(series)
+            && let Some(series) = series.as_object_mut()
+        {
+            dropped |= series.remove("times").is_some();
+        }
+    }
+    dropped
+}
+
+/// Whether every value of a history series is at `start + i * interval`.
+fn is_evenly_spaced(series: &Value) -> bool {
+    let (Some(times), Some(start), Some(interval)) = (
+        series["times"].as_array(),
+        series["start"].as_i64(),
+        series["interval"].as_i64(),
+    ) else {
+        return false;
+    };
+    (0..)
+        .zip(times)
+        .all(|(i, t): (i64, _)| t.as_i64() == Some(start + i * interval))
+}
+
 fn read_history(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
     Box::pin(async move {
         #[derive(Deserialize)]
@@ -173,8 +208,12 @@ fn read_history(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
             "agg": agg,
         }))
         .map_err(|e| ToolError::new(e.to_string()))?;
-        let out =
+        let mut out =
             from_handler(data::get_history(State(ctx.state.clone()), Query(query)).await).await?;
+        drop_times(&mut out, is_evenly_spaced);
+        if out.to_string().len() > MAX_HISTORY_BYTES && drop_times(&mut out, |_| true) {
+            out["times_omitted"] = json!(true);
+        }
         let size = out.to_string().len();
         if size > MAX_HISTORY_BYTES {
             return Err(ToolError::new(format!(
@@ -192,10 +231,27 @@ fn read_history(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
             .iter()
             .filter(|k| !found.contains(&k.as_str()))
             .collect();
-        let mut out = out;
         if !unknown.is_empty() {
             out["unknown_keys"] = json!(unknown);
         }
         Ok(out)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_uneven_series_keep_their_times() {
+        let mut answer = json!({"data": {
+            "even": {"values": [1, 2, 3], "times": [1000, 2000, 3000], "start": 1000, "interval": 1000},
+            "gap": {"values": [1, 2, 3], "times": [1000, 2000, 9000], "start": 1000, "interval": 4000},
+        }});
+        assert!(drop_times(&mut answer, is_evenly_spaced));
+        assert!(answer["data"]["even"].get("times").is_none());
+        assert_eq!(answer["data"]["gap"]["times"], json!([1000, 2000, 9000]));
+        assert!(drop_times(&mut answer, |_| true));
+        assert!(!drop_times(&mut answer, |_| true));
+    }
 }

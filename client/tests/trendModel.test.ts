@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_PENS, addPen, normalisePoints, penAxis, timeRange, yOf } from '../src/trend/trendModel.ts'
+import { MAX_PENS, addPen, normalisePoints, penAxis, sharedWindow, timeRange, yOf } from '../src/trend/trendModel.ts'
 
 const pts = (vals: number[]) => vals.map((value, i) => ({ ts: 1000 * i, value }))
 
@@ -41,4 +41,14 @@ test('history in seconds or ms becomes ms, sorted, and spans all pens', () => {
     [{ ts: 10000, value: 1 }, { ts: 20000, value: 2 }])
   assert.deepEqual(timeRange([pts([1, 2]), [{ ts: 5000, value: 1 }]]), [0, 5000])
   assert.equal(timeRange([[]]), null)
+})
+
+test('live series share one time axis', () => {
+  const every = (step: number, n: number) => Array.from({ length: n }, (_, i) => ({ ts: 100_000 - (n - 1 - i) * step, value: i }))
+  const slow = every(10_000, 10), fast = every(1000, 90)
+  const w = sharedWindow([slow, fast, []], 5)
+  assert.deepEqual([w.t0, w.t1], [60_000, 100_000])
+  // The fast tag fills the axis instead of its last five seconds.
+  assert.deepEqual(w.series.map(s => s.length), [5, 41, 0])
+  assert.deepEqual(sharedWindow([[]], 5).series, [[]])
 })

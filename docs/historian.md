@@ -197,7 +197,9 @@ Once per `run_interval_secs`:
 * full-resolution hours older than the `raw` window are written as hourly
   aggregates and removed (blocks of the same hour go together, one transaction
   per tag-hour). With `archive: true` they are first appended to
-  `<archive_dir>/<YYYY-MM-DD>.csv.gz` (columns `device_id,metric,timestamp,value`);
+  `<archive_dir>/<YYYY-MM-DD>.csv.gz` (columns `device_id,metric,timestamp,value`;
+  a name that starts with `=`, `+`, `-` or `@` has a leading `'` so a spreadsheet
+  does not run it as a formula);
   if the archive cannot be written the hour stays where it is and the next cycle
   retries. A file is a sequence of gzip members, one per hour, which `zcat` and
   any gzip library read as a single stream. Archives are opt-in because they are
@@ -255,6 +257,24 @@ carries, it is thinned evenly over its whole length.
 | `Storage::query_history`, `query_history_multi` (reports) | up to 10 000 / 5 000 samples per tag; a longer window keeps the lowest and highest sample of every stretch, so a minimum or maximum taken from the points is the real one |
 | BI and Grafana queries, scheduled egress | every sample of the range, or an error naming the limit (1 000 000 samples per device for BI, 3 000 000 per file for egress); narrow the range or split the job |
 | `GET /api/v1/data/export` | paged with `limit` and `offset` (newest first), counts included |
+
+Each series of `/history` carries `times`, the Unix ms of each value (for `avg`
+and `minmax`, the start of its bucket). Values are not evenly spaced: a stretch
+without samples has no points. `interval` is only their mean spacing. MCP
+`read_history` leaves `times` out of evenly spaced series, and out of all of them
+(`"times_omitted": true`) when the answer would not fit its size limit.
+
+The web charts leave a stretch open when it is over three times the tag's usual
+spacing and over 10 s. A tag that is stored on change (OPC UA, IEC 104, internal
+tags, or a deadband) is drawn as steps instead, and only left open when it misses
+its heartbeat (`history_max_interval_secs`); without one, silence and lost data
+look the same.
+
+A tag of a simulated type (`random_walk`, the default of `POST
+/api/v1/data-sources` and MCP `create_tag`, `sine`, ...) has a generated history
+only while nothing was ever stored for it. Once values are pushed for its device
+it answers its stored samples like any other tag, and no points for a range
+without any. A series never mixes generated and stored values.
 
 Ranges older than the full-resolution window are answered from the hourly and
 daily rows (count-weighted when buckets are merged); each tier is used only for

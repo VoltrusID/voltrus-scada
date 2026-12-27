@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::models::{DataSource, DataSourceData, DeviceSnapshot, DeviceStatus};
+use crate::models::{DataSource, DataSourceData, DeviceSnapshot};
 
 /// How often every tag is evaluated whatever changed.
 const FULL_EVERY: Duration = Duration::from_secs(1);
@@ -182,10 +182,7 @@ impl Evaluator {
         for &i in &self.others {
             let ds = &self.sources[i];
             let metric = crate::api::metric_name(&ds.key, &ds.device_id);
-            let snap = by_id
-                .get(ds.device_id.as_str())
-                .copied()
-                .filter(|s| s.status == DeviceStatus::Online);
+            let snap = by_id.get(ds.device_id.as_str()).copied();
             let tag = crate::api::synthetic_value(ds, metric, snap, now.floor());
             self.sensors[i] = crate::api::tag_data(ds, tag, &self.thresholds[i]);
             evaluated += 1;

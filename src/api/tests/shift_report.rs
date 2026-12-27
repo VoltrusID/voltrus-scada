@@ -38,6 +38,60 @@ async fn test_auto_report_carries_period_window_and_its_alarms() {
     assert_eq!(report["alarms"][0]["source_key"], "temp");
 }
 
+/// "Morning" was 06:00-14:00 UTC for everyone, which is 13:00-21:00 in Jakarta.
+/// The client names its shift and the window; without one it is UTC as before.
+#[tokio::test]
+async fn test_auto_report_covers_the_shift_the_client_asks_for() {
+    let state = seeded_admin_app_state().await;
+    let storage = state.storage.clone();
+    let app = create_router(state);
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    storage
+        .create_alarm("temp", "critical", 90.0, 80.0, "Temp high", 0.0)
+        .await
+        .unwrap();
+    let now = crate::timeutil::now_secs();
+    let report = async |query: String| {
+        send_request(
+            &app,
+            "GET",
+            &format!("/api/v1/shift-handover/auto-report?{query}"),
+            None,
+            Some(&cookie),
+            None,
+        )
+        .await
+    };
+    let shift = "shift_date=2026-10-25&shift_period=morning";
+
+    let (from, to) = (now - 3600, now + 7 * 3600);
+    let (status, body) = report(format!("{shift}&from={from}&to={to}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["shift_date"], "2026-10-25");
+    assert_eq!(body["shift_period"], "morning");
+    assert_eq!(body["period_start"], from);
+    assert_eq!(body["period_end"], to);
+    assert_eq!(body["alarm_count"], 1);
+
+    // The shift before: the alarm is not in it.
+    let (status, body) = report(format!("{shift}&from={}&to={from}", from - 8 * 3600)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["alarm_count"], 0);
+
+    for bad in [
+        shift.to_string(),
+        format!("from={from}&to={to}"),
+        format!("{shift}&from={to}&to={from}"),
+        format!("{shift}&from={from}&to={}", from + 25 * 3600),
+        format!("{shift}&from={}&to={}", i64::MIN, i64::MAX),
+        format!("shift_date=2026-10-25&shift_period=evening&from={from}&to={to}"),
+        format!("shift_date=today&shift_period=night&from={from}&to={to}"),
+    ] {
+        let (status, _) = report(bad.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
 /// SCADA-17 B11: handover entries carried only the author's user id.
 #[tokio::test]
 async fn test_handovers_carry_the_author_username() {

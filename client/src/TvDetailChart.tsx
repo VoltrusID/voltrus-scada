@@ -14,6 +14,7 @@ import {
 import { DataPoint } from './types'
 import { toHexColor } from './styles'
 import { bandPoints } from './historyQuery'
+import { chartSeries, gapsAfter, splitAtGaps, type ChartItem, type ChartSeries } from './trendGaps'
 import { MinMaxBand } from './minMaxBand'
 import { TICK_MARK_CHARS, localCrosshairTime, localTickMark } from './chartTime'
 import { axisDecimals, axisLabel, overlayScales } from './trend/overlayAxes'
@@ -25,6 +26,8 @@ export interface OverlaySeries {
   unit: string
   /** The tag's decimals, for its axis labels. */
   decimals?: number
+  /** See `normalSilenceMs`. */
+  silenceMs?: number
 }
 
 export interface AnnotationMarker {
@@ -51,7 +54,7 @@ function toTvData(points: DataPoint[]): LineData<Time>[] {
 /** What to do with the series when new data arrives. */
 export type SeriesPlan =
   | { kind: 'set' }
-  | { kind: 'append'; points: LineData<Time>[] }
+  | { kind: 'append'; points: ChartItem[] }
   | { kind: 'none' }
 
 /** First and last time drawn so far. */
@@ -60,17 +63,18 @@ export interface DrawnSpan { first: number; last: number }
 /**
  * Compare by time, not by length: the live buffer is capped, so once full it
  * keeps its length while sliding forward. Points newer than the last drawn are
- * appended; data that starts or ends earlier than what is drawn replaced it
- * (a history load) and is set in full.
+ * appended (with the last drawn one again when a gap opened after it, to hide the
+ * line out of it); data that starts or ends earlier than what is drawn replaced
+ * it (a history load) and is set in full.
  */
-export function planSeriesUpdate(drawn: DrawnSpan | null, next: LineData<Time>[]): SeriesPlan {
+export function planSeriesUpdate(drawn: DrawnSpan | null, next: ChartItem[]): SeriesPlan {
   if (next.length === 0) return { kind: 'none' }
   if (!drawn) return { kind: 'set' }
   const first = next[0].time as number
   const last = next[next.length - 1].time as number
   if (first < drawn.first || last < drawn.last) return { kind: 'set' }
   if (last === drawn.last) return { kind: 'none' }
-  return { kind: 'append', points: next.filter(p => (p.time as number) > drawn.last) }
+  return { kind: 'append', points: next.filter(p => (p.time as number) > drawn.last || (p.time === drawn.last && 'color' in p)) }
 }
 
 /**
@@ -83,7 +87,7 @@ export function planChartUpdate(o: {
   keyChanged: boolean
   dataChanged: boolean
   drawn: DrawnSpan | null
-  next: LineData<Time>[]
+  next: ChartItem[]
 }): SeriesPlan {
   if (!o.live) return o.dataChanged || o.keyChanged || !o.drawn ? { kind: 'set' } : { kind: 'none' }
   if (o.next.length === 0) return { kind: 'none' }
@@ -94,6 +98,19 @@ export function planChartUpdate(o: {
 /** A series' axis and crosshair labels: its tag's decimals and its own unit. */
 function unitPriceFormat(unit: string, decimals?: number) {
   return { type: 'custom' as const, minMove: 10 ** -axisDecimals(decimals), formatter: (p: number) => axisLabel(p, unit, decimals) }
+}
+
+/**
+ * How a series is drawn: as steps when it is stored on change (it holds its value in between), and
+ * straight when unevenly spaced, where the curve between two close points would loop.
+ */
+function lineTypeOf(series: ChartSeries, silenceMs: number): LineType {
+  if (silenceMs > 0) return LineType.WithSteps
+  return series.uneven ? LineType.Simple : LineType.Curved
+}
+
+function loneMarkers(series: ChartSeries, color: string): SeriesMarker<Time>[] {
+  return series.lone.map(p => ({ time: p.time, position: 'inBar', shape: 'circle', color, size: 0.5 }))
 }
 
 interface Props {
@@ -109,6 +126,8 @@ interface Props {
   unit: string
   /** The tag's decimals, for axis labels (two when unset). Read once, like `unit`. */
   decimals?: number
+  /** How long the tag may go without a sample before that is a gap, on top of its usual spacing (`normalSilenceMs`). */
+  silenceMs?: number
   overlays?: OverlaySeries[]
   annotations?: AnnotationMarker[]
   onAnnotationClick?: (time: number) => void
@@ -123,6 +142,7 @@ export function TvDetailChart({
   crit,
   unit,
   decimals,
+  silenceMs = 0,
   overlays = [],
   annotations = [],
   onAnnotationClick,
@@ -135,6 +155,7 @@ export function TvDetailChart({
   const warnLineRef = useRef<ReturnType<ISeriesApi<'Line'>['createPriceLine']> | null>(null)
   const critLineRef = useRef<ReturnType<ISeriesApi<'Line'>['createPriceLine']> | null>(null)
   const markersPluginRef = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null)
+  const loneRef = useRef<ReturnType<typeof createSeriesMarkers<Time>> | null>(null)
   const drawnRef = useRef<DrawnSpan | null>(null)
   const drawnKeyRef = useRef(resetKey)
   const drawnDataRef = useRef<DataPoint[] | null>(null)
@@ -175,6 +196,8 @@ export function TvDetailChart({
         secondsVisible: true,
         rightOffset: 12,
         barSpacing: 6,
+        // Thousands of points must still fit the width (the default stops at 0.5 px each).
+        minBarSpacing: 0.05,
         fixLeftEdge: false,
         fixRightEdge: false,
       },
@@ -187,6 +210,7 @@ export function TvDetailChart({
       color,
       lineWidth: 2,
       lineType: LineType.Curved,
+      crosshairMarkerBackgroundColor: color,
       lastValueVisible: true,
       priceLineVisible: false,
       title: unit || undefined,
@@ -203,6 +227,7 @@ export function TvDetailChart({
     markersPluginRef.current = createSeriesMarkers(series, [], {
       zOrder: 'top',
     })
+    loneRef.current = createSeriesMarkers<Time>(series, [])
 
     // Threshold lines
     if (warn > 0) {
@@ -252,6 +277,7 @@ export function TvDetailChart({
       bandRef.current = null
       overlayRefs.current = []
       markersPluginRef.current = null
+      loneRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -267,7 +293,8 @@ export function TvDetailChart({
       ? rawData.slice(1)
       : rawData
 
-    const tvData = toTvData(filtered)
+    const drawn = chartSeries(toTvData(filtered), silenceMs)
+    const tvData = drawn.data
 
     const keyChanged = drawnKeyRef.current !== resetKey
     const dataChanged = drawnDataRef.current !== rawData
@@ -276,23 +303,27 @@ export function TvDetailChart({
     const firstDraw = drawnRef.current === null
     const plan = planChartUpdate({ live, keyChanged, dataChanged, drawn: drawnRef.current, next: tvData })
     if (plan.kind === 'none') return
+    series.applyOptions({ lineType: lineTypeOf(drawn, silenceMs) })
     drawnRef.current = tvData.length ? { first: tvData[0].time as number, last: tvData[tvData.length - 1].time as number } : null
 
     if (plan.kind === 'append') {
       // Live update: only the new points, the view stays where the user left it.
       for (const pt of plan.points) series.update(pt)
+      loneRef.current?.setMarkers(loneMarkers(drawn, color))
       if (!userScrolled) chart.timeScale().scrollToRealTime()
       return
     }
     // First load, or data replaced (mode change, history reload).
     series.setData(tvData)
+    loneRef.current?.setMarkers(loneMarkers(drawn, color))
     if (firstDraw || !userScrolled) chart.timeScale().fitContent()
-  }, [rawData, userScrolled, resetKey, live])
+  }, [rawData, userScrolled, resetKey, live, silenceMs, color])
 
   // Min/max band: only history answered with `agg=minmax` carries one
   useEffect(() => {
-    bandRef.current?.setData(bandPoints(rawData))
-  }, [rawData])
+    const band = bandPoints(rawData)
+    bandRef.current?.setData(splitAtGaps(band, gapsAfter(band.map(p => p.time * 1000), silenceMs)))
+  }, [rawData, silenceMs])
 
   // Reset handler
   const handleReset = useCallback(() => {
@@ -316,10 +347,13 @@ export function TvDetailChart({
     })
     overlayRefs.current = overlays.map((ov, i) => {
       const scale = scales[i]
+      const ovColor = toHexColor(ov.color)
+      const drawn = chartSeries(toTvData(ov.data), ov.silenceMs)
       const s = chart.addSeries(LineSeries, {
-        color: toHexColor(ov.color),
+        color: ovColor,
         lineWidth: 1,
-        lineType: LineType.Curved,
+        lineType: lineTypeOf(drawn, ov.silenceMs ?? 0),
+        crosshairMarkerBackgroundColor: ovColor,
         // A scale of its own draws no axis: no label on another unit's axis, the legend shows its value.
         lastValueVisible: scale.side !== 'own',
         priceLineVisible: false,
@@ -328,7 +362,8 @@ export function TvDetailChart({
         priceFormat: unitPriceFormat(ov.unit, ov.decimals),
       })
       if (scale.side === 'own') chart.priceScale(scale.id).applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } })
-      s.setData(toTvData(ov.data))
+      s.setData(drawn.data)
+      if (drawn.lone.length) createSeriesMarkers(s, loneMarkers(drawn, ovColor))
       return s
     })
   }, [overlays, unit])

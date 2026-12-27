@@ -267,6 +267,8 @@ impl Storage {
                 rusqlite::params![device_id, node_id, name, display_name, data_type, now],
             )
             .context("Insert opcua node failed")?;
+            // The node's own id: read before the insert below replaces it with the data source's.
+            let id = conn.last_insert_rowid();
 
             // Auto-create data source for this node
             let source_key = format!("{}:{}", device_name, name);
@@ -287,7 +289,7 @@ impl Storage {
                 ],
             );
 
-            Ok(conn.last_insert_rowid())
+            Ok(id)
         })
         .await
         .context("Task join failed")?

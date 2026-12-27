@@ -115,6 +115,50 @@ async fn test_history_aggregates_modbus_telemetry() {
     assert_eq!(floats(&series["max"]), vec![30.0, 100.0]);
 }
 
+/// The answer only had a start and a mean interval, so charts drew samples on
+/// both sides of an outage at times they were never taken.
+#[tokio::test]
+async fn test_history_carries_the_time_of_every_sample() {
+    let state = seeded_admin_app_state().await;
+    let storage = state.storage.clone();
+    let app = create_router(state);
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    for key in ["level", "unread"] {
+        create_source(
+            &app,
+            &cookie,
+            serde_json::json!({
+                "key": key, "name": key, "source_type": "modbus", "device_id": "tank-1",
+            }),
+        )
+        .await;
+    }
+    // Two samples, a ten minute outage, two more.
+    let first = (crate::timeutil::now_secs() - 900) / 10 * 10;
+    let times = [first, first + 5, first + 605, first + 612];
+    let rows: Vec<(String, i64, String, f64)> = times
+        .iter()
+        .map(|&ts| ("tank-1".to_string(), ts, "level".to_string(), 1.0))
+        .collect();
+    storage.insert_batch(&rows).await.unwrap();
+
+    let ms = |secs: &[i64]| serde_json::json!(secs.iter().map(|t| t * 1000).collect::<Vec<_>>());
+    let body = history(&app, &cookie, "range=30m").await;
+    let series = &body["data"]["level"];
+    assert_eq!(series["times"], ms(&times));
+    // What older clients read is unchanged.
+    assert_eq!(series["start"], first * 1000);
+    assert_eq!(series["interval"], 204_000);
+    assert_eq!(series["count"], 4);
+    assert_eq!(body["data"]["unread"]["times"], serde_json::json!([]));
+
+    // Averages carry the start of each bucket that has data.
+    let body = history(&app, &cookie, "range=30m&agg=minmax").await;
+    let series = &body["data"]["level"];
+    assert_eq!(series["times"], ms(&[first, first + 600, first + 610]));
+    assert_eq!(floats(&series["min"]).len(), 3);
+}
+
 /// SCADA-16 B5: `/history` answered every tag whatever `sensor` said.
 #[tokio::test]
 async fn test_history_filters_by_sensor_and_device() {

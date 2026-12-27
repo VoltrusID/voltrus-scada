@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from './keys'
 import { fetchJson, fetchOk } from './fetch'
+import { currentShift } from '../unixTime'
 
 export interface ShiftHandover {
   id: number
@@ -55,10 +56,15 @@ export function useCreateShiftHandover() {
   })
 }
 
+/** The report of the shift in progress in the browser's time zone. */
 export function useShiftAutoReport() {
   return useQuery({
     queryKey: queryKeys.shiftAutoReport,
-    queryFn: () => fetchJson<ShiftAutoReport>('/api/v1/shift-handover/auto-report'),
+    queryFn: () => {
+      const { shift_date, shift_period, from, to } = currentShift()
+      const sp = new URLSearchParams({ shift_date, shift_period, from: String(from), to: String(to) })
+      return fetchJson<ShiftAutoReport>(`/api/v1/shift-handover/auto-report?${sp}`)
+    },
     staleTime: 15_000,
     refetchInterval: 30_000,
   })

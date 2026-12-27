@@ -15,6 +15,54 @@ pub struct ListShiftHandoversQuery {
     pub shift_period: Option<String>,
 }
 
+/// The shift a report is for, as the client's own clock places it. The server
+/// keeps every time in UTC and has no time zone of its own: which hours are
+/// "morning" is for the client to say. All four or none.
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+pub struct AutoReportQuery {
+    /// The date the shift started on, `YYYY-MM-DD`.
+    pub shift_date: Option<String>,
+    /// `morning`, `afternoon` or `night`.
+    pub shift_period: Option<String>,
+    /// When the shift starts, Unix seconds.
+    pub from: Option<i64>,
+    /// When it ends, Unix seconds (at most 24 hours later).
+    pub to: Option<i64>,
+}
+
+/// The longest window a report covers.
+const MAX_SHIFT_SECS: i64 = 24 * 3600;
+
+impl AutoReportQuery {
+    /// `(date, period, from, to)`: the client's shift, or without one the shift
+    /// in progress on the UTC clock.
+    fn shift(self) -> Result<(String, String, Option<i64>, Option<i64>), String> {
+        match (self.shift_date, self.shift_period, self.from, self.to) {
+            (None, None, None, None) => {
+                let (date, period) = current_shift_period();
+                let (from, to) = shift_time_range(&date, &period);
+                Ok((date, period, from, to))
+            }
+            (Some(date), Some(period), Some(from), Some(to)) => {
+                if shift_time_range(&date, &period).0.is_none() {
+                    return Err(
+                        "shift_date must be YYYY-MM-DD and shift_period morning, afternoon or night"
+                            .to_string(),
+                    );
+                }
+                if !to
+                    .checked_sub(from)
+                    .is_some_and(|secs| (1..=MAX_SHIFT_SECS).contains(&secs))
+                {
+                    return Err("to must be after from, by at most 24 hours".to_string());
+                }
+                Ok((date, period, Some(from), Some(to)))
+            }
+            _ => Err("Give shift_date, shift_period, from and to together, or none".to_string()),
+        }
+    }
+}
+
 // ── Helpers ──
 
 /// The shift in progress at `now` (UTC) as (shift date, period).
@@ -223,17 +271,20 @@ pub async fn get_shift_handover(
 #[utoipa::path(
     get,
     path = "/api/v1/shift-handover/auto-report",
+    params(AutoReportQuery),
     responses(
         (status = 200, body = serde_json::Value),
+        (status = 400),
     ),
     tag = "Shift Handover",
     security(("api_key" = []), ("cookie_auth" = []))
 )]
 pub async fn auto_shift_report(
     State(state): State<AppState>,
+    Query(query): Query<AutoReportQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let (shift_date, shift_period) = current_shift_period();
-    let (from_ts, to_ts) = shift_time_range(&shift_date, &shift_period);
+    let (shift_date, shift_period, from_ts, to_ts) =
+        query.shift().map_err(AppError::bad_request)?;
 
     // Alarms raised during the shift
     let alarms = match (from_ts, to_ts) {

@@ -19,7 +19,7 @@ export class MinMaxBand implements ISeriesPrimitive<Time> {
   private chart: IChartApiBase<Time> | null = null
   private series: ISeriesApi<'Line'> | null = null
   private requestUpdate: (() => void) | null = null
-  private band: BandPoint[] = []
+  private band: BandPoint[][] = []
 
   constructor(private readonly fill: string) {}
 
@@ -35,7 +35,8 @@ export class MinMaxBand implements ISeriesPrimitive<Time> {
     this.requestUpdate = null
   }
 
-  setData(band: BandPoint[]) {
+  /** The band, cut where there is no data. */
+  setData(band: BandPoint[][]) {
     this.band = band
     this.requestUpdate?.()
   }
@@ -46,24 +47,26 @@ export class MinMaxBand implements ISeriesPrimitive<Time> {
       if (!chart || !series || band.length === 0) return
       const timeScale = chart.timeScale()
       target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
-        const top: [number, number][] = []
-        const bottom: [number, number][] = []
-        for (const p of band) {
-          const x = timeScale.timeToCoordinate(p.time as Time)
-          const yHi = series.priceToCoordinate(p.hi)
-          const yLo = series.priceToCoordinate(p.lo)
-          if (x === null || yHi === null || yLo === null) continue
-          top.push([x * hr, yHi * vr])
-          bottom.push([x * hr, yLo * vr])
-        }
-        if (top.length < 2) return
-        context.beginPath()
-        context.moveTo(top[0][0], top[0][1])
-        for (const [x, y] of top) context.lineTo(x, y)
-        for (let i = bottom.length - 1; i >= 0; i--) context.lineTo(bottom[i][0], bottom[i][1])
-        context.closePath()
         context.fillStyle = this.fill
-        context.fill()
+        for (const part of band) {
+          const top: [number, number][] = []
+          const bottom: [number, number][] = []
+          for (const p of part) {
+            const x = timeScale.timeToCoordinate(p.time as Time)
+            const yHi = series.priceToCoordinate(p.hi)
+            const yLo = series.priceToCoordinate(p.lo)
+            if (x === null || yHi === null || yLo === null) continue
+            top.push([x * hr, yHi * vr])
+            bottom.push([x * hr, yLo * vr])
+          }
+          if (top.length < 2) continue
+          context.beginPath()
+          context.moveTo(top[0][0], top[0][1])
+          for (const [x, y] of top) context.lineTo(x, y)
+          for (let i = bottom.length - 1; i >= 0; i--) context.lineTo(bottom[i][0], bottom[i][1])
+          context.closePath()
+          context.fill()
+        }
       })
     },
   }

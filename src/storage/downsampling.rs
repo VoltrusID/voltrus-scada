@@ -225,6 +225,29 @@ impl Storage {
         .context("Task join failed")?
     }
 
+    /// Which of `tags` (device id and metric) have no stored sample of any age.
+    pub async fn tags_without_history(
+        &self,
+        tags: Vec<(String, String)>,
+    ) -> Result<std::collections::HashSet<(String, String)>> {
+        if tags.is_empty() {
+            return Ok(Default::default());
+        }
+        let storage = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let conn = storage.lock_conn();
+            let mut out = std::collections::HashSet::new();
+            for tag in tags {
+                if !historian::has_history(&conn, &tag.0, &tag.1)? {
+                    out.insert(tag);
+                }
+            }
+            Ok(out)
+        })
+        .await
+        .context("Task join failed")?
+    }
+
     /// Every full-resolution sample of a device in `[from, to]`, for exports:
     /// `(timestamp, metric, value)` ascending. Fails when the range holds more
     /// than `max_samples` rather than returning a short answer.

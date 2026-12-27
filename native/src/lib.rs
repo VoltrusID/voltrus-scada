@@ -17,6 +17,7 @@
 //!   for import (a port of the web client's `deviceFileImport.ts`).
 //! - [`tls`]: the certificates trusted for `https://` and `wss://` (the
 //!   system's store, webpki roots, an optional `ca_file`).
+//! - [`gaps`]: where a tag's history has no data, so charts leave it open.
 //! - [`zone`]: the operator's time zone with its daylight-saving rules, for
 //!   showing and reading local times.
 //! - [`mimic`]: HMI mimic screens: the server's SCADA rows, the editable
@@ -60,6 +61,7 @@ pub fn version_line() -> String {
 pub mod connect;
 pub mod designer;
 pub mod device_file;
+pub mod gaps;
 pub mod kb;
 pub mod mimic;
 pub mod perf;

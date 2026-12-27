@@ -227,6 +227,8 @@ impl Storage {
                 rusqlite::params![device_id, tag_address, name, display_name, data_type, scaling, now],
             )
             .context("Insert s7 tag failed")?;
+            // The tag's own id: read before the insert below replaces it with the data source's.
+            let id = conn.last_insert_rowid();
 
             let source_key = format!("s7_{}:{}", device_name, name);
             let ds_name = if display_name.is_empty() {
@@ -246,7 +248,7 @@ impl Storage {
                 ],
             );
 
-            Ok(conn.last_insert_rowid())
+            Ok(id)
         })
         .await
         .context("Task join failed")?

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use gpui::SharedString;
 use voltrus_scada_native::api::{DataSource, HistorySeries};
+use voltrus_scada_native::gaps;
 use voltrus_scada_native::ws_types::TagUpdateEntry;
 use vt_ui::chart::{History, Summary};
 
@@ -254,6 +255,13 @@ impl Tag {
     /// The newest sample, `(Unix ms, value)`.
     pub fn latest(&self) -> Option<(f64, f64)> {
         self.samples.back().copied()
+    }
+
+    /// When the oldest of the newest `count` samples was taken.
+    pub fn since_newest(&self, count: usize) -> Option<f64> {
+        self.samples
+            .get(self.samples.len().saturating_sub(count))
+            .map(|(at, _)| *at)
     }
 
     /// How many samples are kept.
@@ -592,7 +600,8 @@ impl Store {
     /// Load server history, replacing what each tag had over the stretch
     /// the history covers; samples before and after it stay, so a short
     /// fetch for every tag and a trended tag's longer one each fill their
-    /// own stretch. A tag the server has no samples for keeps its own. The
+    /// own stretch. Where the server stored nothing for longer than usual a
+    /// `NaN` breaks the line. A tag the server has no samples for keeps its own. The
     /// history is keyed by data source id (`/history?keyed_by=id`), so tags
     /// sharing a key each get their own.
     pub fn backfill(&mut self, series: &HashMap<String, HistorySeries>) {
@@ -609,7 +618,10 @@ impl Store {
             #[allow(clippy::cast_precision_loss)]
             let (first_bucket, last_bucket) = (first_bucket as f64, last_bucket as f64);
             #[allow(clippy::cast_precision_loss)]
-            let buckets = series.samples().map(|(at_ms, value)| (at_ms as f64, value));
+            let mut buckets: Vec<(f64, f64)> = series
+                .samples()
+                .map(|(at_ms, value)| (at_ms as f64, value))
+                .collect();
             let from = tag
                 .samples
                 .partition_point(|(at_ms, _)| *at_ms < first_bucket);
@@ -617,8 +629,13 @@ impl Store {
                 .samples
                 .partition_point(|(at_ms, _)| *at_ms <= last_bucket);
             let after: Vec<(f64, f64)> = tag.samples.drain(from..).skip(to - from).collect();
+            // With the first live samples, so an outage right before them shows.
+            let seam = after.len().min(2);
+            buckets.extend_from_slice(&after[..seam]);
+            let silence = gaps::normal_silence_ms(&tag.info.source_type, &tag.info.source_config);
+            let buckets = gaps::with_breaks(&buckets, silence).unwrap_or(buckets);
             tag.samples.extend(buckets);
-            tag.samples.extend(after);
+            tag.samples.extend(&after[seam..]);
             if let Some(&(newest, _)) = tag.samples.back() {
                 let oldest = newest - tag.keep_ms();
                 let older = tag.samples.partition_point(|(at, _)| *at < oldest);
@@ -869,12 +886,43 @@ mod tests {
                 values: vec![1.0, 2.0],
                 start: 50_000,
                 interval: 10_000,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);
         let tag = &store.tags[0];
-        assert_eq!(tag.samples.len(), 3);
         assert_eq!(tag.latest(), Some((100_000.0, 9.0)));
+        // 40 s without a sample in a series of one per 10 s: the line breaks.
+        let times: Vec<f64> = tag.samples().map(|(at, _)| at).collect();
+        assert_eq!(times, [50_000.0, 60_000.0, 80_000.0, 100_000.0]);
+        assert!(tag.samples[2].1.is_nan());
+    }
+
+    #[test]
+    fn an_outage_in_the_history_breaks_the_line_once() {
+        let mut store = Store::default();
+        let mut on_change = info_with(2, "b");
+        on_change.source_type = "opcua".into();
+        store.replace(vec![info_with(1, "a"), on_change]);
+        store.keep_long(&BTreeSet::from([1]));
+        let series = HistorySeries {
+            values: vec![1.0, 2.0, 3.0, 4.0, 5.0],
+            times: vec![10_000, 20_000, 30_000, 630_000, 640_000],
+            ..Default::default()
+        };
+        let answer = HashMap::from([("1".to_string(), series.clone()), ("2".to_string(), series)]);
+        // The same answer twice, as after a reconnect.
+        store.backfill(&answer);
+        store.backfill(&answer);
+        let breaks = |tag: &Tag| tag.samples().filter(|(_, value)| value.is_nan()).count();
+        assert_eq!(breaks(&store.tags[0]), 1);
+        assert_eq!(
+            store.tags[0].chart().len(),
+            6,
+            "the Trends chart has it too"
+        );
+        assert_eq!(store.tags[0].summary(0.0).map(|all| all.count), Some(5));
+        assert_eq!(breaks(&store.tags[1]), 0, "silence is normal for this one");
     }
 
     #[test]
@@ -885,6 +933,7 @@ mod tests {
             values: vec![value],
             start: 50_000,
             interval: 10_000,
+            ..Default::default()
         };
         store.backfill(&HashMap::from([
             ("1".to_string(), series(49.9)),
@@ -979,6 +1028,7 @@ mod tests {
                 values: vec![5.0; 180],
                 start,
                 interval,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);
@@ -1016,6 +1066,7 @@ mod tests {
                 values: vec![1.0, 2.0, 3.0],
                 start: 81_000,
                 interval: 10_000,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);
@@ -1078,6 +1129,7 @@ mod tests {
                     values,
                     start,
                     interval: 60_000,
+                    ..Default::default()
                 },
             )])
         };
@@ -1266,6 +1318,7 @@ mod tests {
                 values: vec![1.0],
                 start: 100_000,
                 interval: 10_000,
+                ..Default::default()
             },
         )]);
         store.backfill(&series);

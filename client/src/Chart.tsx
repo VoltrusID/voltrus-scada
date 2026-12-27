@@ -3,6 +3,8 @@ import { safeMinMax, toHexColor, themeColor } from './styles';
 import { useCanvasSize } from './hooks/useCanvasSize';
 import { useInView } from './hooks/useInView';
 import { gaugeBands } from './gaugeMath';
+import { gapsAfter, splitAtGaps } from './trendGaps';
+import type { DataPoint } from './types';
 import { sparklineAxis } from './sparklineAxis';
 
 /** Size the backing store only when it changed: assigning width reallocates and clears the canvas. */
@@ -60,7 +62,7 @@ function cancelSparkline(ref: DrawRef) {
   pendingDraws.delete(ref);
 }
 
-function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated, stale }: { data: number[]; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean; stale?: boolean }) {
+function SparklineChart({ points, silenceMs, color: rawColor, warn, crit, min, max, simulated, stale }: { points: DataPoint[]; silenceMs?: number; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean; stale?: boolean }) {
   const color = toHexColor(rawColor.replace(/"/g, ''));
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -73,7 +75,7 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
   const draw = () => {
     const cv = canvasRef.current;
     // Off-screen cards skip the redraw; scrolling one into view draws the latest data.
-    if (!cv || data.length < 2 || !inView) return;
+    if (!cv || points.length < 2 || !inView) return;
     const ctx = cv.getContext('2d')!
     const { width: W, height: H, dpr } = size
     if (W <= 0 || H <= 0) return
@@ -83,9 +85,10 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
     ctx.clearRect(0, 0, W, H);
     ctx.strokeStyle = '#1a1a1e'; ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) { const y = pT + (cH / 4) * i; ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(W - pR, y); ctx.stroke(); }
-    const [rawMin, rawMax] = safeMinMax(data);
+    const [rawMin, rawMax] = safeMinMax(points.map(p => p.value));
     const { yMin, yMax, decimals: axisDp } = sparklineAxis(rawMin, rawMax, min, max);
-    const toX = (i: number) => pL + (i / (data.length - 1)) * cW;
+    const t0 = points[0].ts, span = points[points.length - 1].ts - t0 || 1;
+    const toX = (ts: number) => pL + ((ts - t0) / span) * cW;
     const toY = (v: number) => pT + cH - ((v - yMin) / (yMax - yMin)) * cH;
     ctx.fillStyle = themeColor('--text-muted', '#85858e'); ctx.font = "10px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right';
     for (let i = 0; i <= 4; i++) { const v = yMin + ((yMax - yMin) / 4) * (4 - i); ctx.fillText(v.toFixed(axisDp), pL - 6, pT + (cH / 4) * i + 3); }
@@ -94,16 +97,20 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
     if (crit >= yMin && crit <= yMax) { ctx.strokeStyle = 'rgba(239,68,68,0.3)'; ctx.beginPath(); ctx.moveTo(pL, toY(crit)); ctx.lineTo(W - pR, toY(crit)); ctx.stroke(); }
     ctx.setLineDash([]);
     if (simulated) ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    for (let i = 0; i < data.length; i++) { const x = toX(i), y = toY(data[i]); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
-    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-    const lx = toX(data.length - 1), fx = toX(0);
-    ctx.lineTo(lx, pT + cH); ctx.lineTo(fx, pT + cH); ctx.closePath();
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     const g = ctx.createLinearGradient(0, pT, 0, pT + cH); g.addColorStop(0, color + '30'); g.addColorStop(1, color + '00');
-    ctx.fillStyle = g; ctx.fill();
+    ctx.fillStyle = g;
+    // One stroke per stretch with data: a gap stays open. A sample on its own is a dot (round caps).
+    for (const part of splitAtGaps(points, gapsAfter(points.map(p => p.ts), silenceMs))) {
+      const fx = toX(part[0].ts), ex = toX(part[part.length - 1].ts);
+      ctx.beginPath(); ctx.moveTo(fx, toY(part[0].value));
+      for (const p of part) ctx.lineTo(toX(p.ts), toY(p.value));
+      ctx.stroke();
+      ctx.lineTo(ex, pT + cH); ctx.lineTo(fx, pT + cH); ctx.closePath(); ctx.fill();
+    }
     // The dot and figure mark the current value: none while there is no reading.
     if (stale) return;
-    const lv = data[data.length - 1], cy = toY(lv);
+    const last = points[points.length - 1], lx = toX(last.ts), lv = last.value, cy = toY(lv);
     ctx.beginPath(); ctx.arc(lx, cy, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
     ctx.beginPath(); ctx.arc(lx, cy, 7, 0, Math.PI * 2); ctx.strokeStyle = color + '40'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = color; ctx.font = "bold 11px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right'; ctx.fillText(lv.toFixed(axisDp), W - pR - 2, cy - 8);
@@ -111,7 +118,7 @@ function SparklineChart({ data, color: rawColor, warn, crit, min, max, simulated
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const lastDrawRef = useRef(0);
-  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [data, color, warn, crit, min, max, size, simulated, stale, inView]);
+  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [points, silenceMs, color, warn, crit, min, max, size, simulated, stale, inView]);
   useEffect(() => () => cancelSparkline(drawRef), []);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
@@ -281,7 +288,9 @@ const TextCard = lazy(() => import('./TextCard').then(m => ({ default: m.TextCar
 
 export interface ChartProps {
   chartType: string;
-  data: number[];
+  data: DataPoint[];
+  /** See `normalSilenceMs`: a sparkline is left open where the tag has no data. */
+  silenceMs?: number;
   /** The number to show; null when there is no reading. Left out: the last point of `data`. */
   value?: number | null;
   /** Colour of a value that is not normal (valueStyle.ts); left out: the tag's own. */
@@ -298,9 +307,9 @@ export interface ChartProps {
   simulated?: boolean;
 }
 
-export function Chart({ chartType, data: rawData, value: given, valueColor, color, warn, crit, min, max, decimals, unit, imageUrl, textContent, simulated }: ChartProps) {
-  const data = rawData.filter(v => v != null && !Number.isNaN(v));
-  const value = given !== undefined ? given : data.length > 0 ? data[data.length - 1] : null;
+export function Chart({ chartType, data: rawData, silenceMs, value: given, valueColor, color, warn, crit, min, max, decimals, unit, imageUrl, textContent, simulated }: ChartProps) {
+  const data = rawData.filter(p => p.value != null && !Number.isNaN(p.value));
+  const value = given !== undefined ? given : data.length > 0 ? data[data.length - 1].value : null;
 
   switch (chartType) {
     case 'bignumber':
@@ -312,6 +321,6 @@ export function Chart({ chartType, data: rawData, value: given, valueColor, colo
     case 'text':
       return <Suspense fallback={null}><TextCard text={textContent || ''} /></Suspense>;
     default:
-      return <SparklineChart data={data} color={color} warn={warn} crit={crit} min={min} max={max} simulated={simulated} stale={given === null} />;
+      return <SparklineChart points={data} silenceMs={silenceMs} color={color} warn={warn} crit={crit} min={min} max={max} simulated={simulated} stale={given === null} />;
   }
 }

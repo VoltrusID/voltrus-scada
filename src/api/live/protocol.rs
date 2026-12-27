@@ -100,7 +100,27 @@ pub fn tag_meta(ds: &crate::models::DataSource) -> Value {
         "min": serde_json::Number::from_f64(ds.min_val).map_or(Value::Null, Value::Number),
         "max": serde_json::Number::from_f64(ds.max_val).map_or(Value::Null, Value::Number),
         "limits": limits_json(&crate::alarm_eval::Thresholds::of(ds)),
+        "history_silence_ms": history_silence_ms(ds),
     })
+}
+
+/// The longest stretch without stored samples that is normal for a tag: 0 when
+/// every reading is stored, the heartbeat of a history deadband, `null` when
+/// silence says nothing (stored on change only). A trend leaves a longer one
+/// open. The web client (`trendGaps.ts`) and the console (`gaps.rs`) use the
+/// same rule.
+fn history_silence_ms(ds: &crate::models::DataSource) -> Option<u64> {
+    let config: Value = serde_json::from_str(&ds.source_config).unwrap_or_default();
+    let band = config["history_deadband"]
+        .as_f64()
+        .filter(|band| *band >= 0.0);
+    if band.is_some() {
+        return config["history_max_interval_secs"]
+            .as_u64()
+            .filter(|secs| *secs > 0)
+            .map(|secs| secs.saturating_mul(1000));
+    }
+    (!matches!(ds.source_type.as_str(), "opcua" | "iec104" | "internal")).then_some(0)
 }
 
 /// The alarm limits a page draws the normal band from: `high_warn`,

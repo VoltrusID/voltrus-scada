@@ -3,6 +3,7 @@ import { useAnalyticsAggregate, useAnalyticsCompare } from './queries/analytics'
 import { useModbusDevices } from './queries/modbus';
 import { btnStyle } from './styles';
 import { comparePeriods } from './analyticsCompare';
+import { csvField } from './csv';
 
 const RANGES: { label: string; seconds: number }[] = [
   { label: '1h', seconds: 3600 },
@@ -32,7 +33,7 @@ function fmtTs(ts: number) {
 function exportCsv(data: [number, { min: number; max: number; avg: number; count: number }][], metric: string) {
   const header = 'timestamp,min,max,avg,count,metric\n';
   const rows = data.map(([ts, m]) =>
-    `${ts},${m.min},${m.max},${m.avg},${m.count},${metric}`
+    `${ts},${m.min},${m.max},${m.avg},${m.count},${csvField(metric)}`
   ).join('\n');
   const blob = new Blob([header + rows], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);

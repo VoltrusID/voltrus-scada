@@ -77,6 +77,58 @@ page is where such changes are written down. Newest release first.
   tag's base value as `NORMAL`.
 * The trend chart on that page labels its time axis in the browser's time
   zone (it was UTC). Editing a note no longer moves it by the UTC offset.
+* **History charts show samples at the time they were taken.** Trends drew the
+  samples of a range evenly spaced between the first and the last one, so
+  after an outage every point sat at the wrong time and the line ran across the
+  outage. Points are now at their own times and the line is open where
+  there is no data. Tags stored only on change (OPC UA, IEC 104, a deadband) are
+  drawn as steps. `GET /api/v1/history` has a new `times` array per
+  series for this (Unix ms of each value); everything else in the answer is
+  unchanged. **Action** for programs that compute a time as
+  `start + i * interval`: read `times[i]` instead.
+* **CSV exports keep their columns when a name has a comma.** The telemetry
+  export (`GET /api/v1/data/export?format=csv`), the BI query, scheduled egress
+  files, the security event export and both analytics exports wrote names as they
+  are. A name with a comma, quote or line break is now quoted. In these files, the
+  audit log and the NIS2 asset export, a text that starts with `=`, `+`, `-` or
+  `@` gets a leading `'` so a spreadsheet does not run it as a formula; numbers
+  are left alone. **Action** only for programs that split such lines at every
+  comma: use a CSV reader.
+* New shift handover and maintenance entries start on today's date in the
+  browser's time zone. They used the UTC date, which is yesterday until 07:00
+  in Jakarta. Dates of entries saved before are not changed.
+* **The automatic shift report follows the time zone of the computer that shows
+  it.** Morning, afternoon and night (06-14, 14-22, 22-06) were counted in UTC, so
+  in Jakarta a "morning" report covered 13:00-21:00. The web client and the
+  native console now work out the shift on their own clock and ask the server
+  for it; the server still stores and compares UTC only. A new handover entry
+  starts on the shift in progress, and after midnight a night entry has the date
+  the shift started on. Entries saved before are not changed. Upgrade
+  the native console too: an older one still shows the UTC shift. **Action** for
+  scripts: `GET /api/v1/shift-handover/auto-report` without parameters is still
+  the UTC shift; send `shift_date`, `shift_period`, `from` and `to` (Unix
+  seconds) for another one.
+* **More charts leave outages open.** The native console's trends, tag chart and
+  sparklines and `<vt-trend>` on custom pages no longer draw a line across a
+  stretch without data. The multi-tag trend widget draws every tag at its own
+  sample times on one time axis, and starts with history instead of empty.
+* The history archive (`retention` with `archive: true`) puts a leading `'` before
+  a device or tag name that starts with `=`, `+`, `-` or `@`, like the other CSV files.
+* Adding a Siemens S7 or EtherNet/IP tag or an OPC UA node through the API
+  answers the `id` that `DELETE .../tags/{id}` (or `/nodes/{id}`) takes. It was
+  the id of the data source made with it. **Action** for scripts that used the
+  answer as a data source id: find the data source by its key instead
+  (`GET /api/v1/data-sources`).
+* **Tags of a simulated type that get real values have their real history.** A
+  tag made through the API or MCP without a type is a `random_walk`. When
+  values were pushed for it, the screen showed them but its trend and CSV
+  were made up. They now hold the stored samples, and are empty for a range
+  without any. Simulated tags for which nothing was ever stored are
+  unchanged. **Action:** discard CSV files of such tags exported before, and
+  give the tags the type `api`, so they never show a simulated value while
+  their source is silent.
+  Its live value reads offline, no longer simulated, once its device goes
+  offline.
 * **Voltrus PLC tags show the PLC's values.** A tag added to a Voltrus PLC
   device was saved under the device's name while its readings are kept under
   the device's id, so it never found them: it showed 0.00 as a normal value,

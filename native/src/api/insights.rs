@@ -483,6 +483,7 @@ pub fn drill(start: i64, interval: i64) -> Option<(i64, i64, i64)> {
 
 /// The buckets as the web client's CSV export writes them.
 pub fn buckets_csv(buckets: &[Bucket], metric: &str) -> String {
+    let metric = crate::tag_api::csv_field(metric);
     let mut out = String::from("timestamp,min,max,avg,count,metric\n");
     for (at, bucket) in buckets {
         out.push_str(&format!(
@@ -820,6 +821,7 @@ mod tests {
             buckets_csv(&buckets[..1], "ac_power"),
             "timestamp,min,max,avg,count,metric\n1761386400,10,30,20,3,ac_power\n"
         );
+        assert!(buckets_csv(&buckets[..1], "a,b").ends_with(",3,\"a,b\"\n"));
 
         // analytics::ComparisonResult.
         let compared: ComparisonResult = serde_json::from_str(

@@ -46,8 +46,10 @@ class HistorySeries:
 
     values: List[float] = field(default_factory=list)
     start: int = 0  # unix ms
-    interval: int = 0  # ms between points
+    interval: int = 0  # mean ms between points, which may be uneven: see times
     count: int = 0
+    # unix ms of each value; empty from servers up to v0.74.5
+    times: List[int] = field(default_factory=list)
 
 
 @dataclass

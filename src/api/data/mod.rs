@@ -1,4 +1,4 @@
-mod csv;
+pub(crate) mod csv;
 mod evaluate;
 mod handlers;
 mod helpers;

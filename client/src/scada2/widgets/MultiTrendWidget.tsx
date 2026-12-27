@@ -1,15 +1,17 @@
 import React, { useRef, useEffect } from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { useChartDataMap } from '../../store/dashboardStore'
+import { gapsAfter, normalSilenceMs, splitAtGaps } from '../../trendGaps'
+import { sharedWindow } from '../../trend/trendModel'
 
 const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
-  const { instance, sensors, currentValues } = props
+  const { instance, sensors } = props
   const config = instance.config ?? {}
   const maxTags = config.maxTags ?? 4
   const pointsCount = config.pointsCount ?? 60
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const bufferRef = useRef<Map<string, number[]>>(new Map())
 
   const boundSensors = instance.sensorIds.length > 0
     ? sensors.filter(s => instance.sensorIds.includes(s.id))
@@ -21,20 +23,8 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
 
   const palette = ['var(--cyan)', 'var(--ok)', 'var(--warn)', '#8b5cf6', '#f97316']
 
-  useEffect(() => {
-    for (const sensor of displaySensors) {
-      const d = currentValues[String(sensor.id)]
-      if (d?.value !== undefined) {
-        let buf = bufferRef.current.get(sensor.key)
-        if (!buf) {
-          buf = []
-          bufferRef.current.set(sensor.key, buf)
-        }
-        buf.push(d.value)
-        if (buf.length > pointsCount) buf.shift()
-      }
-    }
-  }, [currentValues, displaySensors, pointsCount])
+  // The store keeps each tag's live series with its sample times, backfilled from history on load.
+  const chartData = useChartDataMap(displaySensors.map(s => s.id))
 
   const resolveColor = (color: string): string => {
     if (color.startsWith('var(')) {
@@ -71,11 +61,14 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
     const plotW = w - pad.left - pad.right
     const plotH = h - pad.top - pad.bottom
 
+    // One time axis for all tags, so what happened together is drawn together.
+    const { t0, t1, series } = sharedWindow(chartData, pointsCount)
+    const span = t1 - t0 || 1
+
     let yMin = Infinity
     let yMax = -Infinity
-    for (const sensor of displaySensors) {
-      const buf = bufferRef.current.get(sensor.key) ?? []
-      for (const v of buf) {
+    for (const points of series) {
+      for (const { value: v } of points) {
         if (v < yMin) yMin = v
         if (v > yMax) yMax = v
       }
@@ -128,8 +121,9 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
     const drawSmoothLine = (pts: { x: number; y: number }[]) => {
       ctx.beginPath()
       ctx.moveTo(pts[0].x, pts[0].y)
-      if (pts.length === 2) {
-        ctx.lineTo(pts[1].x, pts[1].y)
+      if (pts.length <= 2) {
+        // A sample on its own is a dot (round caps).
+        ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
         return
       }
       for (let i = 0; i < pts.length - 1; i++) {
@@ -138,9 +132,10 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
         const p2 = pts[i + 1]
         const p3 = pts[Math.min(pts.length - 1, i + 2)]
         const tension = 0.3
-        const cp1x = p1.x + (p2.x - p0.x) * tension
+        // Kept between the two points: with uneven times the curve would loop back.
+        const cp1x = Math.min(p2.x, p1.x + (p2.x - p0.x) * tension)
         const cp1y = p1.y + (p2.y - p0.y) * tension
-        const cp2x = p2.x - (p3.x - p1.x) * tension
+        const cp2x = Math.max(p1.x, p2.x - (p3.x - p1.x) * tension)
         const cp2y = p2.y - (p3.y - p1.y) * tension
         ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y)
       }
@@ -148,33 +143,38 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
 
     for (let si = 0; si < displaySensors.length; si++) {
       const sensor = displaySensors[si]
-      const buf = bufferRef.current.get(sensor.key) ?? []
+      const buf = series[si]
       if (buf.length < 2) continue
 
       const color = resolveColor(palette[si % palette.length])
 
-      const points = buf.map((v, i) => ({
-        x: pad.left + (i / (buf.length - 1)) * plotW,
-        y: pad.top + plotH - ((v - yMin) / totalRange) * plotH,
+      const points = buf.map(p => ({
+        x: pad.left + ((p.ts - t0) / span) * plotW,
+        y: pad.top + plotH - ((p.value - yMin) / totalRange) * plotH,
       }))
+      // Left open where the tag has no data.
+      const parts = splitAtGaps(points, gapsAfter(buf.map(p => p.ts), normalSilenceMs(sensor)))
 
       // Gradient fill
       const gradient = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH)
       gradient.addColorStop(0, color + '20')
       gradient.addColorStop(1, color + '03')
 
-      drawSmoothLine(points)
-      ctx.lineTo(points[points.length - 1].x, pad.top + plotH)
-      ctx.lineTo(points[0].x, pad.top + plotH)
-      ctx.closePath()
       ctx.fillStyle = gradient
-      ctx.fill()
-
-      drawSmoothLine(points)
       ctx.strokeStyle = color
       ctx.lineWidth = 1.5
       ctx.lineJoin = 'round'
-      ctx.stroke()
+      ctx.lineCap = 'round'
+      for (const part of parts) {
+        drawSmoothLine(part)
+        ctx.lineTo(part[part.length - 1].x, pad.top + plotH)
+        ctx.lineTo(part[0].x, pad.top + plotH)
+        ctx.closePath()
+        ctx.fill()
+
+        drawSmoothLine(part)
+        ctx.stroke()
+      }
 
       const last = points[points.length - 1]
       ctx.beginPath()
@@ -204,7 +204,7 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
       ctx.fillText(name, legendX, legendY)
       legendX += ctx.measureText(name).width + 12
     }
-  }, [currentValues, displaySensors, pointsCount])
+  }, [chartData, displaySensors, pointsCount])
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>

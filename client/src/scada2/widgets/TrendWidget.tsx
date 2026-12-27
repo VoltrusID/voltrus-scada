@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react'
-import { useChartValues } from '../../store/dashboardStore'
+import { gapsAfter, normalSilenceMs, splitAtGaps } from '../../trendGaps'
+import { useChartData } from '../../store/dashboardStore'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
 
@@ -11,7 +12,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // The store keeps the live series per tag, backfilled from history on load, so trends start full.
-  const series = useChartValues(instance.sensorId ?? '', 'live')
+  const series = useChartData(instance.sensorId ?? '', 'live')
 
   const resolveColor = (color: string): string => {
     if (color.startsWith('var(')) {
@@ -65,7 +66,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     } else {
       yMin = Infinity
       yMax = -Infinity
-      for (const v of buf) {
+      for (const { value: v } of buf) {
         if (v < yMin) yMin = v
         if (v > yMax) yMax = v
       }
@@ -122,10 +123,14 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     }
 
     // Map data points to canvas coordinates
-    const points = buf.map((v, i) => ({
-      x: pad.left + (i / (buf.length - 1)) * plotW,
-      y: pad.top + plotH - ((v - yMin) / totalRange) * plotH,
+    const t0 = buf[0].ts
+    const span = buf[buf.length - 1].ts - t0 || 1
+    const points = buf.map(p => ({
+      x: pad.left + ((p.ts - t0) / span) * plotW,
+      y: pad.top + plotH - ((p.value - yMin) / totalRange) * plotH,
     }))
+    // Left open where the tag has no data.
+    const parts = splitAtGaps(points, gapsAfter(buf.map(p => p.ts), sensor ? normalSilenceMs(sensor) : 0))
 
     // Gradient fill under line
     const gradient = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH)
@@ -136,8 +141,9 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     const drawSmoothLine = (pts: { x: number; y: number }[]) => {
       ctx.beginPath()
       ctx.moveTo(pts[0].x, pts[0].y)
-      if (pts.length === 2) {
-        ctx.lineTo(pts[1].x, pts[1].y)
+      if (pts.length <= 2) {
+        // A sample on its own is a dot (round caps).
+        ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y)
         return
       }
       for (let i = 0; i < pts.length - 1; i++) {
@@ -146,28 +152,31 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
         const p2 = pts[i + 1]
         const p3 = pts[Math.min(pts.length - 1, i + 2)]
         const tension = 0.3
-        const cp1x = p1.x + (p2.x - p0.x) * tension
+        // Kept between the two points: with uneven times the curve would loop back.
+        const cp1x = Math.min(p2.x, p1.x + (p2.x - p0.x) * tension)
         const cp1y = p1.y + (p2.y - p0.y) * tension
-        const cp2x = p2.x - (p3.x - p1.x) * tension
+        const cp2x = Math.max(p1.x, p2.x - (p3.x - p1.x) * tension)
         const cp2y = p2.y - (p3.y - p1.y) * tension
         ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y)
       }
     }
 
-    // Fill area
-    drawSmoothLine(points)
-    ctx.lineTo(points[points.length - 1].x, pad.top + plotH)
-    ctx.lineTo(points[0].x, pad.top + plotH)
-    ctx.closePath()
     ctx.fillStyle = gradient
-    ctx.fill()
-
-    // Draw line
-    drawSmoothLine(points)
     ctx.strokeStyle = resolvedLineColor
     ctx.lineWidth = 1.5
     ctx.lineJoin = 'round'
-    ctx.stroke()
+    ctx.lineCap = 'round'
+    for (const part of parts) {
+      // Fill area
+      drawSmoothLine(part)
+      ctx.lineTo(part[part.length - 1].x, pad.top + plotH)
+      ctx.lineTo(part[0].x, pad.top + plotH)
+      ctx.closePath()
+      ctx.fill()
+      // Draw line
+      drawSmoothLine(part)
+      ctx.stroke()
+    }
 
     // Current value dot
     const last = points[points.length - 1]
@@ -182,7 +191,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     ctx.stroke()
 
     // Current value label (top-right)
-    const currentVal = buf[buf.length - 1]
+    const currentVal = buf[buf.length - 1].value
     const decimals = sensor?.decimals ?? 1
     const unit = sensor?.unit ?? ''
     const valText = `${currentVal.toFixed(decimals)}${unit ? ' ' + unit : ''}`
