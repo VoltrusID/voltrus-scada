@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useAnnotations, useCreateAnnotation, useUpdateAnnotation, useDeleteAnnotation } from './queries'
 import type { Annotation } from './queries'
 import { btnStyle, inputStyle, labelStyle, labelTextStyle } from './styles'
+import { toLocalDatetime } from './unixTime'
 
 function formatTimestamp(epoch: number): string {
   return new Date(epoch * 1000).toLocaleString('en-US', {
@@ -132,7 +133,7 @@ export function AnnotationPanel({ onClose, embedded }: Props) {
     setEditForm({
       tag_id: ann.tag_id,
       annotation_text: ann.annotation_text,
-      data_timestamp: new Date(ann.data_timestamp * 1000).toISOString().slice(0, 16),
+      data_timestamp: toLocalDatetime(ann.data_timestamp * 1000),
     })
   }
 

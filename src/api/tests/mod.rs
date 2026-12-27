@@ -13,6 +13,7 @@ mod command_device;
 mod compliance_hooks;
 mod config_snapshots;
 mod cookie_secure;
+mod csv_export;
 mod csv_import;
 mod data_sources;
 mod design_history;
