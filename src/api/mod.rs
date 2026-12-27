@@ -275,7 +275,8 @@ pub fn check_poll_interval(interval_ms: u64) -> Result<(), AppError> {
 
 /// Refuse a device name that would give its tags the same data source key
 /// as another device's tags: S7 tags are keyed `s7_<device>:<tag>`, OPC UA and
-/// EtherNet/IP tags both `<device>:<tag>`. Alarm state and notifications are
+/// EtherNet/IP tags both `<device>:<tag>`, Voltrus PLC tags
+/// `voltrus_plc_<device>:<variable>`. Alarm state and notifications are
 /// keyed by that key, so two such devices would share them. `own` is the
 /// protocol and id of the device being renamed.
 #[allow(unused_variables, unused_mut)]
@@ -304,6 +305,11 @@ pub(crate) async fn check_device_name_free(
             taken.push(("enip", d.id, d.name));
         }
     }
+    if protocol == "voltrus-plc" {
+        for d in storage.list_voltrus_plc_devices().await? {
+            taken.push(("voltrus-plc", d.id, d.name));
+        }
+    }
     let clash = taken
         .iter()
         .find(|(p, id, n)| n == name && !(*p == protocol && Some(*id) == own));
@@ -314,6 +320,7 @@ pub(crate) async fn check_device_name_free(
             match *p {
                 "s7" => "S7",
                 "opcua" => "OPC UA",
+                "voltrus-plc" => "Voltrus PLC",
                 _ => "EtherNet/IP",
             }
         ))),

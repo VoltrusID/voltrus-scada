@@ -36,6 +36,37 @@ fn u64_field(cfg: &Value, names: &[&str]) -> Option<u64> {
         .find_map(|n| cfg.get(*n).and_then(Value::as_u64))
 }
 
+/// The PLC variable a Voltrus PLC tag reads: the one its `source_config`
+/// records (`storage::schema::voltrus_plc_refs`), else the one variable of
+/// the device its key names.
+pub(super) fn voltrus_plc_variable(
+    key: &str,
+    device_id: &str,
+    source_config: &str,
+    tags: &[crate::models::VoltrusPlcTag],
+) -> Result<String, String> {
+    let has = |name: &str| tags.iter().any(|t| t.variable_name == name);
+    if let Some(variable) = str_field(&config(source_config), &["variable"]) {
+        return if has(variable) {
+            Ok(variable.to_string())
+        } else {
+            Err(format!(
+                "Variable '{variable}' is no longer a tag of its Voltrus PLC"
+            ))
+        };
+    }
+    let bare = key
+        .strip_prefix(device_id)
+        .and_then(|k| k.strip_prefix('.'))
+        .unwrap_or(key);
+    [Some(bare), bare.split_once(':').map(|(_, v)| v)]
+        .into_iter()
+        .flatten()
+        .find(|name| has(name))
+        .map(str::to_string)
+        .ok_or_else(|| format!("Tag '{key}' names no variable of its Voltrus PLC"))
+}
+
 /// The names a tag may give its point by: the key itself, the key without a
 /// `<device>.` prefix (how the cache names metrics) and the part after a
 /// `<device>:` prefix (how protocol tags auto-create their data sources).
