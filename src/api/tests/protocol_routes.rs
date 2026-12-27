@@ -435,3 +435,87 @@ async fn test_s7_tag_reads_live_value_and_history_from_its_poller() {
     let real: Vec<f64> = values.iter().filter_map(|v| v.as_f64()).collect();
     assert!(real.contains(&40.0) && real.contains(&41.0), "{hist}");
 }
+
+/// Creating a tag answered the id of the data source made with it, so deleting
+/// the tag by that id deleted nothing, or another tag.
+#[tokio::test]
+async fn a_created_tag_answers_the_id_that_deletes_it() {
+    let (app, cookie, storage) = admin_app().await;
+    // Data source ids run ahead of tag ids, as on any real server.
+    for i in 0..3 {
+        let (status, _) = send_request(
+            &app,
+            "POST",
+            "/api/v1/data-sources",
+            None,
+            Some(&cookie),
+            Some(json!({"key": format!("other{i}"), "name": "Other", "source_type": "constant"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let s7 = storage
+        .create_s7_device("S7", "10.0.0.5:102", 0, 1, 1000, false)
+        .await
+        .unwrap();
+    let enip = storage
+        .create_enip_device("Logix", "10.0.0.6:44818", 0, 1000, false, 0)
+        .await
+        .unwrap();
+    let opcua = storage
+        .create_opcua_device(
+            "Plant",
+            "opc.tcp://10.0.0.7:4840",
+            &crate::models::OpcUaSecurityPolicy::default(),
+            &crate::models::OpcUaSecurityMode::default(),
+            None,
+            None,
+            1000,
+            false,
+        )
+        .await
+        .unwrap();
+    for (uri, first, second) in [
+        (
+            format!("/api/v1/s7/devices/{s7}/tags"),
+            json!({"tag_address": "DB1.DBD0", "name": "a", "display_name": "", "data_type": "REAL"}),
+            json!({"tag_address": "DB1.DBD4", "name": "b", "display_name": "", "data_type": "REAL"}),
+        ),
+        (
+            format!("/api/v1/enip/devices/{enip}/tags"),
+            json!({"tag_name": "A", "name": "a", "display_name": "", "data_type": "dint32", "assembly_offset": 0, "assembly_length": 0}),
+            json!({"tag_name": "B", "name": "b", "display_name": "", "data_type": "dint32", "assembly_offset": 0, "assembly_length": 0}),
+        ),
+        (
+            format!("/api/v1/opcua/devices/{opcua}/nodes"),
+            json!({"node_id": "ns=2;s=A", "name": "a", "display_name": "", "data_type": "Double"}),
+            json!({"node_id": "ns=2;s=B", "name": "b", "display_name": "", "data_type": "Double"}),
+        ),
+    ] {
+        let mut ids = Vec::new();
+        for body in [first, second] {
+            let (status, created) =
+                send_request(&app, "POST", &uri, None, Some(&cookie), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{uri}: {created}");
+            ids.push(created["id"].as_i64().expect("numeric id"));
+        }
+        let (status, _) = send_request(
+            &app,
+            "DELETE",
+            &format!("{uri}/{}", ids[0]),
+            None,
+            Some(&cookie),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        let (_, left) = send_request(&app, "GET", &uri, None, Some(&cookie), None).await;
+        let left = left.as_array().unwrap();
+        assert_eq!(left.len(), 1, "{uri}");
+        assert_eq!(
+            (&left[0]["id"], &left[0]["name"]),
+            (&json!(ids[1]), &json!("b")),
+            "{uri}"
+        );
+    }
+}

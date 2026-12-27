@@ -98,6 +98,11 @@ page is where such changes are written down. Newest release first.
 * New shift handover and maintenance entries start on today's date in the
   browser's time zone. They used the UTC date, which is yesterday until 07:00
   in Jakarta. Dates of entries saved before are not changed.
+* Adding a Siemens S7 or EtherNet/IP tag or an OPC UA node through the API
+  answers the `id` that `DELETE .../tags/{id}` (or `/nodes/{id}`) takes. It was
+  the id of the data source made with it. **Action** for scripts that used the
+  answer as a data source id: find the data source by its key instead
+  (`GET /api/v1/data-sources`).
 
 ## v0.74.5
 

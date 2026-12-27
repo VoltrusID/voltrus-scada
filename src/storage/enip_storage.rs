@@ -228,6 +228,8 @@ impl Storage {
                 rusqlite::params![device_id, tag_name, name, display_name, data_type, assembly_offset, assembly_length, now],
             )
             .context("Insert enip tag failed")?;
+            // The tag's own id: read before the insert below replaces it with the data source's.
+            let id = conn.last_insert_rowid();
 
             // Auto-create data source for this tag
             let source_key = format!("{}:{}", device_name, name);
@@ -248,7 +250,7 @@ impl Storage {
                 ],
             );
 
-            Ok(conn.last_insert_rowid())
+            Ok(id)
         })
         .await
         .context("Task join failed")?
