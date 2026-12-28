@@ -15,7 +15,12 @@ type Ws =
 /// Tags `plc.temp` of the device that is off, `new.temp` of one not tried
 /// yet, and the live broadcaster running.
 async fn started() -> (AppState, std::net::SocketAddr, String) {
-    let state = seeded_admin_app_state().await;
+    let mut state = seeded_admin_app_state().await;
+    // The cache reports device links to the clients, as in the server.
+    state.cache = state
+        .cache
+        .clone()
+        .with_ws_manager(state.ws_manager.clone());
     for device in ["plc", "new"] {
         state
             .storage
