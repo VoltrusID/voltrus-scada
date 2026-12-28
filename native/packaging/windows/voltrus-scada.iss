@@ -177,16 +177,112 @@ begin
   Result := RunLogged(Exe, Command + ' --dir ' + AddQuotes(StationDir));
 end;
 
-{ An upgrade replaces voltrus.exe, which the running service holds open.
-  `service status` exits 0 while it runs. }
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+{ Windows' service manager, asked directly: the voltrus.exe on the disk may not
+  start (see PrepareToInstall). }
+type
+  TServiceStatus = record
+    ServiceType, CurrentState, ControlsAccepted, Win32ExitCode,
+    ServiceSpecificExitCode, CheckPoint, WaitHint: DWORD;
+  end;
+
+const
+  ServiceName = 'VoltrusSCADA';
+  SC_MANAGER_CONNECT = $0001;
+  SERVICE_QUERY_STATUS = $0004;
+  SERVICE_STOP = $0020;
+  SERVICE_CONTROL_STOP = 1;
+  SERVICE_STOPPED = 1;
+  SERVICE_START_PENDING = 2;
+  SERVICE_STOP_PENDING = 3;
+  ServicePollMs = 250;
+  { Per wait, as `voltrus service stop` does. }
+  ServiceWaitMs = 60000;
+
+function OpenSCManager(MachineName, DatabaseName: String; Access: DWORD): UINT_PTR;
+  external 'OpenSCManagerW@advapi32.dll stdcall';
+function OpenService(Manager: UINT_PTR; Name: String; Access: DWORD): UINT_PTR;
+  external 'OpenServiceW@advapi32.dll stdcall';
+function QueryServiceStatus(Service: UINT_PTR; var Status: TServiceStatus): BOOL;
+  external 'QueryServiceStatus@advapi32.dll stdcall';
+function ControlService(Service: UINT_PTR; Control: DWORD; var Status: TServiceStatus): BOOL;
+  external 'ControlService@advapi32.dll stdcall';
+function CloseServiceHandle(Handle: UINT_PTR): BOOL;
+  external 'CloseServiceHandle@advapi32.dll stdcall';
+
+{ The service's state once it is neither starting nor stopping, or the state
+  it is stuck in after ServiceWaitMs. 0 when Windows does not say. }
+function SettledState(Service: UINT_PTR): DWORD;
 var
-  Exe: String;
+  Status: TServiceStatus;
+  Waited: Integer;
+begin
+  Result := 0;
+  Waited := 0;
+  while QueryServiceStatus(Service, Status) do
+  begin
+    Result := Status.CurrentState;
+    if ((Result <> SERVICE_START_PENDING) and (Result <> SERVICE_STOP_PENDING)) or
+      (Waited >= ServiceWaitMs) then
+      Exit;
+    Sleep(ServicePollMs);
+    Waited := Waited + ServicePollMs;
+  end;
+  Result := 0;
+end;
+
+{ Stops the service and waits for it. True when it ran and is stopped now;
+  False when there is no service, it was stopped already or it does not stop. }
+function StopRunningService: Boolean;
+var
+  Manager, Service: UINT_PTR;
+  Status: TServiceStatus;
+  State: DWORD;
+begin
+  Result := False;
+  Manager := OpenSCManager('', 'ServicesActive', SC_MANAGER_CONNECT);
+  if Manager = 0 then
+  begin
+    Log('Could not open the service manager: ' + SysErrorMessage(DLLGetLastError));
+    Exit;
+  end;
+  try
+    Service := OpenService(Manager, ServiceName, SERVICE_QUERY_STATUS or SERVICE_STOP);
+    if Service = 0 then
+    begin
+      Log('No ' + ServiceName + ' service to stop: ' + SysErrorMessage(DLLGetLastError));
+      Exit;
+    end;
+    try
+      if SettledState(Service) = SERVICE_STOPPED then
+      begin
+        Log('The ' + ServiceName + ' service is stopped already');
+        Exit;
+      end;
+      if not ControlService(Service, SERVICE_CONTROL_STOP, Status) then
+        Log('Could not stop the service: ' + SysErrorMessage(DLLGetLastError));
+      State := SettledState(Service);
+      Result := State = SERVICE_STOPPED;
+      if Result then
+        Log('Stopped the ' + ServiceName + ' service')
+      else
+        Log(Format('The %s service did not stop (state %d)', [ServiceName, State]));
+    finally
+      CloseServiceHandle(Service);
+    end;
+  finally
+    CloseServiceHandle(Manager);
+  end;
+end;
+
+{ An upgrade replaces voltrus.exe, which the running service holds open. Setup
+  must not run the installed voltrus.exe for this: one from before v0.74.5 does
+  not start on a PC without the Visual C++ runtime, and Windows then shows
+  "VCRUNTIME140.dll was not found" and waits for a click, which an unattended
+  install never gets. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  Exe := ExpandConstant('{app}\voltrus.exe');
-  if FileExists(Exe) and RunVoltrus(Exe, 'service status') then
-    ServiceWasStopped := RunVoltrus(Exe, 'service stop');
+  ServiceWasStopped := StopRunningService;
 end;
 
 { Appends the commands' output to logs\setup.log in the station folder, once

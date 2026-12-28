@@ -1,9 +1,11 @@
 # End-to-end check of the Windows installer as a local station, on a
-# disposable machine (the CI runner): installs silently, checks that the
+# disposable machine (the CI runner): installs silently over a voltrus.exe
+# that does not run (what a failed setup leaves), checks that the
 # VoltrusSCADA service runs and answers on 127.0.0.1 with the station's
 # credential, that the station folder is owned by Administrators and closed
 # to Users but for station.toml, and that a second `voltrus station init`
-# keeps both; starts the installed console with no arguments (local station
+# keeps both; installs again with the service running, as an upgrade does;
+# starts the installed console with no arguments (local station
 # mode signs in by itself) and captures the screen, then uninstalls silently
 # and checks that the service is gone and the plant data kept. The station's
 # password is never printed (masked in GitHub Actions).
@@ -61,11 +63,34 @@ function Read-Shared([string] $Path) {
 }
 
 try {
-    # Install, as a fleet tool would.
-    $setup = Start-Process -FilePath $Installer -PassThru -Wait -ArgumentList @(
-        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$(Join-Path $Out 'setup.log')`""
-    )
-    if ($setup.ExitCode -ne 0) { throw "the installer exited with code $($setup.ExitCode)" }
+    # Install, as a fleet tool would, and return Setup's log. Setup must not
+    # run the voltrus.exe it is about to replace: one that cannot start (built
+    # before v0.74.5, on a PC without the Visual C++ runtime) makes Windows
+    # show an error and wait for a click.
+    function Install-Station([string] $Log) {
+        $path = Join-Path $Out $Log
+        $setup = Start-Process -FilePath $Installer -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$path`""
+        )
+        $null = $setup.Handle
+        if (-not $setup.WaitForExit(300000)) { throw "the installer did not end in 300 s; see $Log" }
+        if ($setup.ExitCode -ne 0) { throw "the installer exited with code $($setup.ExitCode)" }
+        $text = Get-Content $path -Raw
+        $copied = $text.IndexOf('Installation process succeeded')
+        if ($copied -lt 0) { throw "$Log does not say when the files were installed" }
+        if ($text.Substring(0, $copied) -match 'Running ".*voltrus\.exe"') {
+            throw "Setup ran the installed voltrus.exe before replacing it; see $Log"
+        }
+        $text
+    }
+
+    # What a failed setup leaves: a voltrus.exe that does not run, no service.
+    New-Item -ItemType Directory -Force $app | Out-Null
+    Set-Content $voltrus 'not a program'
+    $log = Install-Station 'setup.log'
+    if ($log -notmatch 'No VoltrusSCADA service to stop') { throw 'Setup did not look for the service itself' }
+    if ((Get-Item $voltrus).Length -lt 1MB) { throw 'Setup did not replace the voltrus.exe that does not run' }
+    Write-Host 'installed over a voltrus.exe that does not run'
     foreach ($file in $voltrus, $console, (Join-Path $app 'LICENSE')) {
         if (-not (Test-Path $file)) { throw "the installer did not install $file" }
     }
@@ -169,6 +194,21 @@ try {
     }
     Assert-StationAccess
     Assert-SignIn $again
+
+    # An upgrade with the service running: Setup stops it, replaces the files
+    # and starts it again, with the same credential.
+    $before = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
+    $log = Install-Station 'upgrade.log'
+    if ($log -notmatch 'Stopped the VoltrusSCADA service') { throw 'the upgrade did not stop the running service' }
+    Wait-Until {
+        try { (Invoke-WebRequest -Uri "$url/api/v1/health" -TimeoutSec 5).StatusCode -eq 200 } catch { $false }
+    } 60 "$url/api/v1/health after the upgrade"
+    $after = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
+    if (-not $after -or $after -eq $before) { throw "the upgrade did not restart the service (process $before, then $after)" }
+    $upgraded = Read-Credential
+    if ($upgraded.password -ne $credential.password) { throw 'the upgrade changed the console credential' }
+    Assert-SignIn $upgraded
+    Write-Host 'upgraded with the service running: stopped, replaced, started again'
 
     # The installed console with no arguments: local station mode signs in by
     # itself.
