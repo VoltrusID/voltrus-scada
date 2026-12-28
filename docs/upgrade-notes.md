@@ -4,10 +4,14 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Unreleased
+## Next release
 
-Nothing needs action.
-
+* **Setup no longer stops at "VCRUNTIME140.dll was not found".** On a PC where
+  an older Windows Setup (up to v0.74.3) failed because the Visual C++ runtime
+  was missing, the new Setup ran the old program once more, and Windows showed
+  that message again; an unattended install waited there for a click. Setup now
+  asks Windows about the service and never runs the program it replaces.
+  Nothing needs action: there is no need to delete the old `voltrus.exe` first.
 * **A device that is off when the server starts is shown as offline.** The
   native console said "0 offline" and "No value received yet" until the
   device's next connection attempt, up to 30 seconds later, and the web client
