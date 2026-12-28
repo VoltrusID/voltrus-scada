@@ -4,6 +4,15 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## Next release
+
+* **Setup no longer stops at "VCRUNTIME140.dll was not found".** On a PC where
+  an older Windows Setup (up to v0.74.3) failed because the Visual C++ runtime
+  was missing, the new Setup ran the old program once more, and Windows showed
+  that message again; an unattended install waited there for a click. Setup now
+  asks Windows about the service and never runs the program it replaces.
+  Nothing needs action: there is no need to delete the old `voltrus.exe` first.
+
 ## v0.75.0
 
 Read two items first. CSV files made with a tag's CSV button in v0.47.0 to
