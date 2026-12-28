@@ -4,7 +4,10 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Next release
+## v0.75.1
+
+One item can need action: a script or page that looks for unread tags by the
+quality `bad_comm_failure` must also accept the new `bad_no_value`.
 
 * **Setup no longer stops at "VCRUNTIME140.dll was not found".** On a PC where
   an older Windows Setup (up to v0.74.3) failed because the Visual C++ runtime
@@ -25,6 +28,12 @@ page is where such changes are written down. Newest release first.
 * **Devices that never answered are listed as offline** in `/api/v1/live`,
   `/api/v1/health`, `voltrus_device_up` (0) and the MCP device list, where
   they were missing or `unknown`. In `/api/v1/live` their `timestamp` is 0.
+* **Isolated drivers report a device that stops answering.** With
+  `driver_isolation.protocols` set (off by default), a device that stopped
+  answering stayed online, with its last values and no `device_disconnected`
+  event, for as long as its driver process ran. Values of polled devices only
+  turned stale. It now goes offline as it does without isolation, so expect
+  communication alarms and events that were missing before.
 * **Quick Start leaves gauges room:** a register that read 98 got a gauge of
   0–100. The range is now at least half again the scanned value (0–200).
   Existing tags keep their range; change it in the Data Manager.
