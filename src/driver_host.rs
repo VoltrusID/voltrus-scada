@@ -8,10 +8,11 @@
 //!
 //! * The server sends the child `start` and `stop` lines (JSON) on its stdin;
 //!   the child runs the same poller as in-process against a cache of its own and
-//!   sends every device snapshot back as a JSON line on stdout, plus a heartbeat
-//!   every second. The server puts each snapshot in its cache
-//!   ([`DeviceCache::replace_snapshot`]); everything after that (live screens,
-//!   history, alarms) is as before.
+//!   sends every device snapshot back as a JSON line on stdout, a line when a
+//!   device stops answering or answers again, plus a heartbeat every second. The
+//!   server puts each snapshot in its cache ([`DeviceCache::replace_snapshot`])
+//!   and each link change ([`DeviceCache::set_status`]); everything after that
+//!   (live screens, history, alarms) is as before.
 //! * **Supervision:** when the child exits, crashes or sends nothing for
 //!   [`HANG_TIMEOUT`], it is killed if needed, its devices go offline (bad
 //!   quality), and it is started again after a backoff (0.5 s doubling to 30 s,
@@ -31,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
-use crate::cache::DeviceCache;
+use crate::cache::{DeviceCache, DeviceChange};
 use crate::models::{DeviceSnapshot, DeviceStatus};
 
 /// A child that sends nothing (not even its heartbeat) for this long is hung.
@@ -234,6 +235,11 @@ impl ToChild {
 pub enum FromChild {
     Snap {
         snap: DeviceSnapshot,
+    },
+    /// The device answers or not, as its driver noted it.
+    Link {
+        id: String,
+        status: DeviceStatus,
     },
     Hb,
     Wrote {
@@ -598,6 +604,15 @@ async fn run_child(
                                 cache.replace_snapshot(snap).await;
                             }
                         }
+                        Ok(FromChild::Link { id, status }) => {
+                            let current = wanted
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .contains_key(&id);
+                            if current {
+                                cache.set_status(&id, status).await;
+                            }
+                        }
                         Ok(FromChild::Hb) => {}
                         Ok(FromChild::Events { events }) => {
                             crate::events::record(events);
@@ -671,28 +686,44 @@ pub async fn run_child_process() {
     let mut handles: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
     let out = Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
 
-    // Snapshots out, as they happen.
+    // Values and link changes out, as they happen.
     {
-        let mut snaps = cache.subscribe();
+        let mut changes = cache.subscribe_changes();
         let out = out.clone();
         let cache = cache.clone();
         tokio::spawn(async move {
             let mut buf = Vec::with_capacity(4096);
             loop {
-                let snaps: Vec<Arc<DeviceSnapshot>> = match snaps.recv().await {
-                    Ok(s) => vec![s],
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        cache.get_all_shared().await.0
-                    }
+                let changes: Vec<DeviceChange> = match changes.recv().await {
+                    Ok(c) => vec![c],
+                    // Missed some: send how every device is now.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => cache
+                        .get_all_shared()
+                        .await
+                        .0
+                        .into_iter()
+                        .map(|snap| match snap.status {
+                            DeviceStatus::Online => DeviceChange::Values(snap),
+                            DeviceStatus::Offline => DeviceChange::Link {
+                                device_id: snap.device_id.clone(),
+                                status: DeviceStatus::Offline,
+                            },
+                        })
+                        .collect(),
                     Err(_) => return,
                 };
                 let mut o = out.lock().await;
-                for snap in snaps {
+                for change in changes {
                     buf.clear();
-                    let msg = FromChild::Snap {
-                        snap: (*snap).clone(),
+                    let msg = match change {
+                        DeviceChange::Values(snap) => FromChild::Snap {
+                            snap: (*snap).clone(),
+                        },
+                        DeviceChange::Link { device_id, status } => FromChild::Link {
+                            id: device_id,
+                            status,
+                        },
                     };
-                    drop(snap);
                     if serde_json::to_writer(&mut buf, &msg).is_err() {
                         continue;
                     }

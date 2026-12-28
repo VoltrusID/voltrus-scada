@@ -23,10 +23,15 @@ driver_isolation:
   executable. It runs the same poller as the server would, against a cache of
   its own.
 - The server sends the child `start` and `stop` lines (JSON) on its stdin. The
-  child sends every device snapshot back as a JSON line on its stdout, plus a
-  heartbeat every second. Its log goes to the server's log (stderr).
+  child sends every device snapshot back as a JSON line on its stdout, a line
+  when a device stops answering or answers again, plus a heartbeat every
+  second. Its log goes to the server's log (stderr).
 - The server puts each snapshot in its cache. From there everything is as
   before: live screens, history, alarms, scripts, MQTT.
+- **A device stops answering:** it goes offline as it would with the driver in
+  the server (bad quality, `device_disconnected` event), also when it is off
+  from the start. Up to v0.75.0 the server was not told: the device stayed
+  online with its last values.
 - **The child exits, crashes or is killed:** its devices go offline at once
   (bad quality, `device_disconnected` event). It is started again after 0.5 s,
   then 1, 2, 4 … up to 30 s if it keeps dying (back to 0.5 s after a minute of

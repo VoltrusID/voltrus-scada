@@ -13,6 +13,18 @@ const SNAPSHOT_CHANNEL_CAPACITY: usize = 256;
 /// the value is stamped with the time it arrived instead.
 const MAX_SOURCE_CLOCK_AHEAD_MS: i64 = 5_000;
 
+/// What happened to a device, in order ([`DeviceCache::subscribe_changes`]).
+#[derive(Debug, Clone)]
+pub enum DeviceChange {
+    /// New values: the device's whole snapshot after them.
+    Values(Arc<DeviceSnapshot>),
+    /// A driver noted that the device answers or not; no new values.
+    Link {
+        device_id: String,
+        status: DeviceStatus,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct DeviceCache {
     /// Each snapshot is shared with the [`Self::subscribe`] receivers that
@@ -20,6 +32,7 @@ pub struct DeviceCache {
     /// it: an update does not copy the whole device for every batch.
     devices: Arc<RwLock<HashMap<String, Arc<DeviceSnapshot>>>>,
     snapshot_tx: broadcast::Sender<Arc<DeviceSnapshot>>,
+    change_tx: broadcast::Sender<DeviceChange>,
     trigger: watch::Sender<bool>,
     ws_manager: Option<Arc<WsManager>>,
     storage: Option<crate::storage::Storage>,
@@ -109,10 +122,12 @@ pub(crate) fn mark_stale(snap: &mut DeviceSnapshot, interval_ms: Option<u64>, no
 impl DeviceCache {
     pub fn new() -> Self {
         let (snapshot_tx, _) = broadcast::channel(SNAPSHOT_CHANNEL_CAPACITY);
+        let (change_tx, _) = broadcast::channel(SNAPSHOT_CHANNEL_CAPACITY);
         let (trigger, _) = watch::channel(false);
         Self {
             devices: Arc::new(RwLock::new(HashMap::new())),
             snapshot_tx,
+            change_tx,
             trigger,
             ws_manager: None,
             storage: None,
@@ -388,6 +403,11 @@ impl DeviceCache {
                 .await;
         }
 
+        if self.change_tx.receiver_count() > 0 {
+            let _ = self
+                .change_tx
+                .send(DeviceChange::Values(Arc::clone(&snapshot)));
+        }
         // Only a receiver keeps the snapshot shared: without one, the next
         // update must not have to copy it.
         if self.snapshot_tx.receiver_count() > 0 {
@@ -466,6 +486,12 @@ impl DeviceCache {
             }
             old
         };
+        if self.change_tx.receiver_count() > 0 {
+            let _ = self.change_tx.send(DeviceChange::Link {
+                device_id: device_id.to_string(),
+                status: status.clone(),
+            });
+        }
         // Wake the live-data broadcaster: with no other device updating the
         // cache, clients would keep showing this one's last values as good.
         if old_status.as_ref() != Some(&status) {
@@ -674,6 +700,13 @@ impl DeviceCache {
     /// receivers should drop it once read.
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<DeviceSnapshot>> {
         self.snapshot_tx.subscribe()
+    }
+
+    /// Value updates and link changes in the order the drivers made them, for
+    /// a driver process to repeat in the server's cache. [`Self::subscribe`]
+    /// has the values only: its receivers act on new values.
+    pub fn subscribe_changes(&self) -> broadcast::Receiver<DeviceChange> {
+        self.change_tx.subscribe()
     }
 
     pub fn trigger_receiver(&self) -> watch::Receiver<bool> {
