@@ -28,7 +28,8 @@ The WebSocket also carries the Designer's live collaboration (`DesignJoin`,
 a session never receive them, and the event stream does not carry them.
 
 The first event of a stream is `AuthOk` (the signed-in user and permissions), as on
-the WebSocket. A comment line is sent every 15 seconds to keep proxies from closing an
+the WebSocket. One `DeviceStatus` per device tried so far follows, then the current
+value of every tag; after that only changes are sent. A comment line is sent every 15 seconds to keep proxies from closing an
 idle stream. A value that is NaN (a failed read) is `null` in JSON.
 
 The user or key behind a stream is checked again every 30 seconds, as on the
@@ -43,7 +44,8 @@ Each tag update may also carry `data_quality` and `ts_ms`. `ts_ms` is when the v
 was read, in Unix milliseconds. `data_quality` is one of `good`, `uncertain`,
 `uncertain_stale` (not refreshed for three poll intervals), `bad`,
 `bad_comm_failure` (the device is unreachable; the value is the last one read),
-`bad_device_error` or `bad_config_error`. A missing `data_quality` means `good`.
+`bad_device_error`, `bad_config_error` or `bad_no_value` (not read since the server
+started, while the device is not known to be offline). A missing `data_quality` means `good`.
 The older `quality` field is the tag's status (`normal`, `warning`, `critical`,
 `offline`) and is kept as
 it was.

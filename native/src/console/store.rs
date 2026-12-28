@@ -88,6 +88,9 @@ impl Status {
     /// What an update says of its tag. A value that is missing, bad or no
     /// longer refreshed is not within its limits, whatever it last was.
     fn of(update: &TagUpdateEntry) -> Self {
+        if never_read(update) {
+            return Self::Unknown;
+        }
         let good = update.value.is_finite()
             && !update
                 .data_quality
@@ -100,9 +103,9 @@ impl Status {
     }
 
     /// Where a tag needing attention sorts, worst first: critical, warning,
-    /// offline, then no value received at all. The server sends nothing for
-    /// a plant whose devices have not answered since it started, so a tag
-    /// without a value is as much a problem as an offline one.
+    /// offline, then no value received at all: a tag whose device was not
+    /// tried yet or does not give it. It is as much a problem as an offline
+    /// one.
     pub fn rank(self) -> Option<u8> {
         match self {
             Self::Critical => Some(0),
@@ -112,6 +115,12 @@ impl Status {
             Self::Normal => None,
         }
     }
+}
+
+/// The server has not read the tag since it started, and does not know its
+/// device to be offline (an offline device's tags are `bad_comm_failure`).
+fn never_read(update: &TagUpdateEntry) -> bool {
+    !update.value.is_finite() && update.data_quality.as_deref() == Some("bad_no_value")
 }
 
 pub struct Tag {
@@ -546,7 +555,9 @@ impl Store {
                 tag.changed_at = Some(now);
             }
             tag.value = update.value;
-            tag.at_secs = update.ts;
+            if !never_read(update) {
+                tag.at_secs = update.ts;
+            }
             tag.simulated = update.simulated;
             #[allow(clippy::cast_precision_loss)]
             let at_ms = (update.ts as f64) * 1000.0;
@@ -1248,6 +1259,10 @@ mod tests {
         assert_eq!(status(5.0, "normal", Some("bad_comm_failure")), gone);
         assert_eq!(status(5.0, "normal", Some("uncertain_stale")), gone);
         assert_eq!(status(f64::NAN, "normal", None), gone);
+        let offline = Some("bad_comm_failure");
+        assert_eq!(status(f64::NAN, "offline", offline), gone, "never answered");
+        let unread = (Status::Unknown, None);
+        assert_eq!(status(f64::NAN, "offline", Some("bad_no_value")), unread);
         assert_eq!(
             status(95.0, "critical", Some("uncertain_stale")).0,
             Status::Critical,

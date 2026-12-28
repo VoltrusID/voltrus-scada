@@ -29,6 +29,9 @@ pub enum Quality {
     BadDeviceError,
     /// The item is configured in a way the device or driver cannot serve.
     BadConfigError,
+    /// Never read since the server started, on a device that is not known to
+    /// be offline: it was not tried yet, or answers without this item.
+    BadNoValue,
 }
 
 impl Quality {
@@ -43,6 +46,7 @@ impl Quality {
                 | Quality::BadCommFailure
                 | Quality::BadDeviceError
                 | Quality::BadConfigError
+                | Quality::BadNoValue
         )
     }
 
@@ -59,6 +63,7 @@ impl Quality {
             Quality::BadCommFailure => "bad_comm_failure",
             Quality::BadDeviceError => "bad_device_error",
             Quality::BadConfigError => "bad_config_error",
+            Quality::BadNoValue => "bad_no_value",
         }
     }
 
@@ -240,6 +245,7 @@ mod tests {
             Quality::BadCommFailure,
             Quality::BadDeviceError,
             Quality::BadConfigError,
+            Quality::BadNoValue,
         ] {
             assert_eq!(
                 serde_json::to_string(&q).unwrap(),

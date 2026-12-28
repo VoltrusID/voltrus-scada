@@ -1,4 +1,4 @@
-import type { SensorData } from './types'
+import type { DataPoint, SensorData } from './types'
 
 /**
  * Whether a live update repeats the reading the dashboard already shows: same
@@ -29,4 +29,19 @@ export function isSameReading(a: SensorData, b: SensorData): boolean {
     if (!Object.is(a[k], b[k])) return false
   }
   return true
+}
+
+/**
+ * A tag's stored samples joined with what the live stream has already said of
+ * it: the live reading wins (the last stored value is only a stand-in until
+ * there is one), and live samples follow the stored ones.
+ */
+export function withStoredHistory(
+  stored: { points: DataPoint[]; value: SensorData },
+  live: { points?: DataPoint[]; value?: SensorData },
+  max: number,
+): { points: DataPoint[]; value: SensorData } {
+  const last = stored.points[stored.points.length - 1]?.ts ?? -Infinity
+  const newer = (live.points ?? []).filter(p => p.ts > last)
+  return { points: [...stored.points, ...newer].slice(-max), value: live.value ?? stored.value }
 }

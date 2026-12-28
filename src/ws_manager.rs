@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use dashmap::DashMap;
@@ -45,8 +45,9 @@ pub struct WsManager {
     alarm_events: tokio::sync::broadcast::Sender<ServerMessage>,
     /// Bumped when a connection opens or changes what it subscribes to: the
     /// live broadcaster sends only changed tags, so it sends every tag once
-    /// after this moves (see `api::stream`).
-    generation: AtomicU64,
+    /// after this moves, at once (see `api::stream`): with every device
+    /// offline nothing else would wake it for the new client.
+    generation: tokio::sync::watch::Sender<u64>,
     /// The latest value of every tag, for scripts that subscribe to tags and
     /// other consumers of the tag API (`crate::tag_api`). Published by the data
     /// broadcaster while `tag_consumers` is above zero; a slow consumer skips to
@@ -77,7 +78,7 @@ impl WsManager {
             connections: DashMap::new(),
             origins: DashMap::new(),
             alarm_events: tokio::sync::broadcast::channel(256).0,
-            generation: AtomicU64::new(0),
+            generation: tokio::sync::watch::channel(0).0,
             live: tokio::sync::watch::channel(Arc::new(TagSnapshot::default())).0,
             tag_consumers: AtomicUsize::new(0),
             command_events: tokio::sync::broadcast::channel(256).0,
@@ -143,13 +144,22 @@ impl WsManager {
                 tx,
             },
         );
-        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.bump_generation();
         rx
     }
 
     /// Changes whenever a connection opens or (re)subscribes; see `generation`.
     pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Relaxed)
+        *self.generation.borrow()
+    }
+
+    /// Wakes when [`Self::generation`] moves.
+    pub fn generation_receiver(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.generation.subscribe()
+    }
+
+    fn bump_generation(&self) {
+        self.generation.send_modify(|g| *g += 1);
     }
 
     /// Remove a connection. Returns `true` if the connection existed.
@@ -163,7 +173,7 @@ impl WsManager {
         if let Some(mut conn) = self.connections.get_mut(conn_id) {
             conn.subscribed_tags.extend(tag_ids.iter().cloned());
         }
-        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.bump_generation();
     }
 
     /// Unsubscribe a connection from specific tag keys.
@@ -181,7 +191,7 @@ impl WsManager {
         if let Some(mut conn) = self.connections.get_mut(conn_id) {
             conn.subscribe_all = enabled;
         }
-        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.bump_generation();
     }
 
     /// Check whether a connection has a given permission string.

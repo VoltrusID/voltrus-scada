@@ -332,6 +332,10 @@ pub(crate) fn resolve_in(
             ts_ms: snap.ts_ms,
         });
     }
+    // Online again after never having answered, and nothing read yet.
+    if snap.metrics.is_empty() {
+        return None;
+    }
     if let Some(expr) = config.expression.as_deref() {
         return Some(evaluate_expression(expr, snap));
     }

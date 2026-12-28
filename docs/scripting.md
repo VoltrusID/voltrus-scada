@@ -29,7 +29,7 @@ Both can read, find and write tags, and share code with `use`.
 
 A value `{v, q, s, ts}` is the value (`null` when unreadable), its data quality
 (`good`, `uncertain`, `uncertain_stale`, `bad`, `bad_comm_failure`,
-`bad_device_error`, `bad_config_error`), the tag status (`normal`, `warning`,
+`bad_device_error`, `bad_config_error`, `bad_no_value`), the tag status (`normal`, `warning`,
 `critical`, `offline`) and when it was read (Unix ms). Tags are named by their
 key, as in the tag list.
 

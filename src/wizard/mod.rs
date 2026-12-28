@@ -424,12 +424,16 @@ async fn free_id(storage: &Storage, id: &str, name: &str) -> anyhow::Result<(Str
     Ok((format!("{id}_{n}"), format!("{name} ({n})")))
 }
 
-/// A gauge range that holds `value`: 0–100, or the next power of ten, down to
+/// A gauge range for a tag that read `value` once: 0–100, or the next of 200,
+/// 500, 1000, 2000… that leaves it half again as much room to rise, down to
 /// the same below zero for a negative value.
 fn gauge_range(value: f64) -> (f64, f64) {
     let mut max = 100.0;
-    while value.abs() > max {
-        max *= 10.0;
+    for step in [2.0, 2.5, 2.0].into_iter().cycle() {
+        if !value.is_finite() || value.abs() * 1.5 <= max {
+            break;
+        }
+        max *= step;
     }
     (if value < 0.0 { -max } else { 0.0 }, max)
 }
@@ -710,4 +714,22 @@ pub async fn execute_wizard(
         warnings,
         next_steps,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gauge_range;
+
+    #[test]
+    fn a_gauge_has_room_above_the_scanned_value() {
+        assert_eq!(gauge_range(0.0), (0.0, 100.0));
+        assert_eq!(gauge_range(50.0), (0.0, 100.0));
+        // Read 98.0 when scanned and 105.55 later.
+        assert_eq!(gauge_range(98.0), (0.0, 200.0));
+        assert_eq!(gauge_range(105.55), (0.0, 200.0));
+        assert_eq!(gauge_range(230.0), (0.0, 500.0));
+        assert_eq!(gauge_range(400.0), (0.0, 1000.0));
+        assert_eq!(gauge_range(-90.0), (-200.0, 200.0));
+        assert_eq!(gauge_range(f64::INFINITY), (0.0, 100.0));
+    }
 }

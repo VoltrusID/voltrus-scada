@@ -229,7 +229,14 @@ pub async fn sse_handler(
         user: user.username,
         permissions,
     };
-    let hello = stream::iter(to_event(&hello).map(Ok::<_, Infallible>));
+    // Then which devices answer, as on the WebSocket.
+    let links = state.cache.device_links().await;
+    let hello: Vec<_> = std::iter::once(&hello)
+        .chain(&links)
+        .filter_map(to_event)
+        .map(Ok::<_, Infallible>)
+        .collect();
+    let hello = stream::iter(hello);
 
     // The principal is read again every RECHECK_INTERVAL: a disabled user, a
     // revoked key or a pending password change ends the stream with an

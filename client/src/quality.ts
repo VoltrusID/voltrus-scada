@@ -1,7 +1,7 @@
 // Per-value data quality as the server reports it (`data_quality` on live
 // updates, `quality` on /api/v1/data): good, uncertain, uncertain_stale, bad,
-// bad_comm_failure, bad_device_error, bad_config_error. Absent means good, so
-// older servers keep looking as they did.
+// bad_comm_failure, bad_device_error, bad_config_error, bad_no_value. Absent
+// means good, so older servers keep looking as they did.
 
 export type QualityFamily = 'good' | 'uncertain' | 'bad'
 
@@ -19,6 +19,16 @@ const LABELS: Record<string, string> = {
   bad_comm_failure: 'Bad: device not reachable, last known value',
   bad_device_error: 'Bad: the device reported an error for this item',
   bad_config_error: 'Bad: the tag is configured wrong',
+  bad_no_value: 'No reading yet',
+}
+
+/**
+ * Whether the server has not read the tag since it started, while its device is
+ * not known to be offline: not tried yet, or it answers without this tag. The
+ * status is `offline` then too, as there is no value.
+ */
+export function neverRead(data: { quality?: string } | undefined | null): boolean {
+  return data?.quality === 'bad_no_value'
 }
 
 /** A short explanation for a tooltip, empty for a good value. */

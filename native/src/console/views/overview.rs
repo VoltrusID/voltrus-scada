@@ -1155,8 +1155,8 @@ mod tests {
         h
     }
 
-    /// After a restart with every device offline the server sends the
-    /// device links and no values: that is not an all-clear.
+    /// Without a good value for every tag there is no all-clear, whatever
+    /// the server has sent so far.
     #[gpui::test]
     fn no_all_clear_until_every_tag_has_a_good_value(cx: &mut TestAppContext) {
         let normal = || {
@@ -1197,6 +1197,64 @@ mod tests {
             let mut h = overview(cx, events);
             assert_eq!(h.cx.debug_bounds(CLEAR).is_some(), clear, "{case}");
         }
+    }
+
+    /// What the server says of plc_1's tags without a value.
+    fn no_value(quality: &str) -> Event {
+        Event::Updates(
+            ["plc_1.a", "plc_1.b"]
+                .map(|key| TagUpdateEntry {
+                    data_quality: Some(quality.into()),
+                    ..value(key, f64::NAN, "offline")
+                })
+                .into(),
+        )
+    }
+
+    fn counts(h: &mut Harness) -> [usize; 3] {
+        h.update(|console, _, _| {
+            [Status::Normal, Status::Offline, Status::Unknown]
+                .map(|status| console.store.count(status))
+        })
+    }
+
+    fn details(h: &mut Harness) -> Vec<String> {
+        h.update(|console, _, _| {
+            let store = &console.store;
+            store
+                .attention()
+                .map(|index| attention_detail(&store.tags[index]))
+                .collect()
+        })
+    }
+
+    /// A device already off when the server started looks as one that went
+    /// off later; "no value yet" is for devices not known to be off.
+    #[gpui::test]
+    fn a_device_off_since_the_start_is_offline_until_it_answers(cx: &mut TestAppContext) {
+        let off = || vec![device(false), no_value("bad_comm_failure")];
+        let mut h = overview(cx, off());
+        assert_eq!(counts(&mut h), [0, 2, 0]);
+        assert_eq!(details(&mut h), ["No good value from the device"; 2]);
+        assert!(h.cx.debug_bounds("attention-device: plc_1").is_some());
+
+        let answers = || {
+            [
+                device(true),
+                Event::Updates(vec![
+                    value("plc_1.a", 5.0, "normal"),
+                    value("plc_1.b", 5.0, "normal"),
+                ]),
+            ]
+        };
+        let mut h = overview(cx, off().into_iter().chain(answers()).collect());
+        assert_eq!(counts(&mut h), [2, 0, 0], "it answers");
+        assert!(h.cx.debug_bounds(CLEAR).is_some());
+
+        let mut h = overview(cx, vec![device(true), no_value("bad_no_value")]);
+        assert_eq!(counts(&mut h), [0, 0, 2], "answers without these tags");
+        assert_eq!(details(&mut h), ["No value received yet"; 2]);
+        assert!(h.update(|console, _, _| console.store.tags.iter().all(|tag| tag.at_secs == 0)));
     }
 
     #[test]
