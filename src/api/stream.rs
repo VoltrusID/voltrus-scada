@@ -155,10 +155,12 @@ const CLIENT_SETTLE: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Resolves when a client connects or subscribes; never without a manager.
 async fn new_client(clients: &mut Option<tokio::sync::watch::Receiver<u64>>) {
-    match clients {
-        Some(clients) if clients.changed().await.is_ok() => {}
-        _ => std::future::pending().await,
+    if let Some(clients) = clients
+        && clients.changed().await.is_ok()
+    {
+        return;
     }
+    std::future::pending().await
 }
 
 /// One data source's broadcast state: value bits, sample time, status, quality.
