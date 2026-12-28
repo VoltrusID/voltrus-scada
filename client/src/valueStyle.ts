@@ -6,7 +6,7 @@
 // Precedence: no reading, then offline, then bad and uncertain quality (the
 // server evaluates alarms on good values only), then critical, then warning.
 
-import { qualityFamily, qualityLabel } from './quality.ts'
+import { neverRead, qualityFamily, qualityLabel } from './quality.ts'
 
 export type ValueState = 'normal' | 'warn' | 'crit' | 'offline' | 'bad' | 'uncertain' | 'nodata'
 
@@ -47,7 +47,7 @@ export function alarmLevel(status: string | undefined | null): 'crit' | 'warn' |
 }
 
 export function valueStyle(data: { value?: number; status?: string; quality?: string } | undefined | null): ValueStyle {
-  if (!data || data.value == null) {
+  if (!data || data.value == null || neverRead(data)) {
     return { state: 'nodata', color: STATE_COLORS.nodata, marker: '', label: 'NO DATA', title: 'No reading yet' }
   }
   const level = alarmLevel(data.status)

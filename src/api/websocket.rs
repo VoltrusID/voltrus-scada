@@ -341,6 +341,14 @@ async fn handle_socket(
         state.ws_manager.disconnect(&conn_id);
         return;
     }
+    // Which devices answer: only changes are broadcast from here on. Read
+    // after registering, so a change in between is not lost.
+    for link in state.cache.device_links().await {
+        if send_msg(&mut sink, &link).await.is_err() {
+            state.ws_manager.disconnect(&conn_id);
+            return;
+        }
+    }
 
     // 8. Main loop: select between outgoing WsManager messages and
     //    incoming WebSocket frames from the client.

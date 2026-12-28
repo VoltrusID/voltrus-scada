@@ -140,7 +140,7 @@ text frame, with a `type`. Version 1.
 A value is `{"v": 412.5, "q": "good", "s": "normal", "ts": 1765400000123}`: `v`
 the value (`null` when it could not be read), `q` the data quality (`good`,
 `uncertain`, `uncertain_stale`, `bad`, `bad_comm_failure`, `bad_device_error`,
-`bad_config_error`), `s` the tag status (`normal`, `warning`, `critical`,
+`bad_config_error`, `bad_no_value`), `s` the tag status (`normal`, `warning`, `critical`,
 `offline`), `ts` when the value was read (Unix ms). `meta` on the snapshot gives
 each tag's `name`, `unit`, `decimals`, `min` and `max` as configured, and its
 alarm `limits` (`high_warn`, `high_crit`, `low_warn`, `low_crit`, `null` when not

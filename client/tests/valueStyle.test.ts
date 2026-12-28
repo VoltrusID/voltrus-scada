@@ -60,3 +60,11 @@ test('only a reading gives a number to draw; a bad one is the last known value',
   assert.equal(shownValue({ value: 0, status: 'normal' }), 0, 'a real zero stays')
   assert.equal(shownValue({ value: 7, status: 'normal' }), 7)
 })
+
+test('a tag never read is not called offline unless its device is', () => {
+  const unread = { value: NaN, status: 'offline', quality: 'bad_no_value' }
+  assert.equal(valueStyle(unread).state, 'nodata')
+  assert.equal(shownValue(unread), null)
+  assert.equal(framesWidget(valueStyle(unread)), false)
+  assert.equal(valueStyle({ value: NaN, status: 'offline', quality: 'bad_comm_failure' }).state, 'offline')
+})

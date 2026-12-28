@@ -12,6 +12,7 @@ fn quality_from_str(s: &str) -> Quality {
         "bad_comm_failure" => Quality::BadCommFailure,
         "bad_device_error" => Quality::BadDeviceError,
         "bad_config_error" => Quality::BadConfigError,
+        "bad_no_value" => Quality::BadNoValue,
         _ => Quality::Good,
     }
 }

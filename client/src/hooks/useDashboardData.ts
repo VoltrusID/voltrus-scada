@@ -2,6 +2,7 @@ import { useRef, useEffect, useState, useCallback } from 'react'
 import { SensorConfig, SensorData, DataPoint, LIVE_PTS } from '../types'
 import { expandCompactData, alarmStatus } from '../utils'
 import { historyUrl } from '../historyQuery'
+import { withStoredHistory } from '../liveSample'
 import { useWSData } from './useWSData'
 import { useSystemInfo, fetchJson } from '../queries'
 import { useDashboardStoreActions, useHistoryReady } from '../store/dashboardStore'
@@ -63,7 +64,11 @@ export function useDashboardData(
             source_type: s.source_type,
             status: alarmStatus(s, last.value),
           }
-          updates.push({ id: String(s.id), points: trimmed, value: fakeValue })
+          // What the live stream said meanwhile is newer: a stored value must
+          // not make an offline tag look current.
+          const { currentValues, dataMap } = actions.getState()
+          const k = String(s.id)
+          updates.push({ id: k, ...withStoredHistory({ points: trimmed, value: fakeValue }, { points: dataMap[k], value: currentValues[k] }, LIVE_PTS) })
         }
       }
       if (updates.length > 0) actions.mergeSensorData(updates)

@@ -50,6 +50,22 @@ pub struct Reading {
     pub ts_ms: i64,
 }
 
+/// A device without values: `timestamp` and `ts_ms` 0 say it was never read.
+fn empty_snapshot(device_id: &str, status: DeviceStatus) -> DeviceSnapshot {
+    DeviceSnapshot {
+        device_id: device_id.to_string(),
+        status,
+        timestamp: 0,
+        metrics: HashMap::new(),
+        simulated: false,
+        protocol: None,
+        ts_ms: 0,
+        quality: HashMap::new(),
+        metric_ts_ms: HashMap::new(),
+        quality_detail: HashMap::new(),
+    }
+}
+
 /// Set `map[key]` to `value`, allocating the key only when it is new.
 fn set_in_place<V>(map: &mut HashMap<String, V>, key: &str, value: V) {
     match map.get_mut(key) {
@@ -334,18 +350,7 @@ impl DeviceCache {
             if !devices.contains_key(device_id) {
                 devices.insert(
                     device_id.to_string(),
-                    Arc::new(DeviceSnapshot {
-                        device_id: device_id.to_string(),
-                        status: DeviceStatus::Online,
-                        timestamp: 0,
-                        metrics: HashMap::new(),
-                        simulated,
-                        protocol: None,
-                        ts_ms: 0,
-                        quality: HashMap::new(),
-                        metric_ts_ms: HashMap::new(),
-                        quality_detail: HashMap::new(),
-                    }),
+                    Arc::new(empty_snapshot(device_id, DeviceStatus::Online)),
                 );
             }
             let Some(shared) = devices.get_mut(device_id) else {
@@ -429,8 +434,13 @@ impl DeviceCache {
         }
     }
 
+    /// Note that a device answers or not. One that has never answered since
+    /// the start gets an entry without values when it goes offline: it was
+    /// tried and is not there, which is not the same as not tried yet.
     pub async fn set_status(&self, device_id: &str, status: DeviceStatus) {
         let old_status = {
+            // Lock order is always protocols → devices.
+            let protocol = self.protocols.read().await.get(device_id).cloned();
             let mut devices = self.devices.write().await;
             let old = devices.get(device_id).map(|e| e.status.clone());
             if let Some(entry) = devices.get_mut(device_id) {
@@ -444,13 +454,20 @@ impl DeviceCache {
                     }
                 }
                 self.bump(device_id);
+            } else if status == DeviceStatus::Offline {
+                devices.insert(
+                    device_id.to_string(),
+                    Arc::new(DeviceSnapshot {
+                        protocol,
+                        ..empty_snapshot(device_id, status.clone())
+                    }),
+                );
+                self.bump(device_id);
             }
             old
         };
         // Wake the live-data broadcaster: with no other device updating the
         // cache, clients would keep showing this one's last values as good.
-        // A device that never answered has no entry, and its tags read as
-        // offline too.
         if old_status.as_ref() != Some(&status) {
             let _ = self.trigger.send(true);
         }
@@ -557,6 +574,20 @@ impl DeviceCache {
                     DeviceStatus::Offline => "offline",
                 };
                 (id.clone(), status_str.to_string())
+            })
+            .collect()
+    }
+
+    /// The link of every device tried so far, as the messages that report a
+    /// change of it: what a client that connects now has missed.
+    pub async fn device_links(&self) -> Vec<ServerMessage> {
+        let devices = self.devices.read().await;
+        devices
+            .values()
+            .map(|snap| ServerMessage::DeviceStatus {
+                device_id: snap.device_id.clone(),
+                online: snap.status == DeviceStatus::Online,
+                latency_ms: None,
             })
             .collect()
     }
@@ -735,12 +766,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_set_status_nonexistent() {
+    async fn a_device_that_never_answered_is_offline_without_values() {
         let cache = DeviceCache::new();
-        cache.set_status("ghost", DeviceStatus::Offline).await;
+        cache.register_protocol("plc", "s7").await;
+        cache.set_status("plc", DeviceStatus::Offline).await;
 
         let all = cache.get_all().await;
-        assert!(all.is_empty());
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].status, DeviceStatus::Offline);
+        assert_eq!(all[0].protocol.as_deref(), Some("s7"));
+        assert!(all[0].metrics.is_empty());
+        assert_eq!((all[0].timestamp, all[0].ts_ms), (0, 0), "never read");
+
+        // A retry that fails too is no news.
+        let mut rx = cache.trigger_receiver();
+        rx.mark_unchanged();
+        cache.set_status("plc", DeviceStatus::Offline).await;
+        assert!(!rx.has_changed().unwrap());
+
+        // It answers: an ordinary device from then on.
+        cache
+            .update("plc", HashMap::from([("v".into(), 1.0)]), false)
+            .await;
+        let all = cache.get_all().await;
+        assert_eq!(all[0].status, DeviceStatus::Online);
+        assert_eq!(all[0].metrics["v"], 1.0);
+        assert!(all[0].ts_ms > 0);
+
+        cache.remove("plc").await;
+        assert!(cache.get_all().await.is_empty());
     }
 
     #[tokio::test]

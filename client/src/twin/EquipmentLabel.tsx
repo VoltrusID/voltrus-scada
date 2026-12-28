@@ -2,6 +2,7 @@ import { Html } from '@react-three/drei'
 import { SensorConfig } from '../types'
 import { useTrackedCurrentValues } from '../store/dashboardStore'
 import { stColor } from '../styles'
+import { neverRead } from '../quality'
 
 interface Props {
   name: string
@@ -32,7 +33,7 @@ export function EquipmentLabel({ name, sensors }: Props) {
               <div style={{ width: 6, height: 6, borderRadius: '50%', background: st === 'critical' ? '#ef4444' : st === 'warning' ? '#eab308' : '#22c55e', flexShrink: 0 }} />
               <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 10 }}>{s.name}:</span>
               <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: st === 'normal' ? s.color : st === 'critical' ? '#ef4444' : '#eab308' }}>
-                {cv && cv.value != null && !Number.isNaN(cv.value) ? cv.value.toFixed(s.decimals) : 'OFFLINE'} {s.unit}
+                {cv && cv.value != null && !Number.isNaN(cv.value) ? cv.value.toFixed(s.decimals) : neverRead(cv) ? '—' : 'OFFLINE'} {s.unit}
               </span>
             </div>
           )

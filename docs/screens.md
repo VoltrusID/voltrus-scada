@@ -16,6 +16,7 @@ way on every surface and with no setting per widget. One style map in the client
 | Bad | quality `bad`, `bad_comm_failure`, `bad_device_error`, `bad_config_error` | `--hmi-stale` | `✕` | BAD |
 | Uncertain | quality `uncertain`, `uncertain_stale` | `--hmi-stale` | `?` | UNCERTAIN |
 | Offline | the device is unreachable and there is no value | `--text-muted` | | OFFLINE |
+| No data | quality `bad_no_value`: not read since the server started, and the device is not known to be offline | `--text-muted` | | NO DATA |
 | Normal | none of the above | the widget's own colour | | |
 
 Quality wins over the alarm level, because the server evaluates alarms on good

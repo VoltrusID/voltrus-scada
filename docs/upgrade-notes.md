@@ -12,6 +12,22 @@ page is where such changes are written down. Newest release first.
   that message again; an unattended install waited there for a click. Setup now
   asks Windows about the service and never runs the program it replaces.
   Nothing needs action: there is no need to delete the old `voltrus.exe` first.
+* **A device that is off when the server starts is shown as offline.** The
+  native console said "0 offline" and "No value received yet" until the
+  device's next connection attempt, up to 30 seconds later, and the web client
+  showed the last stored values as current for as long. Clients now get every
+  tag and device link as soon as they connect.
+* **New data quality `bad_no_value`:** the tag was not read since the server
+  started and its device is not known to be offline. These tags had
+  `bad_comm_failure` before, which now always means an unreachable device.
+  Their status stays `offline`. A script or page that tests for
+  `bad_comm_failure` to find unread tags should test for both.
+* **Devices that never answered are listed as offline** in `/api/v1/live`,
+  `/api/v1/health`, `voltrus_device_up` (0) and the MCP device list, where
+  they were missing or `unknown`. In `/api/v1/live` their `timestamp` is 0.
+* **Quick Start leaves gauges room:** a register that read 98 got a gauge of
+  0–100. The range is now at least half again the scanned value (0–200).
+  Existing tags keep their range; change it in the Data Manager.
 
 ## v0.75.0
 

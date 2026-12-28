@@ -10,6 +10,7 @@ pub fn spawn_data_broadcaster(
 ) {
     tokio::spawn(async move {
         let mut rx = cache.trigger_receiver();
+        let mut clients = ws_manager.as_ref().map(|ws| ws.generation_receiver());
 
         // Cache data sources between ticks; only re-fetch periodically. The
         // evaluator keeps the evaluated tags and re-evaluates only what can
@@ -34,6 +35,16 @@ pub fn spawn_data_broadcaster(
             tokio::select! {
                 r = rx.changed() => {
                     if r.is_err() { break; }
+                }
+                // A client connected or subscribed: it gets every tag now,
+                // not when a device next updates the cache, which may be
+                // never while they are all offline.
+                () = new_client(&mut clients) => {
+                    // A client subscribes right after connecting: one pass for both.
+                    tokio::time::sleep(CLIENT_SETTLE).await;
+                    if let Some(clients) = &mut clients {
+                        clients.mark_unchanged();
+                    }
                 }
                 _ = ds_timer.tick() => {
                     if let Ok(ds) = storage.list_data_sources(None).await {
@@ -136,6 +147,20 @@ pub fn spawn_data_broadcaster(
             }
         }
     });
+}
+
+/// How long the broadcaster lets a new client's subscriptions come in, which
+/// also bounds how often clients can make it send every tag.
+const CLIENT_SETTLE: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Resolves when a client connects or subscribes; never without a manager.
+async fn new_client(clients: &mut Option<tokio::sync::watch::Receiver<u64>>) {
+    if let Some(clients) = clients
+        && clients.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
 }
 
 /// One data source's broadcast state: value bits, sample time, status, quality.

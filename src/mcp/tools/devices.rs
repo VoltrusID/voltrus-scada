@@ -64,6 +64,11 @@ pub fn tools() -> Vec<Tool> {
     tools
 }
 
+/// When a device last gave a value (Unix s), `None` if it never did.
+fn last_update(snapshot: &crate::models::DeviceSnapshot) -> Option<i64> {
+    (snapshot.timestamp > 0).then_some(snapshot.timestamp)
+}
+
 fn status_str(status: &DeviceStatus) -> &'static str {
     match status {
         DeviceStatus::Online => "online",
@@ -107,7 +112,7 @@ async fn one_device(ctx: &Ctx, id: &str) -> ToolResult {
         .find(|s| s.device_id == id)
     {
         out["status"] = json!(status_str(&snapshot.status));
-        out["last_update"] = json!(snapshot.timestamp);
+        out["last_update"] = json!(last_update(&snapshot));
         let mut metrics: Vec<&String> = snapshot.metrics.keys().collect();
         metrics.sort();
         out["metrics"] = json!(metrics);
@@ -142,7 +147,7 @@ async fn all_devices(ctx: &Ctx) -> ToolResult {
             match snapshots.iter().find(|s| s.device_id == id) {
                 Some(s) => {
                     device["status"] = json!(status_str(&s.status));
-                    device["last_update"] = json!(s.timestamp);
+                    device["last_update"] = json!(last_update(s));
                     device["metric_count"] = json!(s.metrics.len());
                 }
                 None => device["status"] = json!("unknown"),
@@ -161,7 +166,7 @@ async fn all_devices(ctx: &Ctx) -> ToolResult {
             "protocol": s.protocol.as_deref().unwrap_or("modbus"),
             "status": status_str(&s.status),
             "simulated": s.simulated,
-            "last_update": s.timestamp,
+            "last_update": last_update(s),
             "metric_count": s.metrics.len(),
         }));
     }

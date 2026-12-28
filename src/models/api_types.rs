@@ -146,7 +146,8 @@ pub struct DataSourceData {
     pub source_type: String,
     pub status: String,
     /// Data quality of the value: `good`, `uncertain`, `uncertain_stale`,
-    /// `bad`, `bad_comm_failure`, `bad_device_error` or `bad_config_error`.
+    /// `bad`, `bad_comm_failure`, `bad_device_error`, `bad_config_error` or
+    /// `bad_no_value`.
     pub quality: crate::quality::Quality,
     /// When the value was read from the device (Unix ms); absent for
     /// generated values.

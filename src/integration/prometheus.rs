@@ -62,10 +62,15 @@ pub async fn render_metrics(cache: &DeviceCache, storage: &Storage) -> String {
         } else {
             0.0
         };
-        let ts_ms = snap.timestamp * 1000;
+        // A device that never answered has no time of its last reading:
+        // without one Prometheus takes the time of the scrape.
+        let at = if snap.timestamp > 0 {
+            format!(" {}", snap.timestamp * 1000)
+        } else {
+            String::new()
+        };
         buf.push_str(&format!(
-            "voltrus_device_up{{device=\"{}\"}} {} {}\n",
-            device, up, ts_ms
+            "voltrus_device_up{{device=\"{device}\"}} {up}{at}\n"
         ));
     }
 

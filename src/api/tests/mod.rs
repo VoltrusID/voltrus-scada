@@ -39,6 +39,7 @@ mod mobile;
 mod mqtt_broker;
 mod naming_convention;
 mod notifications;
+mod offline_at_start;
 mod outbound_webhooks;
 mod password_change_gate;
 mod poll_interval;

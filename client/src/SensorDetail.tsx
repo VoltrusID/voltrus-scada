@@ -10,6 +10,7 @@ import { useAnnotations, useCreateAnnotation, useDeleteAnnotation } from './quer
 import { useQuery } from '@tanstack/react-query';
 import { getWritePolicy } from './api/commands';
 import { distinctColors, overlayScales, sideLabel } from './trend/overlayAxes';
+import { neverRead } from './quality';
 import { csvExportUrl } from './historyQuery';
 import { normalSilenceMs } from './trendGaps';
 import { PEN_COLORS } from './trend/trendModel';
@@ -30,10 +31,11 @@ export function SensorDetail({ sensor, onBack, historyRange, onRangeChange, hist
   const currentValue = useSensorCurrentValue(sensor.id)
 
   // No reading has arrived for this tag: say so, never a stand-in value or a "normal".
-  const st = currentValue?.status ?? 'no data';
+  const unread = !currentValue || neverRead(currentValue);
+  const st = unread ? 'no data' : currentValue.status;
   const isOffline = st === 'offline';
-  const curV = isOffline ? null : currentValue?.value ?? null;
-  const stCol = stColor(currentValue ? st : 'offline');
+  const curV = isOffline || unread ? null : currentValue.value ?? null;
+  const stCol = stColor(unread ? 'offline' : st);
 
   const [overlayIds, setOverlayIds] = useState<number[]>([]);
   // Only the overlaid tags' points: other tags' live updates do not redraw this view.
@@ -146,7 +148,7 @@ export function SensorDetail({ sensor, onBack, historyRange, onRangeChange, hist
           <a href={csvExportUrl({ range: historyRange, sensor: sensor.key, device: sensor.device_id, ...(mode === 'history' ? { detail: historyDetail, agg: historyAutoAgg } : {}) })} download style={{ ...btnStyle, textDecoration: 'none', padding: '3px 8px', fontSize: 11 }}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>CSV
           </a>
-          <div style={{ padding: '2px 8px', borderRadius: 4, fontWeight: 600, fontSize: 10, textTransform: 'uppercase', background: st === 'critical' ? 'rgba(239,68,68,.15)' : st === 'warning' ? 'rgba(234,179,8,.15)' : isOffline || !currentValue ? 'rgba(100,100,100,.15)' : 'rgba(34,197,94,.15)', color: stCol }}>{st}</div>
+          <div style={{ padding: '2px 8px', borderRadius: 4, fontWeight: 600, fontSize: 10, textTransform: 'uppercase', background: st === 'critical' ? 'rgba(239,68,68,.15)' : st === 'warning' ? 'rgba(234,179,8,.15)' : isOffline || unread ? 'rgba(100,100,100,.15)' : 'rgba(34,197,94,.15)', color: stCol }}>{st}</div>
           {canOperate && (
             <button
               onClick={() => setShowWriteDialog(true)}
@@ -177,7 +179,7 @@ export function SensorDetail({ sensor, onBack, historyRange, onRangeChange, hist
         <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 12px', display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Current</div>
           <div style={{ fontFamily: "var(--font-mono)", fontSize: 18, fontWeight: 700, color: st === 'normal' ? sensor.color : stCol }}>
-            {curV != null ? curV.toFixed(sensor.decimals) : currentValue ? 'OFFLINE' : '—'}<span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400, marginLeft: 3 }}>{sensor.unit}</span>
+            {curV != null ? curV.toFixed(sensor.decimals) : unread ? '—' : 'OFFLINE'}<span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400, marginLeft: 3 }}>{sensor.unit}</span>
           </div>
         </div>
         {[{ l: 'Min', v: stats.safeValues.length ? stats.minV.toFixed(sensor.decimals) : '—' }, { l: 'Max', v: stats.safeValues.length ? stats.maxV.toFixed(sensor.decimals) : '—' }, { l: 'Avg', v: stats.safeValues.length ? stats.avgV.toFixed(sensor.decimals) : '—' }, { l: 'Pts', v: String(stats.pointCount) }].map((s, i) => (
