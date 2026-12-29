@@ -1,0 +1,66 @@
+name: plant-sim
+
+# The Rust demo plant simulator (scenarios/wtp-hmi/plant-sim-rs). Its own version line: tags plant-sim-vX.Y.Z.
+on:
+  push:
+    branches: [main]
+    paths: [scenarios/wtp-hmi/**, .github/workflows/plant-sim.yml]
+    tags: ["plant-sim-v*"]
+  pull_request:
+    paths: [scenarios/wtp-hmi/**, .github/workflows/plant-sim.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scenarios/wtp-hmi/plant-sim-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: scenarios/wtp-hmi/plant-sim-rs
+      # 3.11 = the demo host's Python; 3.12+ compensates float sums and would differ in the last bit.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Byte-for-byte comparison with plant-sim.py
+        run: python3 tests/compare.py target/release/voltrus-plant-sim
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/plant-sim-v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: scenarios/wtp-hmi/plant-sim-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Tag matches Cargo.toml
+        run: |
+          want="plant-sim-v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          [ "$want" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != $want"; exit 1; }
+      - run: cargo build --release --target x86_64-unknown-linux-musl
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=voltrus-plant-sim-x86_64-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/voltrus-plant-sim "$out"
+          sha256sum "$out" > "$out.sha256"
+          ver="${GITHUB_REF_NAME#plant-sim-v}"
+          awk -v v="$ver" '$0 ~ "^## "v {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" "$out" "$out.sha256" --title "Demo plant simulator $ver" \
+            --notes-file notes.md --latest=false

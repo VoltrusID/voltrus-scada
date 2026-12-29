@@ -1,6 +1,6 @@
 [workspace]
 members = [".", "native", "collab", "dissect", "vendor/mt-iec104"]
-exclude = ["enterprise"]
+exclude = ["enterprise", "scenarios/wtp-hmi/plant-sim-rs"]
 resolver = "2"
 
 # The product release version: the server (`voltrus`) and the native console
