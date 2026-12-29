@@ -2,7 +2,7 @@
 """Compare voltrus-plant-sim (Rust) with plant-sim.py byte for byte.
 
 Both run deterministically: no noise (gauss -> mean, uniform -> middle, randint -> 0x1234), the wall clock fixed at
-an epoch, the WTP clock at step * 0.5 s. After N steps, every model value is compared, then both serve on their own
+an epoch, the WTP clock at step * 0.5 s. After N steps, every model value is compared (equal to 1e-12, for libm differences in the last bit), then both serve on their own
 ports without ticking and receive the same battery of Modbus, S7comm and EtherNet/IP requests (valid, invalid and
 writes followed by reads); every response must be identical.
 
@@ -70,7 +70,8 @@ def compare_values(py, rs):
         bad.append(f'keys differ: only python {sorted(set(py) - set(rs))}, only rust {sorted(set(rs) - set(py))}')
     for k in sorted(set(py) & set(rs)):
         a, b = float(py[k]), rs[k]
-        if not (a == b or (math.isnan(a) and math.isnan(b))):
+        # libm differences (glibc vs musl hypot/tan) can move the last bit; anything above 1e-12 is a real difference
+        if not (a == b or (math.isnan(a) and math.isnan(b)) or abs(a - b) <= 1e-12 * max(abs(a), abs(b))):
             bad.append(f'{k}: python {a!r} rust {b!r}')
     return bad
 
