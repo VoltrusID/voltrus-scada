@@ -232,9 +232,7 @@ impl Storage {
 
     /// Query distinct device IDs with full-resolution telemetry (raw or packed).
     pub async fn get_telemetry_device_ids(&self) -> Result<Vec<String>> {
-        let storage = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
+        self.with_reader(move |conn| {
             let mut stmt = conn
                 .prepare(
                     "SELECT device_id FROM telemetry
@@ -253,15 +251,12 @@ impl Storage {
             Ok(ids)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Query distinct metrics of a device with full-resolution telemetry (raw or packed).
     pub async fn get_telemetry_metrics(&self, device_id: &str) -> Result<Vec<String>> {
-        let storage = self.clone();
         let device_id = device_id.to_string();
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
+        self.with_reader(move |conn| {
             let mut stmt = conn
                 .prepare(
                     "SELECT metric FROM telemetry WHERE device_id = ?1
@@ -280,7 +275,6 @@ impl Storage {
             Ok(metrics)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Query telemetry history for a device with optional metric filter, oldest
@@ -297,14 +291,12 @@ impl Storage {
         to: i64,
         metric: Option<&str>,
     ) -> Result<Vec<DataPoint>> {
-        let storage = self.clone();
         let device_id = device_id.to_string();
         let metric = metric.map(|s| s.to_string());
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
+        self.with_reader(move |conn| {
             let samples: Vec<(i64, f64)> = match &metric {
                 Some(m) => super::historian::read_series_thinned(
-                    &conn,
+                    conn,
                     &device_id,
                     m,
                     from,
@@ -312,7 +304,7 @@ impl Storage {
                     5000,
                     super::historian::Thin::Extremes,
                 )?,
-                None => super::historian::read_device_all(&conn, &device_id, from, to, 5000)?
+                None => super::historian::read_device_all(conn, &device_id, from, to, 5000)?
                     .into_iter()
                     .map(|(ts, _, v)| (ts, v))
                     .collect(),
@@ -323,7 +315,6 @@ impl Storage {
                 .collect())
         })
         .await
-        .context("Task join failed")?
     }
 
     // ── Analytics aggregation methods ──
@@ -393,11 +384,9 @@ impl Storage {
         to: i64,
         interval_secs: i64,
     ) -> Result<Vec<(i64, crate::analytics::AggregatedMetric)>> {
-        let conn = self.conn.clone();
         let device_id = device_id.to_string();
         let metric = metric.to_string();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut stmt = conn
                 .prepare(
                     "SELECT
@@ -446,7 +435,6 @@ impl Storage {
             Ok(results)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Aggregate a single time period into one AggregatedMetric.

@@ -88,6 +88,8 @@ interface Props {
   allSensors?: SensorConfig[]
 }
 
+const NO_PICTURE: ScadaLayoutState = { widgets: [], connections: [] }
+
 type Selection = { kind: 'widget' | 'connection'; id: string } | null
 type Tool = 'select' | 'connect'
 
@@ -150,6 +152,8 @@ export const ScadaView: React.FC<Props> = ({
   const [faceplateId, setFaceplateId] = useState<string | null>(null)
   const clipboard = useRef<WidgetInstance | null>(null)
   const loadedScreen = useRef<string | null>(null)
+  /** The screen `layout` belongs to: until the next one has loaded, its picture must not stand under the new name. */
+  const [shownScreen, setShownScreen] = useState<string | null>(null)
   const savingRef = useRef(false)
   /** Screen whose auto-save failed on switch; its edits stay on screen until a manual save succeeds. */
   const autoSaveFailed = useRef<string | null>(null)
@@ -208,6 +212,7 @@ export const ScadaView: React.FC<Props> = ({
     // The refetch after our own save echoes what's on screen; keep undo history and selection.
     if (sameScreen && JSON.stringify(next) === JSON.stringify(layout)) return
     loadedScreen.current = activeScreen
+    setShownScreen(activeScreen)
     dispatch({ type: 'LOAD_LAYOUT', widgets: next.widgets, connections: next.connections })
     setSelection(null)
     setFaceplateId(null)
@@ -470,7 +475,10 @@ export const ScadaView: React.FC<Props> = ({
 
   // The inspector column is always reserved in edit mode: opening it on select would rescale the stage under the pointer.
   const rightOpen = editMode
-  const faceplateWidget = !editMode && faceplateId ? layout.widgets.find(w => w.id === faceplateId) : undefined
+  // Unsaved edits of the previous screen stay visible until they are saved (see the load effect).
+  const switching = shownScreen !== activeScreen && !dirty && !saving
+  const picture = switching ? NO_PICTURE : layout
+  const faceplateWidget = !editMode && faceplateId ? picture.widgets.find(w => w.id === faceplateId) : undefined
   const fpRef = faceplateWidget ? faceplateOf(faceplateWidget.config) : null
   const fpDef = fpRef ? faceplateDefs.find(d => d.id === fpRef.id) : undefined
   const mapped = fpRef && fpDef ? { def: fpDef, map: fpRef.map } : null
@@ -503,7 +511,7 @@ export const ScadaView: React.FC<Props> = ({
               screenName={screenName}
               equipment={scadaEquipment}
               connections={scadaConnections}
-              widgets={layout.widgets}
+              widgets={picture.widgets}
               sensors={sensors}
               onOpen={activateWidget}
               activatable={isActivatable}
@@ -514,7 +522,7 @@ export const ScadaView: React.FC<Props> = ({
             />
           ) : (
           <ScadaCanvas
-            layout={layout}
+            layout={picture}
             sensors={sensors}
             editMode={editMode}
             selectedId={editMode ? (selection?.kind === 'widget' ? selection.id : connectFrom) : faceplateWidget?.id ?? null}
@@ -534,9 +542,9 @@ export const ScadaView: React.FC<Props> = ({
             overlay={editMode ? undefined : (stage, s) => <PopupLayer sensors={allSensors ?? sensors} stage={stage} scale={s} />}
           >
             <ConnectionLayer
-              widgets={layout.widgets}
+              widgets={picture.widgets}
               sensors={sensors}
-              connections={layout.connections}
+              connections={picture.connections}
               editMode={editMode}
               selectedId={selection?.kind === 'connection' ? selection.id : null}
               onSelect={tool === 'select' ? id => setSelection({ kind: 'connection', id }) : undefined}
@@ -610,6 +618,10 @@ export const ScadaView: React.FC<Props> = ({
                 </button>
               )}
             </div>
+          )}
+          {!editMode && switching && (
+            // The delay keeps the text from flashing on a normal, quick switch.
+            <div className="scada-switching" data-testid="scada-loading" role="status">{t('common.loading')}</div>
           )}
           {editMode && !loaded && (
             // Switching to the draft: no edits until it is here, or a save would be based on the published rows.

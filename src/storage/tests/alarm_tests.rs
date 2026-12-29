@@ -769,7 +769,11 @@ async fn unresolved_alarms_have_a_partial_index() {
             |r| r.get(3),
         )
         .unwrap();
-    assert!(plan.contains("idx_alarms_unresolved"), "{plan}");
+    // Either index holds only the unresolved rows.
+    assert!(
+        plan.contains("idx_alarms_unresolved") || plan.contains("idx_alarms_open"),
+        "{plan}"
+    );
 }
 
 #[tokio::test]
@@ -1152,4 +1156,204 @@ async fn unresolved_limit_alarm_keys_lists_the_tags_resolve_can_clear() {
     storage.resolve_active_alarms("tank", None).await.unwrap();
     let keys = storage.unresolved_limit_alarm_keys().await.unwrap();
     assert_eq!(keys, ["pump"].map(String::from).into_iter().collect());
+}
+
+// ── Long reads do not stop recording ──
+
+/// Every read that grows with the stored history answers while the shared
+/// connection is busy: on a slow disk these take many seconds, and on the
+/// shared connection nothing would be recorded meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn long_reads_do_not_need_the_shared_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::new(dir.path().join("t.db").to_str().unwrap()).unwrap();
+    storage
+        .insert_batch(&[("d".into(), 1000, "m".into(), 1.5)])
+        .await
+        .unwrap();
+    let id = storage
+        .create_alarm("d.m", "critical", 2.0, 1.0, "High", 0.0)
+        .await
+        .unwrap();
+
+    let shared = storage.conn.lock().unwrap();
+    let reads = async {
+        assert_eq!(storage.list_alarms(None, 10).await.unwrap().len(), 1);
+        assert_eq!(storage.count_active_alarms().await.unwrap(), 1);
+        assert_eq!(
+            storage.get_alarm_summary().await.unwrap().active_critical,
+            1
+        );
+        assert_eq!(
+            storage.get_alarm_analytics(None, None).await.unwrap().len(),
+            1
+        );
+        assert_eq!(
+            storage.alarm_trigger_times("d.m", 0).await.unwrap().len(),
+            1
+        );
+        assert_eq!(
+            storage
+                .list_alarms_between(0, i64::MAX)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        storage.list_alarm_journal(id, 10).await.unwrap();
+        storage
+            .list_alarm_audit(None, None, None, 10)
+            .await
+            .unwrap();
+        assert_eq!(storage.get_compression_stats().await.unwrap().hot_rows, 1);
+        let series = storage.query_device_series("d", 0, 2000, 60, None).await;
+        assert_eq!(series.unwrap().len(), 1);
+        let samples = storage.query_device_samples("d", 0, 2000, 10).await;
+        assert_eq!(samples.unwrap(), vec![(1000, "m".to_string(), 1.5)]);
+        let history = storage.query_history_multi("d", 0, 2000, Some("m")).await;
+        assert_eq!(history.unwrap().len(), 1);
+        let values = storage.get_metric_values_for_range("d", "m", 0, 2000).await;
+        assert_eq!(values.unwrap(), vec![(1000, 1.5)]);
+        let missing = storage
+            .tags_without_history(vec![("d".into(), "m".into()), ("d".into(), "x".into())])
+            .await;
+        assert_eq!(missing.unwrap().len(), 1);
+        for aggregation in [None, Some("avg")] {
+            storage
+                .query_telemetry_export(
+                    Some("d"),
+                    None,
+                    None,
+                    None,
+                    aggregation,
+                    aggregation.map(|_| "1h"),
+                    10,
+                    0,
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(storage.get_telemetry_device_ids().await.unwrap(), ["d"]);
+        assert_eq!(storage.get_telemetry_metrics("d").await.unwrap(), ["m"]);
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), reads)
+        .await
+        .expect("a read waited for the shared connection");
+    drop(shared);
+}
+
+/// The queries behind the alarm lists, the counts and the minute task that ends
+/// expired shelving use an index of only their rows.
+#[tokio::test]
+async fn alarm_lists_do_not_read_the_whole_alarm_history() {
+    let storage = Storage::new_in_memory().unwrap();
+    let conn = storage.conn.lock().unwrap();
+    let plan = |sql: &str| -> String {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(3)).unwrap();
+        rows.map(|r| r.unwrap()).collect::<Vec<_>>().join("; ")
+    };
+    let newest = "ORDER BY triggered_at DESC LIMIT 50";
+    for (index, sql) in [
+        (
+            "idx_alarms_open",
+            format!(
+                "SELECT * FROM alarms WHERE acknowledged_at IS NULL AND resolved_at IS NULL
+                   AND COALESCE(state, 'active') = 'active' {newest}"
+            ),
+        ),
+        (
+            "idx_alarms_open",
+            format!("SELECT * FROM alarms WHERE resolved_at IS NULL {newest}"),
+        ),
+        (
+            "idx_alarms_acknowledged",
+            format!("SELECT * FROM alarms WHERE acknowledged_at IS NOT NULL {newest}"),
+        ),
+        (
+            "idx_alarms_shelved",
+            format!("SELECT * FROM alarms WHERE state = 'shelved' {newest}"),
+        ),
+        (
+            "idx_alarms_shelved",
+            "SELECT COUNT(*) FROM alarms WHERE state = 'shelved'".to_string(),
+        ),
+        (
+            "idx_alarms_shelved",
+            "SELECT id FROM alarms WHERE state = 'shelved' AND shelved_until IS NOT NULL
+               AND shelved_until <= 5"
+                .to_string(),
+        ),
+    ] {
+        let plan = plan(&sql);
+        assert!(plan.contains(index), "{sql}\n  {plan}");
+    }
+}
+
+#[tokio::test]
+async fn unresolved_alarms_include_old_and_acknowledged_ones() {
+    let storage = Storage::new_in_memory().unwrap();
+    let raise = async |key: &str| {
+        storage
+            .create_alarm(key, "warning", 2.0, 1.0, "High", 0.0)
+            .await
+            .unwrap()
+    };
+    raise("waiting").await;
+    let acknowledged = raise("acknowledged").await;
+    storage
+        .acknowledge_alarm(acknowledged, "admin", 0)
+        .await
+        .unwrap();
+    // Newer alarms that have cleared must not push the open ones off the list.
+    for _ in 0..5 {
+        raise("chatter").await;
+        storage
+            .resolve_active_alarms("chatter", None)
+            .await
+            .unwrap();
+    }
+    let keys = async |status: &str| {
+        let mut keys: Vec<String> = storage
+            .list_alarms(Some(status), 3)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| a.source_key)
+            .collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(keys("unresolved").await, ["acknowledged", "waiting"]);
+    assert_eq!(keys("active").await, ["waiting"]);
+    let summary = storage.get_alarm_summary().await.unwrap();
+    assert_eq!((summary.active_warning, summary.shelved), (1, 0));
+    assert_eq!(summary.recent_24h, 7);
+}
+
+#[tokio::test]
+async fn alarm_analytics_name_the_tag() {
+    let storage = Storage::new_in_memory().unwrap();
+    storage
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO data_sources (key, name, min_val, max_val, warn_val, crit_val, base_val)
+             VALUES ('power_kw', 'Plant Power Demand', 0, 100, 80, 90, 50)",
+            [],
+        )
+        .unwrap();
+    for key in ["power_kw", "power_kw", "deleted_tag"] {
+        storage
+            .create_alarm(key, "warning", 2.0, 1.0, "High", 0.0)
+            .await
+            .unwrap();
+    }
+    let entries = storage.get_alarm_analytics(None, None).await.unwrap();
+    let names: Vec<_> = entries
+        .iter()
+        .map(|e| (e.source_name.as_str(), e.trigger_count))
+        .collect();
+    assert_eq!(names, [("Plant Power Demand", 2), ("deleted_tag", 1)]);
 }
