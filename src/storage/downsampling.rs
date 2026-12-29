@@ -188,8 +188,8 @@ impl Storage {
     /// the answer is as long as the window divided by the bucket width, never
     /// cut short. `metrics` restricts the tags (`None` is all of them).
     ///
-    /// The connection is released between tags, so a long window does not hold
-    /// up the pollers' inserts for its whole duration.
+    /// Reads on a connection of its own, so a long window does not hold up the
+    /// pollers' inserts.
     pub async fn query_device_series(
         &self,
         device_id: &str,
@@ -198,23 +198,15 @@ impl Storage {
         bucket_secs: i64,
         metrics: Option<std::collections::HashSet<String>>,
     ) -> Result<std::collections::BTreeMap<String, Vec<historian::SeriesBucket>>> {
-        let storage = self.clone();
         let device_id = device_id.to_string();
-
-        tokio::task::spawn_blocking(move || {
-            let wanted: Vec<String> = {
-                let conn = storage.lock_conn();
-                historian::series_metrics(&conn, &device_id, from, to)?
-                    .into_iter()
-                    .filter(|m| metrics.as_ref().is_none_or(|set| set.contains(m)))
-                    .collect()
-            };
+        self.with_reader(move |conn| {
             let mut out = std::collections::BTreeMap::new();
-            for metric in wanted {
-                let buckets = {
-                    let conn = storage.lock_conn();
-                    historian::bucket_series(&conn, &device_id, &metric, from, to, bucket_secs)?
-                };
+            for metric in historian::series_metrics(conn, &device_id, from, to)? {
+                if metrics.as_ref().is_some_and(|set| !set.contains(&metric)) {
+                    continue;
+                }
+                let buckets =
+                    historian::bucket_series(conn, &device_id, &metric, from, to, bucket_secs)?;
                 if !buckets.is_empty() {
                     out.insert(metric, buckets);
                 }
@@ -222,7 +214,6 @@ impl Storage {
             Ok(out)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Which of `tags` (device id and metric) have no stored sample of any age.
@@ -233,19 +224,16 @@ impl Storage {
         if tags.is_empty() {
             return Ok(Default::default());
         }
-        let storage = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
+        self.with_reader(move |conn| {
             let mut out = std::collections::HashSet::new();
             for tag in tags {
-                if !historian::has_history(&conn, &tag.0, &tag.1)? {
+                if !historian::has_history(conn, &tag.0, &tag.1)? {
                     out.insert(tag);
                 }
             }
             Ok(out)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Every full-resolution sample of a device in `[from, to]`, for exports:
@@ -258,14 +246,11 @@ impl Storage {
         to: i64,
         max_samples: usize,
     ) -> Result<Vec<(i64, String, f64)>> {
-        let storage = self.clone();
         let device_id = device_id.to_string();
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
-            historian::read_device_all(&conn, &device_id, from, to, max_samples)
+        self.with_reader(move |conn| {
+            historian::read_device_all(conn, &device_id, from, to, max_samples)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Count total rows matching the export query filters (for pagination meta).
@@ -277,16 +262,13 @@ impl Storage {
         from: Option<i64>,
         to: Option<i64>,
     ) -> Result<i64> {
-        let storage = self.clone();
         let device_id = device_id.map(|s| s.to_string());
         let metric = metric.map(|s| s.to_string());
 
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
-            historian::count_samples(&conn, device_id.as_deref(), metric.as_deref(), from, to)
+        self.with_reader(move |conn| {
+            historian::count_samples(conn, device_id.as_deref(), metric.as_deref(), from, to)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Query telemetry rows for the export API with optional aggregation.
@@ -311,31 +293,29 @@ impl Storage {
     ) -> Result<(Vec<(i64, String, String, f64)>, i64)> {
         // Full resolution: raw rows and packed blocks merged.
         if aggregation.is_none() || interval.is_none() {
-            let storage = self.clone();
             let device_id = device_id.map(|s| s.to_string());
             let metric = metric.map(|s| s.to_string());
-            return tokio::task::spawn_blocking(move || {
-                let conn = storage.lock_conn();
-                let total = historian::count_samples(
-                    &conn,
-                    device_id.as_deref(),
-                    metric.as_deref(),
-                    from,
-                    to,
-                )?;
-                let rows = historian::export_page(
-                    &conn,
-                    device_id.as_deref(),
-                    metric.as_deref(),
-                    from,
-                    to,
-                    limit,
-                    offset,
-                )?;
-                Ok((rows, total))
-            })
-            .await
-            .context("Task join failed")?;
+            return self
+                .with_reader(move |conn| {
+                    let total = historian::count_samples(
+                        conn,
+                        device_id.as_deref(),
+                        metric.as_deref(),
+                        from,
+                        to,
+                    )?;
+                    let rows = historian::export_page(
+                        conn,
+                        device_id.as_deref(),
+                        metric.as_deref(),
+                        from,
+                        to,
+                        limit,
+                        offset,
+                    )?;
+                    Ok((rows, total))
+                })
+                .await;
         }
 
         // Determine the target table, time column, and value column up front
@@ -369,16 +349,13 @@ impl Storage {
             .count_telemetry_table(table, ts_col, device_id, metric, from, to)
             .await?;
 
-        let conn = self.conn.clone();
         let device_id = device_id.map(|s| s.to_string());
         let metric = metric.map(|s| s.to_string());
         let table = table.to_string();
         let ts_col = ts_col.to_string();
         let val_col = val_col.to_string();
 
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
-
+        self.with_reader(move |conn| {
             // Build WHERE clause using the correct time column for the target table
             let mut where_clauses: Vec<String> = Vec::new();
             let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
@@ -444,7 +421,6 @@ impl Storage {
             Ok((rows, total))
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Count rows in an aggregated telemetry table for pagination meta.
@@ -461,14 +437,12 @@ impl Storage {
         from: Option<i64>,
         to: Option<i64>,
     ) -> Result<i64> {
-        let conn = self.conn.clone();
         let device_id = device_id.map(|s| s.to_string());
         let metric = metric.map(|s| s.to_string());
         let table = table.to_string();
         let ts_col = ts_col.to_string();
 
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut sql = format!("SELECT COUNT(*) FROM {table} WHERE 1=1", table = table);
             let mut param_idx = 1usize;
 
@@ -512,7 +486,6 @@ impl Storage {
             Ok(count)
         })
         .await
-        .context("Task join failed")?
     }
 }
 

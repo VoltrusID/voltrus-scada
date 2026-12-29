@@ -4,6 +4,32 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## Unreleased
+
+Nothing needs action. The first start on a database with many stored alarms
+takes longer, because it adds three small indexes; on a slow disk count on up to
+a minute for 250,000 alarms.
+
+* **Opening alarms, trends, exports or statistics no longer stops recording.**
+  These reads used the same database connection as the historian. On a large
+  database or a slow disk they took many seconds, and until they ended no sample
+  was stored, no alarm was evaluated and every page waited. They now have
+  read-only connections of their own. The gaps this left in the stored history
+  stay: they are missing samples, not a display fault.
+* **The alarm lists, the alarm summary and the task that ends expired shelving**
+  (every minute) no longer read the whole alarm history.
+* **The alarm panel under a screen counts every open alarm.** It looked at the
+  latest 50 alarms only, so an older open alarm was missing from it while the
+  bell counted it. New: `GET /api/v1/alarms?status=unresolved`, every alarm that
+  has not cleared, acknowledged and shelved ones included.
+* **`status=active` and the alarm summary leave out alarms that have cleared.**
+  An alarm that cleared before it was shelved came back as active when the
+  shelving ended.
+* **Alarm analytics name the tag.** `source_name` was empty, and the web client
+  showed only bars and numbers. A tag has one row, under its current name.
+* **A screen that is slow to load shows "Loading…"**, not the picture of the
+  screen before it under the new name.
+
 ## v0.75.1
 
 One item can need action: a script or page that looks for unread tags by the

@@ -497,9 +497,7 @@ impl Storage {
         alarm_id: i64,
         limit: u32,
     ) -> Result<Vec<AlarmJournalEntry>> {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut stmt = conn
                 .prepare(
                     "SELECT id, alarm_id, event, at, actor FROM alarm_journal
@@ -522,7 +520,6 @@ impl Storage {
                 .context("Row mapping failed")
         })
         .await
-        .context("Task join failed")?
     }
 
     // ── Alarm audit ──
@@ -559,9 +556,7 @@ impl Storage {
         to: Option<i64>,
         limit: u32,
     ) -> Result<Vec<AlarmAuditEntry>> {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut sql = String::from(
                 "SELECT id, alarm_id, action, performed_by, details, created_at FROM alarm_audit_log WHERE 1=1",
             );
@@ -599,7 +594,6 @@ impl Storage {
                 .context("Row mapping failed")
         })
         .await
-        .context("Task join failed")?
     }
 
     // ── Alarm summary & analytics ──
@@ -608,46 +602,26 @@ impl Storage {
     /// `critical`; `high`/`major`/`warning`/`medium` count as warning; any other
     /// value counts as info, so every waiting alarm falls in exactly one bucket.
     pub async fn get_alarm_summary(&self) -> Result<AlarmSummary> {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let now = crate::timeutil::now_secs();
             let twenty_four_hours_ago = now - 86400;
 
-            let active_critical: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM alarms WHERE state = 'active' AND acknowledged_at IS NULL
-                       AND LOWER(COALESCE(priority, severity, '')) = 'critical'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap_or(0);
+            // `resolved_at IS NULL` limits the read to the few open alarms.
+            let (active_critical, active_warning, active_info): (i64, i64, i64) = conn.query_row(
+                "SELECT COALESCE(SUM(p = 'critical'), 0),
+                        COALESCE(SUM(p IN ('high', 'major', 'warning', 'medium')), 0),
+                        COALESCE(SUM(p NOT IN ('critical', 'high', 'major', 'warning', 'medium')), 0)
+                 FROM (SELECT LOWER(COALESCE(priority, severity, '')) AS p FROM alarms
+                       WHERE state = 'active' AND acknowledged_at IS NULL AND resolved_at IS NULL)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
 
-            let active_warning: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM alarms WHERE state = 'active' AND acknowledged_at IS NULL
-                       AND LOWER(COALESCE(priority, severity, '')) IN ('high', 'major', 'warning', 'medium')",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap_or(0);
-
-            let active_info: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM alarms WHERE state = 'active' AND acknowledged_at IS NULL
-                       AND LOWER(COALESCE(priority, severity, '')) NOT IN ('critical', 'high', 'major', 'warning', 'medium')",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap_or(0);
-
-            let shelved: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM alarms WHERE state = 'shelved'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap_or(0);
+            let shelved: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM alarms WHERE state = 'shelved'",
+                [],
+                |row| row.get(0),
+            )?;
 
             let recent_24h: i64 = conn
                 .query_row(
@@ -677,19 +651,20 @@ impl Storage {
             })
         })
         .await
-        .context("Task join failed")?
     }
 
+    /// How often each tag raised an alarm in the window, most often first, under
+    /// the tag's current name (alarms do not store one).
     pub async fn get_alarm_analytics(
         &self,
         from: Option<i64>,
         to: Option<i64>,
     ) -> Result<Vec<AlarmAnalyticsEntry>> {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut sql = String::from(
-                "SELECT source_key, COALESCE(source_name, source_key) as source_name,
+                "SELECT source_key,
+                        COALESCE((SELECT name FROM data_sources WHERE key = alarms.source_key),
+                                 NULLIF(MAX(source_name), ''), source_key) as source_name,
                         COUNT(*) as trigger_count,
                         COALESCE(AVG(CASE WHEN acknowledged_at IS NOT NULL THEN acknowledged_at - triggered_at END), 0) as avg_time_to_ack_secs,
                         MAX(triggered_at) as last_triggered_at
@@ -704,7 +679,7 @@ impl Storage {
                 sql.push_str(" AND triggered_at <= ?");
                 params.push(Box::new(t));
             }
-            sql.push_str(" GROUP BY source_key, source_name ORDER BY trigger_count DESC");
+            sql.push_str(" GROUP BY source_key ORDER BY trigger_count DESC");
 
             let mut stmt = conn.prepare(&sql).context("Prepare analytics query failed")?;
             let param_refs: Vec<&dyn rusqlite::types::ToSql> = params.iter().map(|p| p.as_ref()).collect();
@@ -754,15 +729,12 @@ impl Storage {
             Ok(entries)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Trigger times (unix seconds) of a tag's alarms since `since`, oldest first.
     pub async fn alarm_trigger_times(&self, source_key: &str, since: i64) -> Result<Vec<i64>> {
-        let conn = self.conn.clone();
         let key = source_key.to_string();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT triggered_at FROM alarms WHERE source_key = ?1 AND triggered_at >= ?2 ORDER BY triggered_at",
             )?;
@@ -770,6 +742,5 @@ impl Storage {
             rows.collect::<Result<Vec<_>, _>>().context("Row mapping failed")
         })
         .await
-        .context("Task join failed")?
     }
 }

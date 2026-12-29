@@ -8,6 +8,8 @@ import { useRole } from '../RoleContext'
 
 export const ALARM_BANNER_ROWS = 3
 const ROW_H = 26
+/** Most open alarms the banner counts; past it the numbers read "500+". */
+const BANNER_LIMIT = 500
 export const ALARM_BANNER_HEIGHT = 30 + ROW_H * ALARM_BANNER_ROWS
 
 const rank = (a: Alarm) => (a.acknowledged_at ? 0 : 2) + (a.severity === 'critical' ? 1 : 0)
@@ -16,10 +18,10 @@ const clock = (secs: number) => new Date(secs * 1000).toLocaleTimeString([], { h
 
 /** ISA-101 alarm banner under the runtime screen: newest unacknowledged alarms first, acknowledge in place. */
 export const AlarmBanner: React.FC = () => {
-  // 'all' rather than 'active': acknowledged alarms stay in the banner until they clear. Under ['alarms'] so acks refresh it.
+  // 'unresolved' rather than 'active': acknowledged alarms stay in the banner until they clear. Under ['alarms'] so acks refresh it.
   const { data: alarms = [] } = useQuery({
     queryKey: ['alarms', 'banner'],
-    queryFn: () => fetchJson<Alarm[]>('/api/v1/alarms?status=all&limit=50'),
+    queryFn: () => fetchJson<Alarm[]>(`/api/v1/alarms?status=unresolved&limit=${BANNER_LIMIT}`),
     refetchInterval: 3_000,
   })
   const ack = useAcknowledgeAlarm()
@@ -32,6 +34,7 @@ export const AlarmBanner: React.FC = () => {
   const sorted = [...active].sort((a, b) => rank(b) - rank(a) || b.triggered_at - a.triggered_at)
   const crit = active.filter(a => a.severity === 'critical').length
   const warn = active.length - crit
+  const more = alarms.length >= BANNER_LIMIT ? '+' : ''
   const unack = active.filter(a => !a.acknowledged_at).length
 
   return (
@@ -43,9 +46,9 @@ export const AlarmBanner: React.FC = () => {
         <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.1em', color: 'var(--text-muted)' }}>ALARMS</span>
         <Count color="var(--hmi-fault)" n={crit} label="critical" />
         <Count color="var(--hmi-warn)" n={warn} label="warning" />
-        <span style={{ color: unack ? 'var(--fg)' : 'var(--text-muted)' }}><b style={{ fontFamily: 'var(--font-mono)' }}>{unack}</b> unacknowledged</span>
+        <span style={{ color: unack ? 'var(--fg)' : 'var(--text-muted)' }}><b style={{ fontFamily: 'var(--font-mono)' }}>{unack}{more}</b> unacknowledged</span>
         <span style={{ flex: 1 }} />
-        {active.length > ALARM_BANNER_ROWS && <span style={{ color: 'var(--text-muted)' }}>+{active.length - ALARM_BANNER_ROWS} more</span>}
+        {active.length > ALARM_BANNER_ROWS && <span style={{ color: 'var(--text-muted)' }}>+{active.length - ALARM_BANNER_ROWS}{more} more</span>}
         <button onClick={() => navigate({ to: '/alarms' })} style={{ border: 'none', background: 'none', color: 'var(--cyan)', cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: 0 }}>
           Alarm summary →
         </button>

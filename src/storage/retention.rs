@@ -17,12 +17,9 @@ pub struct CompressionStats {
 impl Storage {
     /// Get row counts and sizes across all tiers.
     pub async fn get_compression_stats(&self) -> anyhow::Result<CompressionStats> {
-        let storage = self.clone();
         let db_path = self.db_path.clone();
 
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
-
+        self.with_reader(move |conn| {
             let hot_rows: i64 = conn
                 .query_row("SELECT COUNT(*) FROM telemetry", [], |row| row.get(0))
                 .unwrap_or(0);
@@ -37,7 +34,7 @@ impl Storage {
                 .query_row("SELECT COUNT(*) FROM telemetry_daily", [], |row| row.get(0))
                 .unwrap_or(0);
 
-            let packed = super::historian::packed_stats(&conn)?;
+            let packed = super::historian::packed_stats(conn)?;
 
             let db_size_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
 
@@ -50,7 +47,6 @@ impl Storage {
             })
         })
         .await
-        .context("Task join failed")?
     }
 
     pub async fn list_custom_metrics(&self) -> anyhow::Result<Vec<crate::models::CustomMetric>> {
@@ -225,14 +221,12 @@ impl Storage {
         from: i64,
         to: i64,
     ) -> anyhow::Result<Vec<(i64, f64)>> {
-        let storage = self.clone();
         let device_id = device_id.to_string();
         let metric = metric.to_string();
 
-        tokio::task::spawn_blocking(move || {
-            let conn = storage.lock_conn();
+        self.with_reader(move |conn| {
             super::historian::read_series_thinned(
-                &conn,
+                conn,
                 &device_id,
                 &metric,
                 from,
@@ -242,6 +236,5 @@ impl Storage {
             )
         })
         .await
-        .context("Task join failed")?
     }
 }

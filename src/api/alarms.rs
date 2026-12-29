@@ -25,8 +25,7 @@ pub async fn active_alarm_count(
 }
 
 /// Most alarms one `GET /api/v1/alarms` returns. Any signed-in user (the
-/// public demo guest included) reads alarms, and every query holds the one
-/// SQLite connection the alarm evaluator and historian also need.
+/// public demo guest included) reads alarms.
 pub const MAX_ALARM_LIST: i64 = 1000;
 /// Most rows one `GET /api/v1/alarms/audit` returns.
 pub const MAX_AUDIT_ROWS: u32 = 1000;
@@ -51,14 +50,15 @@ pub struct AlarmListQuery {
     pub limit: Option<i64>,
 }
 
-/// GET /api/v1/alarms?status=active|acknowledged|shelved|all&priority=...&state=...&shelved=true|false&limit=50
+/// GET /api/v1/alarms?status=active|unresolved|acknowledged|shelved|all&priority=...&state=...&shelved=true|false&limit=50
 ///
 /// `status` narrows by lifecycle, so the names are narrower than they read:
 /// `active` is the alarms still waiting for an operator (state `active`, not
 /// acknowledged); an acknowledged alarm that has not cleared is not in it, but
 /// in `acknowledged`, which also holds acknowledged alarms that have since
-/// resolved. `shelved` is the shelved alarms. Anything else, `all` included,
-/// is every alarm. Resolved alarms carry `resolved_at`.
+/// resolved. `unresolved` is every alarm that has not cleared, acknowledged and
+/// shelved ones included. `shelved` is the shelved alarms. Anything else, `all`
+/// included, is every alarm. Resolved alarms carry `resolved_at`.
 #[utoipa::path(
     get,
     path = "/api/v1/alarms",

@@ -41,7 +41,26 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0002_screen_images",
         apply: add_screen_images,
     },
+    Migration {
+        name: "0003_alarm_list_indexes",
+        apply: add_alarm_list_indexes,
+    },
 ];
+
+/// One small index per alarm list, newest first, holding only that list's rows.
+/// Without them the open, shelved and acknowledged alarms are found by reading
+/// back through every resolved alarm, and the task that ends expired shelving
+/// does so every minute.
+fn add_alarm_list_indexes(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_alarms_open
+             ON alarms(triggered_at DESC) WHERE resolved_at IS NULL;
+         CREATE INDEX IF NOT EXISTS idx_alarms_shelved
+             ON alarms(triggered_at DESC) WHERE state = 'shelved';
+         CREATE INDEX IF NOT EXISTS idx_alarms_acknowledged
+             ON alarms(triggered_at DESC) WHERE acknowledged_at IS NOT NULL;",
+    )
+}
 
 /// `screen_images`: the project's image library that image parts show by id
 /// (docs/screen-format.md#images).

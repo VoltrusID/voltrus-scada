@@ -121,9 +121,7 @@ impl Storage {
     }
 
     pub async fn count_active_alarms(&self) -> Result<i64> {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let count: i64 = conn
                 .query_row(
                     "SELECT COUNT(*) FROM alarms
@@ -135,7 +133,6 @@ impl Storage {
             Ok(count)
         })
         .await
-        .context("Task join failed")?
     }
 
     /// Whether an alarm with this id exists.
@@ -229,18 +226,29 @@ impl Storage {
         .context("Task join failed")?
     }
 
+    /// Alarms newest first. Each status has a partial index that holds only
+    /// its rows (`schema::ledger`), so the oldest waiting alarm is found
+    /// without reading the resolved ones raised since.
     pub async fn list_alarms(&self, status: Option<&str>, limit: i64) -> Result<Vec<Alarm>> {
-        let conn = self.conn.clone();
         let status = status.map(|s| s.to_string());
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let (sql, params): (&str, Vec<Box<dyn rusqlite::types::ToSql>>) = match &status {
                 Some(s) if s == "active" => (
                     "SELECT id, source_key, COALESCE(source_name, ''), severity, COALESCE(priority, severity), value, threshold, message,
                             triggered_at, resolved_at, acknowledged_at, acknowledged_by, cooldown_until,
                             shelved_until, shelved_by, shelved_reason, COALESCE(deadband, 0), COALESCE(state, 'active'), COALESCE(alarm_type, 'high')
                      FROM alarms
-                     WHERE acknowledged_at IS NULL AND COALESCE(state, 'active') = 'active'
+                     WHERE acknowledged_at IS NULL AND resolved_at IS NULL
+                       AND COALESCE(state, 'active') = 'active'
+                     ORDER BY triggered_at DESC LIMIT ?1",
+                    vec![Box::new(limit)],
+                ),
+                Some(s) if s == "unresolved" => (
+                    "SELECT id, source_key, COALESCE(source_name, ''), severity, COALESCE(priority, severity), value, threshold, message,
+                            triggered_at, resolved_at, acknowledged_at, acknowledged_by, cooldown_until,
+                            shelved_until, shelved_by, shelved_reason, COALESCE(deadband, 0), COALESCE(state, 'active'), COALESCE(alarm_type, 'high')
+                     FROM alarms
+                     WHERE resolved_at IS NULL
                      ORDER BY triggered_at DESC LIMIT ?1",
                     vec![Box::new(limit)],
                 ),
@@ -258,7 +266,7 @@ impl Storage {
                             triggered_at, resolved_at, acknowledged_at, acknowledged_by, cooldown_until,
                             shelved_until, shelved_by, shelved_reason, COALESCE(deadband, 0), COALESCE(state, 'active'), COALESCE(alarm_type, 'high')
                      FROM alarms
-                     WHERE COALESCE(state, 'active') = 'shelved'
+                     WHERE state = 'shelved'
                      ORDER BY triggered_at DESC LIMIT ?1",
                     vec![Box::new(limit)],
                 ),
@@ -302,7 +310,6 @@ impl Storage {
                 .context("Row mapping failed")
         })
         .await
-        .context("Task join failed")?
     }
 
     /// One alarm by id, `None` if there is no such alarm. `source_name` is
@@ -351,9 +358,7 @@ impl Storage {
 
     /// Alarms raised in `[from, to)` (Unix seconds), newest first, with no row cap.
     pub async fn list_alarms_between(&self, from: i64, to: i64) -> Result<Vec<Alarm>> {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().unwrap();
+        self.with_reader(move |conn| {
             let mut stmt = conn
                 .prepare(
                     "SELECT id, source_key, COALESCE(source_name, ''), severity, COALESCE(priority, severity), value, threshold, message,
@@ -393,6 +398,5 @@ impl Storage {
                 .context("Row mapping failed")
         })
         .await
-        .context("Task join failed")?
     }
 }

@@ -122,7 +122,13 @@ pub struct Storage {
     conn: Arc<Mutex<Connection>>,
     db_path: String,
     key: DbKey,
+    /// Limits the read-only connections open at once, see [`Storage::with_reader`].
+    readers: Arc<tokio::sync::Semaphore>,
 }
+
+/// Most long reads that run side by side. More would only compete for the disk
+/// the historian writes to.
+const MAX_READERS: usize = 4;
 
 impl Storage {
     pub fn new(path: &str) -> Result<Self> {
@@ -159,6 +165,37 @@ impl Storage {
         tokio::task::spawn_blocking(move || {
             let mut conn = storage.lock_conn();
             f(&mut conn)
+        })
+        .await
+        .context("Task join failed")?
+    }
+
+    /// Run a read on its own read-only connection, on a blocking thread. For
+    /// every read whose cost grows with the stored history (trends, exports,
+    /// alarm lists, statistics): on the shared connection it would stop the
+    /// historian, the alarm evaluator and every other request until it ends,
+    /// and on a slow disk that takes many seconds. The closure sees everything
+    /// committed before it started. An in-memory database has no file to open
+    /// again, so its reads use the shared connection.
+    pub async fn with_reader<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        if self.db_path == ":memory:" {
+            return self.with_conn(|conn| f(conn)).await;
+        }
+        let permit = self
+            .readers
+            .clone()
+            .acquire_owned()
+            .await
+            .context("Database readers closed")?;
+        let storage = self.clone();
+        tokio::task::spawn_blocking(move || {
+            // Held until the read ends, also when the request was given up.
+            let _permit = permit;
+            f(&storage.open_reader()?)
         })
         .await
         .context("Task join failed")?
@@ -248,6 +285,7 @@ impl Storage {
             conn: Arc::new(Mutex::new(conn)),
             db_path: path.to_string(),
             key: DbKey(encryption_key.map(Arc::from)),
+            readers: Arc::new(tokio::sync::Semaphore::new(MAX_READERS)),
         })
     }
 
@@ -261,6 +299,7 @@ impl Storage {
             conn: Arc::new(Mutex::new(conn)),
             db_path: ":memory:".to_string(),
             key: DbKey::default(),
+            readers: Arc::new(tokio::sync::Semaphore::new(MAX_READERS)),
         })
     }
 
