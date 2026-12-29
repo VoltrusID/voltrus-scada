@@ -1,6 +1,6 @@
-//! The three wire protocols plant-sim.py serves: Modbus TCP (the WTP, the vertical sites, the Victron GX unit IDs and
+//! The three wire protocols the simulator serves: Modbus TCP (the WTP, the vertical sites, the Victron GX unit IDs and
 //! the Mitsubishi labeller), S7comm for the two Siemens PLCs, and EtherNet/IP (CIP Read Tag) for the Omron capper.
-//! Malformed requests close the connection, as an uncaught exception does in the Python server.
+//! Malformed requests close the connection, as an uncaught exception did in the original Python server (the golden fixtures pin this).
 
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +15,7 @@ pub type Shared = Arc<Mutex<Plant>>;
 
 // ── Modbus TCP ──
 
-/// plant-sim.py `handle_pdu`. None = the Python handler raised (short or bad PDU): close the connection.
+/// Answer one Modbus PDU. None = the original Python handler raised (short or bad PDU): close the connection.
 pub fn handle_pdu(plant: &mut Plant, pdu: &[u8], unit: u8) -> Option<Vec<u8>> {
     let fc = *pdu.first()?;
     let u16at = |i: usize| -> Option<u16> { Some(u16::from_be_bytes([*pdu.get(i)?, *pdu.get(i + 1)?])) };

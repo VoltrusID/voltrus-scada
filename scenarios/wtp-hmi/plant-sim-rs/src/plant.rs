@@ -1,4 +1,4 @@
-//! Port of plant-sim.py's `Plant`: the water treatment plant model, plus the register map that serves it, the four
+//! `Plant`: the water treatment plant model, plus the register map that serves it, the four
 //! vertical sites, the Victron GX unit IDs and the Mitsubishi labeller on one Modbus port.
 
 use std::collections::HashMap;
@@ -83,7 +83,7 @@ impl Plant {
         }
     }
 
-    /// One model step; `t` is seconds since the simulator started (plant-sim.py's `time.monotonic() - t0`).
+    /// One model step; `t` is seconds since the simulator started (monotonic).
     pub fn step(&mut self, t: f64) {
         let dt = DT;
         let c = |p: &Plant, name: &str, auto: f64| p.cmd(name, auto);
@@ -224,7 +224,7 @@ impl Plant {
         self.line.step(dt);
     }
 
-    /// Words for a read that falls inside one block, else None (plant-sim.py `Plant.read`).
+    /// Words for a read that falls inside one block, else None.
     pub fn read(&self, addr: u16, qty: u16, unit: u8) -> Option<Vec<u16>> {
         let victron = matches!(unit, 100 | 225 | 227);
         let addr = addr as u32;

@@ -1,5 +1,6 @@
-# Water treatment plant HMI showcase: one Modbus PLC (plant-sim.py) feeding every SCADA screen.
-# ./start.sh runs the plant + server; seed.py then names the tags and builds the screens.
+# Water treatment plant HMI showcase: one Modbus PLC (the plant simulator, plant-sim-rs) feeding every SCADA screen.
+# Run the plant (plant-sim-rs/target/release/voltrus-plant-sim) and the server; seed.py then names the tags and builds
+# the screens.
 
 server_port: 3100
 db_path: "wtp-hmi.db"

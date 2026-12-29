@@ -1,16 +1,17 @@
-//! voltrus-plant-sim: a Rust port of scenarios/wtp-hmi/plant-sim.py (with line.py and verticals.py), the demo plant
-//! behind demo.voltrus.id and the public test servers. Same ports, registers, protocols and process model, in a
-//! fraction of the Python process's memory.
+//! voltrus-plant-sim: the demo plant behind demo.voltrus.id and the public test servers: the water treatment plant,
+//! four vertical sites and a packaging line, served over Modbus TCP, S7comm and EtherNet/IP.
 //!
 //!     voltrus-plant-sim [--port 5030] [--s7-filler 5102] [--s7-packer 5103] [--enip 5144]
+//!     voltrus-plant-sim tags          print the tag tables as JSON (seed.py builds the demo project from them)
 //!
-//! For the comparison against the Python simulator (tests/compare.py):
+//! For the golden tests (tests/golden.rs):
 //!     --test-steps N --test-epoch E   no noise, wall clock fixed at E, run N model steps, then serve without ticking
 //!     --dump                          with --test-steps: print every model value and exit
 
 mod line;
 mod plant;
 mod server;
+mod tags;
 mod util;
 mod verticals;
 
@@ -39,12 +40,16 @@ fn parse_args() -> Result<Args, String> {
             Some((f, v)) => (f.to_string(), Some(v.to_string())),
             None => (arg.clone(), None),
         };
+        if flag == "tags" {
+            println!("{}", tags::json());
+            std::process::exit(0);
+        }
         if flag == "--dump" {
             a.dump = true;
             continue;
         }
         if flag == "-h" || flag == "--help" {
-            println!("usage: voltrus-plant-sim [--port 5030] [--s7-filler 5102] [--s7-packer 5103] [--enip 5144]");
+            println!("usage: voltrus-plant-sim [--port 5030] [--s7-filler 5102] [--s7-packer 5103] [--enip 5144]\n       voltrus-plant-sim tags    print the tag tables as JSON");
             std::process::exit(0);
         }
         if flag == "-V" || flag == "--version" {
@@ -131,7 +136,7 @@ async fn run(args: Args) -> std::io::Result<()> {
     if !ticking {
         std::future::pending::<()>().await;
     }
-    // plant-sim.py: step, then sleep DT; the WTP clock is monotonic time since start.
+    // Step, then sleep DT; the WTP clock is monotonic time since start.
     let t0 = Instant::now();
     loop {
         {

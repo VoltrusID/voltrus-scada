@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Browser smoke run of the Voltrus Designer (client/e2e/designer.smoke.mjs)
-# against a server binary with the WTP showcase: starts plant-sim.py and the
+# against a server binary with the WTP showcase: starts the plant simulator and the
 # server in a temporary directory, seeds the screens, installs playwright-core
 # there and runs the smoke headless with the system Chrome or Chromium.
 #
 # Usage: scripts/smoke-designer.sh target/release/voltrus [screenshot-dir]
 #   CHROMIUM=/path/to/chrome   browser to drive (default: google-chrome, chromium)
-#   PORT, PLC_PORT             server and plant-sim ports (default 3998, 5930)
+#   PLANT_SIM                  voltrus-plant-sim binary (default: built in
+#                              scenarios/wtp-hmi/plant-sim-rs, cargo build --release)
+#   PORT, PLC_PORT             server and plant simulator ports (default 3998, 5930)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,10 +30,15 @@ browser="${CHROMIUM:-$(command -v google-chrome || command -v chromium || comman
 scenario="$root/scenarios/wtp-hmi"
 sed -e "s/^server_port: .*/server_port: $port/" -e "s/port: 5030/port: $plc/" "$scenario/voltrus.yaml" > "$dir/voltrus.yaml"
 
+sim="${PLANT_SIM:-$scenario/plant-sim-rs/target/release/voltrus-plant-sim}"
+[ -x "$sim" ] || (cd "$scenario/plant-sim-rs" && cargo build --release --locked)
+sim="$(cd "$(dirname "$sim")" && pwd)/$(basename "$sim")"
+export VOLTRUS_PLANT_SIM="$sim"   # seed.py reads the tag tables from it
+
 cd "$dir"
 # A build without the embedded UI (debug) serves ./static; a release binary embeds it.
 [ -f "$root/static/index.html" ] && ln -s "$root/static" static
-python3 "$scenario/plant-sim.py" --port "$plc" --s7-filler $((plc + 1)) --s7-packer $((plc + 2)) --enip $((plc + 3)) > sim.log 2>&1 &
+"$sim" --port "$plc" --s7-filler $((plc + 1)) --s7-packer $((plc + 2)) --enip $((plc + 3)) > sim.log 2>&1 &
 pids+=($!)
 "$bin" voltrus.yaml > server.log 2>&1 &
 pids+=($!)

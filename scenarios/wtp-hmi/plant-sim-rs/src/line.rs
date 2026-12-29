@@ -1,10 +1,15 @@
-//! Port of line.py: Line 2, a PET bottle packaging line whose four machines each have a different PLC (S7-1500 filler,
+//! Line 2, a PET bottle packaging line whose four machines each have a different PLC (S7-1500 filler,
 //! Omron NJ capper on EtherNet/IP, Mitsubishi iQ-R labeller on Modbus at D5000, S7-1200 case packer + G120 drive).
 
 use crate::util::{Vals, b, gauss, pmax, pmin, pmod, round_int, wib_secs_of_day};
 
 pub struct Machine {
     pub key: &'static str,
+    pub label: &'static str,
+    /// PLC and protocol, as the screen shows them
+    pub plc: &'static str,
+    pub proto: &'static str,
+    /// rated speed (bottles/min), reject rate, A and P the shift starts with
     pub rated: f64,
     pub rej: f64,
     pub a0: f64,
@@ -14,10 +19,14 @@ pub struct Machine {
 }
 
 pub const MACHINES: [Machine; 4] = [
-    Machine { key: "m1", rated: 300.0, rej: 0.003, a0: 0.91, p0: 0.94, fault: (660.0, 35.0, 300.0, 31) },
-    Machine { key: "m2", rated: 330.0, rej: 0.005, a0: 0.93, p0: 0.92, fault: (480.0, 40.0, 120.0, 32) },
-    Machine { key: "m3", rated: 330.0, rej: 0.008, a0: 0.88, p0: 0.93, fault: (360.0, 55.0, 200.0, 32) },
-    Machine { key: "m4", rated: 336.0, rej: 0.002, a0: 0.90, p0: 0.92, fault: (540.0, 45.0, 420.0, 31) },
+    Machine { key: "m1", label: "M1 Filler", plc: "Siemens S7-1500 · CPU 1515-2 PN", proto: "S7 ISO-on-TCP · DB1",
+        rated: 300.0, rej: 0.003, a0: 0.91, p0: 0.94, fault: (660.0, 35.0, 300.0, 31) },
+    Machine { key: "m2", label: "M2 Capper", plc: "Omron NJ501-1300", proto: "EtherNet/IP · CIP tags",
+        rated: 330.0, rej: 0.005, a0: 0.93, p0: 0.92, fault: (480.0, 40.0, 120.0, 32) },
+    Machine { key: "m3", label: "M3 Labeller", plc: "Mitsubishi iQ-R · R04ENCPU", proto: "Modbus TCP · D5000",
+        rated: 330.0, rej: 0.008, a0: 0.88, p0: 0.93, fault: (360.0, 55.0, 200.0, 32) },
+    Machine { key: "m4", label: "M4 Case packer", plc: "Siemens S7-1200 · CPU 1214C", proto: "S7 ISO-on-TCP · DB1",
+        rated: 336.0, rej: 0.002, a0: 0.90, p0: 0.92, fault: (540.0, 45.0, 420.0, 31) },
 ];
 const BOTTLES_PER_CASE: f64 = 24.0;
 const BUFFER: [f64; 3] = [150.0, 150.0, 300.0];
@@ -25,24 +34,12 @@ const SHIFT_PLAN: f64 = 8.0 * 60.0 * 300.0 * 0.85;
 
 pub const COMMON: [&str; 12] = ["run", "fault", "code", "speed", "cycle", "good", "rej", "oee", "avail", "perf", "qual", "down"];
 
-/// line.META keys in order.
+/// The line's value keys in order, from the tag tables (tags.rs).
 pub fn meta_keys() -> Vec<String> {
-    let mut out = Vec::new();
-    for m in &MACHINES {
-        for s in COMMON {
-            out.push(format!("{}_{s}", m.key));
-        }
-    }
-    for k in ["m1_bowl", "m1_temp", "m2_torque", "m3_stock", "g120_run", "g120_fault", "g120_hz", "g120_rpm", "g120_amp",
-        "g120_torque", "g120_kw", "line_oee", "line_output", "line_plan", "line_rate", "dt_jam", "dt_material", "dt_flow",
-        "dt_other"]
-    {
-        out.push(k.into());
-    }
-    out
+    crate::tags::line_tags().into_iter().map(|t| t.key).collect()
 }
 
-/// line.TYPES lookup by suffix: everything not listed is REAL.
+/// Type by key suffix: everything not listed is REAL.
 fn suffix_type(key: &str) -> &'static str {
     match key.split_once('_').map(|x| x.1).unwrap_or("") {
         "run" | "fault" => "bool",
@@ -60,7 +57,7 @@ pub enum S7Type {
     Real(usize),
 }
 
-/// line._s7_layout: each BOOL in its own byte, then INT/DINT/REAL in order, word-aligned.
+/// S7 DB layout: each BOOL in its own byte, then INT/DINT/REAL in order, word-aligned.
 pub fn s7_layout(keys: &[String], start: usize) -> Vec<(String, S7Type)> {
     let mut out = Vec::new();
     let mut off = start;
@@ -125,7 +122,7 @@ pub enum CipType {
     Real,
 }
 
-/// line.ENIP_TAGS: CIP symbolic name -> (key, type).
+/// Omron NJ: CIP symbolic name -> (key, type).
 pub fn enip_tags() -> Vec<(String, String, CipType)> {
     let name = |s: &str| match s {
         "run" => "Running",
@@ -161,7 +158,7 @@ pub fn enip_tags() -> Vec<(String, String, CipType)> {
 
 pub const MELSEC_BASE: u16 = 5000;
 
-/// line.MELSEC: (D register, key, is int32, scale); 32-bit values low word first.
+/// Mitsubishi iQ-R: (D register, key, is int32, scale); 32-bit values low word first.
 pub fn melsec() -> Vec<(u16, &'static str, bool, f64)> {
     let mut out = Vec::new();
     let mut a = MELSEC_BASE;
@@ -370,8 +367,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layouts_match_line_py() {
-        // From `python3 line.py`: S7_FILLER DB1 starts with the two BOOLs, then m1_code as INT at DBW2.
+    fn layouts() {
+        // The filler DB1 starts with the two BOOLs, then m1_code as INT at DBW2.
         let f = &s7_filler()[0].1;
         assert_eq!(f[0], ("m1_run".into(), S7Type::Bool { byte: 0, bit: 0 }));
         assert_eq!(f[2], ("m1_code".into(), S7Type::Int(2)));

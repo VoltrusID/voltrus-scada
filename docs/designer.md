@@ -918,7 +918,7 @@ are decoration there; a text with a bound text or value reads as a note).
   type, place the seeded P-101A and a new instance, check both show live run
   states, save and check the rows over REST, open the faceplate in preview;
   then edit, record a version, edit again, compare, revert, publish, and check
-  an operator sees the published screen while the draft moves on. Needs a server, `plant-sim.py` and `playwright-core`; not
+  an operator sees the published screen while the draft moves on. Needs a server, the plant simulator (`scenarios/wtp-hmi/plant-sim-rs`) and `playwright-core`; not
   part of `npm test`. `scripts/smoke-designer.sh <binary>` runs it end to end
   (simulator, server, seed, headless Chrome); CI runs that against the release
   binary in the embedded-UI job, with collaboration turned off (it covers the

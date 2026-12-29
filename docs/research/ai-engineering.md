@@ -14,7 +14,7 @@ Status as of 2026-11-24; file paths are evidence.
 | In-app AI copilot with proposals | `src/ai_copilot/`, `src/api/ai_copilot/` | Datasheet text → register map; description → dashboard layout; alarm thresholds per device type; tag rename to the naming convention; description → flow rule. Proposals are listed, approved, rejected, applied. IPs are scrubbed from prompts. |
 | Equipment templates | table `equipment_templates` (`src/storage/schema/tables.rs`) | Already carry `tag_template`, `alarm_template`, `dashboard_template`, `flow_template` per equipment type and industry. |
 | Device templates and catalog | `src/device_templates/`, MCP `instantiate_device_template`, `import_catalog_template` | Reuse per device model. |
-| Simulation | `sim_profiles`, `scenarios/*/plant-sim.py`, protocol simulators in `src/bin/` | Enough to run a test loop. |
+| Simulation | `sim_profiles`, `scenarios/wtp-hmi/plant-sim-rs`, protocol simulators in `src/bin/` | Enough to run a test loop. |
 
 So the base is a real advantage: a plan/diff/apply review and an agent interface on top of text project files.
 

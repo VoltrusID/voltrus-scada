@@ -3,7 +3,8 @@
 Measured on 2026-11-24 and 2026-11-25 on one lab machine (Arch Linux, 31 GB RAM,
 Docker 29 with the containerd image store, cgroup v2). Every platform ran the
 same small water-treatment project against the same simulator
-([`scenarios/wtp-hmi/plant-sim.py`](../scenarios/wtp-hmi/plant-sim.py), 47 float32
+(`scenarios/wtp-hmi/plant-sim.py` then, since replaced by the Rust port in
+[`scenarios/wtp-hmi/plant-sim-rs`](../scenarios/wtp-hmi/plant-sim-rs); 47 float32
 Modbus registers polled every second), idle, with no browser or designer open.
 
 | | Voltrus SCADA 0.52.0 | FUXA 1.3.6 | Rapid SCADA 6.5.1 | Ignition 8.3.10 |
@@ -54,7 +55,7 @@ RSS (29 MiB PSS) and 1.1 % of one core in total; on disk the 63 MB binary plus
 - Voltrus:
   [`three-plants.sh`](../scenarios/wtp-hmi/footprint/three-plants.sh)` start <dir>`
   downloads the v0.52.0 Linux release once (checksum verified), starts three
-  copies of `plant-sim.py` (ports 5031–5033) and three servers from the same binary
+  copies of the plant simulator (ports 5031–5033; `plant-sim.py` when measured, `voltrus-plant-sim` now) and three servers from the same binary
   (ports 3101–3103), each in a `systemd-run --user --scope`, and seeds the WTP tags
   and screens into each with `seed.py`. Then:
 

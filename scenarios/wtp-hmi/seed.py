@@ -5,12 +5,16 @@ The process equipment is engineered with equipment types (docs/equipment-types.m
 Valve, Control valve, Tank, Analog instrument, Dosing pump, Filter) are installed, every pump, valve, tank, filter and
 transmitter is one instance line in INSTANCES, and the screens place symbols bound to those instances.
 
-Also creates the four vertical demo sites from verticals.py (solar with its Victron ESS, genset, energy meters,
-booster pumps) and the packaging line from line.py (S7, EtherNet/IP and Modbus PLCs): their devices on plant-sim.py,
-their tags and one screen each.
+Also creates the four vertical demo sites (solar with its Victron ESS, genset, energy meters, booster pumps) and the
+packaging line (S7, EtherNet/IP and Modbus PLCs): their devices on the plant simulator, their tags and one screen each.
+Their tag tables come from the simulator itself (`voltrus-plant-sim tags`, defined in plant-sim-rs/src/tags.rs), so
+the model and the seeded project never disagree.
 
     python3 seed.py --url http://localhost:3100 --password <admin password>
     python3 seed.py --log server.log      # read the generated first-run password from the server log
+
+The simulator binary is found with --plant-sim, $VOLTRUS_PLANT_SIM, next to this file, in plant-sim-rs/target/release
+(cargo build --release there) or on PATH.
 
 On a fresh database the admin must change password first; seed.py does that and prints the new one.
 Re-running is safe: screens are matched by name and their SCADA layouts replaced.
@@ -18,17 +22,64 @@ When it adds the packaging line's S7 or EtherNet/IP PLCs or their tags it says s
 starts their pollers (Voltrus v0.52 decodes S7 REAL tags right only in pollers started with the server).
 """
 import argparse
+import os
 import secrets
+import shutil
+import subprocess
 import http.cookiejar
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 import urllib.error
 import urllib.parse
 import urllib.request
 
-import line
-import verticals
+HERE = Path(__file__).resolve().parent
+# The vertical sites' and the packaging line's tag tables, loaded from the simulator in main() (load_model).
+verticals = line = None
+
+
+def find_plant_sim(explicit=None):
+    candidates = [explicit, os.environ.get('VOLTRUS_PLANT_SIM'), HERE / 'voltrus-plant-sim',
+                  HERE / 'plant-sim-rs' / 'target' / 'release' / 'voltrus-plant-sim', shutil.which('voltrus-plant-sim')]
+    for c in candidates:
+        if c and Path(c).is_file() and os.access(c, os.X_OK):
+            return str(c)
+    raise SystemExit('voltrus-plant-sim not found: run `cargo build --release` in scenarios/wtp-hmi/plant-sim-rs, '
+                     'or pass --plant-sim / set VOLTRUS_PLANT_SIM')
+
+
+def load_model(binary):
+    """The tag tables `voltrus-plant-sim tags` prints, as (verticals, line) namespaces:
+    verticals: META {key: (name, unit, min, max, warn, crit, decimals, low_warn, low_crit)}, INVERTERS, DC_RATIO,
+               FEEDERS, PUMPS, DEVICES {id: {name, base, unit_id, tags}}, GX_DEVICES {id: {name, unit_id, regs}}
+    line:      META, MACHINES, MELSEC [(register, key, type, scale)], S7_FILLER / S7_PACKER {db: [(key, address, type)]},
+               ENIP_TAGS {CIP name: (key, CIP type)}"""
+    d = json.loads(subprocess.run([binary, 'tags'], check=True, capture_output=True, text=True).stdout)
+    v, ln = d['verticals'], d['line']
+
+    def meta(rows):
+        return {r[0]: tuple(r[1:]) for r in rows}
+
+    return (SimpleNamespace(
+        META=meta(v['meta']), INVERTERS=[tuple(x) for x in v['inverters']], DC_RATIO=v['dc_ratio'],
+        FEEDERS=[tuple(x) for x in v['feeders']], PUMPS=[tuple(x) for x in v['pumps']],
+        DEVICES={x['id']: {'name': x['name'], 'base': x['base'], 'unit_id': x['unit_id'], 'tags': x['tags']} for x in v['devices']},
+        GX_DEVICES={x['id']: {'name': x['name'], 'unit_id': x['unit_id'], 'regs': [tuple(r) for r in x['regs']]}
+                    for x in v['gx_devices']},
+    ), SimpleNamespace(
+        META=meta(ln['meta']), MACHINES=[(*m[:8], tuple(m[8])) for m in ln['machines']],
+        MELSEC=[tuple(r) for r in ln['melsec']],
+        S7_FILLER={db: [tuple(i) for i in items] for db, items in ln['s7_filler']},
+        S7_PACKER={db: [tuple(i) for i in items] for db, items in ln['s7_packer']},
+        ENIP_TAGS={cip: (key, typ) for cip, key, typ in ln['enip_tags']},
+    ))
+
+
+def s7_tag_name(address: str) -> str:
+    """'DBD12' -> 'db_12', the name Voltrus gives an S7 value it reads by address."""
+    return 'db_' + re.match(r'DB[XBWD](\d+)', address).group(1)
 
 
 # key: (name, unit, min, max, warn, crit, decimals, low_warn, low_crit)
@@ -86,8 +137,7 @@ WRITABLE = ['p101a_run', 'p101b_run', 'xv101_open', 'coag_pump_run', 'flash_mixe
             'p301a_run', 'p301b_run', 'p301c_run', 'backwash_pump_run', 'air_blower_run', 'clarifier_rake_run']
 # Setpoints: (write_min, write_max). A write outside the range is refused; the plant clamps to 0-5 mg/L itself.
 SETPOINTS = {'cl2_dose_sp': (1.0, 3.0)}
-TAGS.update(verticals.META)
-TAGS.update(line.META)
+# + the vertical sites' and the packaging line's tags, added in main() once they are loaded from the simulator
 
 # Equipment instances on the WTP PLC: (name, type, tag prefix). No base address: the plant's register map is not laid
 # out per equipment, so every instance binds the tags its type's key patterns name ({prefix}_run, {prefix}_fault, ...).
@@ -372,7 +422,7 @@ def power(ids):
         s.widget('trend', 32 + (i % 2) * 940, 716 + (i // 2) * 172, 924, 160, t)
     return s
 
-# ── Vertical demo screens (tags from verticals.py) ──
+# ── Vertical demo screens (tags from the simulator's tag tables) ──
 
 def row(s, x, y, w, text, tag, size=15, h=30):
     """Caption, live value and unit on one line, for faceplate-style lists."""
@@ -742,9 +792,9 @@ def ensure_devices(api, plc_port, plc_hosts):
 
 
 MELSEC_DEVICE = 'l2_m3_labeller_iqr'
-S7_PLCS = [  # device name, port option, rack/slot, layout
-    ('L2-M1-Filler-S7-1500', 's7_filler', 0, 1, line.S7_FILLER),
-    ('L2-M4-CasePacker-S7-1200', 's7_packer', 0, 1, line.S7_PACKER),
+S7_PLCS = [  # device name, port option, rack/slot, layout (attribute of `line`)
+    ('L2-M1-Filler-S7-1500', 's7_filler', 0, 1, 'S7_FILLER'),
+    ('L2-M4-CasePacker-S7-1200', 's7_packer', 0, 1, 'S7_PACKER'),
 ]
 ENIP_PLC = 'L2-M2-Capper-Omron-NJ501'
 
@@ -762,12 +812,12 @@ def ensure_line_plcs(api, hosts):
                                                                   'slot': slot, 'interval_ms': 1000, 'enabled': True})['id']}
             print(f'created S7 device {name}')
         tags = {t['name'] for t in api.call('GET', f"/api/v1/s7/devices/{dev['id']}/tags")}
-        for db, items in layout.items():
+        for db, items in getattr(line, layout).items():
             for key, addr, typ in items:
-                if line.s7_tag_name(addr) not in tags:
+                if s7_tag_name(addr) not in tags:
                     changed = True
                     api.call('POST', f"/api/v1/s7/devices/{dev['id']}/tags",
-                             {'tag_address': f'DB{db}.{addr}', 'name': line.s7_tag_name(addr), 'display_name': TAGS[key][0],
+                             {'tag_address': f'DB{db}.{addr}', 'name': s7_tag_name(addr), 'display_name': TAGS[key][0],
                               'data_type': typ})
         new_pollers |= changed
     have = {d['name']: d for d in api.call('GET', '/api/v1/enip/devices')}
@@ -799,9 +849,9 @@ def plc_cache_keys(api):
     out = {}
     s7 = {d['name']: d['id'] for d in api.call('GET', '/api/v1/s7/devices')}
     for name, _, _, _, layout in S7_PLCS:
-        for items in layout.values():
+        for items in getattr(line, layout).values():
             for key, addr, _ in items:
-                out[f"s7_{s7[name]}.{line.s7_tag_name(addr)}"] = (key, f"s7_{s7[name]}", line.s7_tag_name(addr))
+                out[f"s7_{s7[name]}.{s7_tag_name(addr)}"] = (key, f"s7_{s7[name]}", s7_tag_name(addr))
     enip = {d['name']: d['id'] for d in api.call('GET', '/api/v1/enip/devices')}[ENIP_PLC]
     for key, _ in line.ENIP_TAGS.values():
         out[f'enip_{enip}.{key}'] = (key, f'enip_{enip}', key)
@@ -858,12 +908,17 @@ def main():
     ap.add_argument('--url', default='http://localhost:3100')
     ap.add_argument('--password')
     ap.add_argument('--log', help='server log holding the generated first-run admin password')
-    ap.add_argument('--plc-port', type=int, default=5030, help='plant-sim.py port the vertical devices poll (default 5030)')
-    ap.add_argument('--s7-filler', type=int, default=5102, help='plant-sim.py S7 port of the S7-1500 filler')
-    ap.add_argument('--s7-packer', type=int, default=5103, help='plant-sim.py S7 port of the S7-1200 case packer')
-    ap.add_argument('--enip', type=int, default=5144, help='plant-sim.py EtherNet/IP port of the Omron NJ capper')
+    ap.add_argument('--plc-port', type=int, default=5030, help='plant simulator port the vertical devices poll (default 5030)')
+    ap.add_argument('--s7-filler', type=int, default=5102, help='plant simulator S7 port of the S7-1500 filler')
+    ap.add_argument('--s7-packer', type=int, default=5103, help='plant simulator S7 port of the S7-1200 case packer')
+    ap.add_argument('--enip', type=int, default=5144, help='plant simulator EtherNet/IP port of the Omron NJ capper')
+    ap.add_argument('--plant-sim', help='voltrus-plant-sim binary that holds the tag tables (default: see above)')
     ap.add_argument('--new-password', default=None, help='password set on first login (default: a random one, printed once)')
     a = ap.parse_args()
+    global verticals, line
+    verticals, line = load_model(find_plant_sim(a.plant_sim))
+    TAGS.update(verticals.META)
+    TAGS.update(line.META)
     if not a.new_password:
         a.new_password = secrets.token_urlsafe(12)
     api = Api(a.url)
@@ -895,7 +950,7 @@ def main():
     ids = {k: s['id'] for k, s in by_key.items() if k in TAGS}
     missing = set(TAGS) - set(ids)
     if missing:
-        raise SystemExit(f'tags not found (is the server polling plant-sim?): {sorted(missing)}')
+        raise SystemExit(f'tags not found (is the server polling the plant simulator?): {sorted(missing)}')
 
     # Instances first: instantiating applies the types' attributes (units, limits, alarms, write policies) to the tags
     # it binds. The showcase's own tag metadata and write policies below then win, on the first run and every rerun.

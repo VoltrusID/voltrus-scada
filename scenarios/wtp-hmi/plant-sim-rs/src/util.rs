@@ -1,5 +1,6 @@
 //! Helpers that copy Python's semantics where they differ from Rust's: `min`/`max` (first argument wins ties and
 //! NaN), `round` (ties to even), `%` on floats (sign of the divisor), dict-style value maps and `random.gauss`.
+//! The model was ported from Python byte for byte; these keep it on the golden fixtures (tests/golden.rs).
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ pub fn pmax(a: f64, b: f64) -> f64 {
     if b > a { b } else { a }
 }
 
-/// `max(lo, min(hi, x))`, as plant-sim.py, verticals.py and line.py define `clamp`.
+/// `max(lo, min(hi, x))`.
 pub fn clamp(x: f64, lo: f64, hi: f64) -> f64 {
     pmax(lo, pmin(hi, x))
 }
@@ -77,7 +78,7 @@ impl Vals {
     }
 }
 
-// ── Randomness and clocks, both switchable to fixed values for the comparison against the Python simulator ──
+// ── Randomness and clocks, both switchable to fixed values for the golden tests (tests/golden.rs) ──
 
 thread_local! {
     static RNG: Cell<u64> = Cell::new(seed());
