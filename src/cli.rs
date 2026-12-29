@@ -1160,6 +1160,28 @@ fn handle_factory_reset(args: &[String]) -> bool {
     }
 }
 
+/// Run `fut` to completion from the synchronous CLI handlers. `handle_cli` already runs on the
+/// server's Tokio runtime, where `Runtime::block_on` panics ("Cannot start a runtime from within a
+/// runtime"), so the future gets its own runtime on a scoped thread.
+fn run_blocking<F>(fut: F) -> F::Output
+where
+    F: std::future::Future + Send,
+    F::Output: Send,
+{
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio runtime")
+                    .block_on(fut)
+            })
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 fn handle_db(args: &[String]) -> bool {
     if args.len() < 3 {
         eprintln!(
@@ -1193,8 +1215,7 @@ fn handle_db_stats(args: &[String]) -> bool {
         }
     };
 
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
+    run_blocking(async {
         match storage.get_compression_stats().await {
             Ok(stats) => {
                 println!("=== Voltrus Database Statistics ===");
@@ -1215,9 +1236,14 @@ fn handle_db_stats(args: &[String]) -> bool {
                 );
                 println!("Hourly aggregates:     {} rows", stats.warm_rows);
                 println!("Daily aggregates:      {} rows", stats.cold_rows);
-                let free_pages = storage.query_pragma("freelist_count").await.unwrap_or_default();
+                let free_pages = storage
+                    .query_pragma("freelist_count")
+                    .await
+                    .unwrap_or_default();
                 match storage.query_pragma("auto_vacuum").await.as_deref() {
-                    Ok("2") => println!("Free pages:            {free_pages} (auto_vacuum=incremental: returned by the retention worker)"),
+                    Ok("2") => println!(
+                        "Free pages:            {free_pages} (auto_vacuum=incremental: returned by the retention worker)"
+                    ),
                     _ => println!(
                         "Free pages:            {free_pages} (auto_vacuum off: the file does not shrink; run `voltrus db vacuum` with the server stopped to reclaim it)"
                     ),
@@ -1324,8 +1350,7 @@ fn handle_db_vacuum(args: &[String]) -> bool {
     println!(
         "Rebuilding {db_path} (stop the server first; this needs free disk equal to the database size)..."
     );
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
+    run_blocking(async {
         match storage.vacuum_full().await {
             Ok(report) => {
                 println!(
@@ -1415,8 +1440,7 @@ fn handle_egress_list(args: &[String]) -> bool {
             std::process::exit(1);
         }
     };
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
+    run_blocking(async {
         match storage.list_egress_jobs().await {
             Ok(jobs) => {
                 if jobs.is_empty() {
@@ -1486,8 +1510,7 @@ async fn handle_egress_run(args: &[String]) -> bool {
             std::process::exit(1);
         }
     };
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
+    run_blocking(async {
         match storage.get_egress_job(job_id).await {
             Ok(Some(job)) => {
                 println!("Running egress job '{}' (id={})...", job.name, job.id);
@@ -1561,7 +1584,6 @@ fn handle_export(args: &[String]) -> bool {
                 eprintln!("DB error: {e}");
                 std::process::exit(1);
             });
-    let _rt = tokio::runtime::Runtime::new().unwrap();
     match crate::project_export::export_project(&app_config.db_path, &output_path) {
         Ok(manifest) => {
             println!("Project exported to: {}", output_path);
@@ -1638,7 +1660,6 @@ fn handle_import(args: &[String]) -> bool {
                 eprintln!("DB error: {e}");
                 std::process::exit(1);
             });
-    let _rt = tokio::runtime::Runtime::new().unwrap();
     match crate::project_export::import_project(&app_config.db_path, &input_path, dry_run) {
         Ok(manifest) => {
             if dry_run {
