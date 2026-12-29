@@ -4,11 +4,43 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
-## Unreleased
+## v0.75.2
 
-Nothing needs action. The first start on a database with many stored alarms
-takes longer, because it adds three small indexes; on a slow disk count on up to
-a minute for 250,000 alarms.
+Two items can need action:
+
+- A Prometheus scraper that signs in as a non-admin user needs an API key
+  (`X-API-Key`, or `?api_key=` on `/metrics`) or an admin account.
+- A script that signs in as a viewer or operator and reads device addresses
+  from `/api/v1/modbus-devices` or `/api/v1/docs/topology` needs an API key or
+  a configuration role (admin, demo). `/api/v1/networks` needs a configuration
+  role or an `integration` key, `/api/v1/integration/connection-info` an admin.
+
+The first start on a database with many stored alarms takes longer, because it
+adds three small indexes; on a slow disk count on up to a minute for 250,000
+alarms.
+
+**Shared demo accounts (`shared_accounts`) and viewers:**
+
+* **A shared demo account can't sign.** Electronic signatures name one person,
+  and a shared login is many people. Wrong passwords at a signature by a shared
+  account are no longer counted, so they never lock the account or end the
+  other visitors' sessions.
+* **A shared demo account can't pair phones.** Each visitor's phone took one of
+  the site's 50 places for a week, so a visitor could fill them and block
+  pairing for everyone, the admin included. Pairing is refused for it now.
+* **Phones are limited per user:** at most 10 paired phones each (the site keeps
+  its limit of 50), and at most 5 open pairing codes; a new code drops the
+  oldest. The new refusal answers 409 with the code `user_device_limit`.
+* **`/metrics` needs an API key or an admin sign-in.** It was open to every
+  signed-in user.
+* **Viewers and operators no longer see how the server reaches its devices:**
+  device addresses and ports in `/api/v1/modbus-devices` (`ip` and `port` are
+  `null`) and in `/api/v1/docs/topology` (empty), and the host name in
+  `/api/v1/system` and `/api/v1/hw/report` (empty).
+  `/api/v1/integration/connection-info` is admin only and `/api/v1/networks`
+  (the server's interfaces) needs a configuration role.
+
+**Alarms and recording:**
 
 * **Opening alarms, trends, exports or statistics no longer stops recording.**
   These reads used the same database connection as the historian. On a large

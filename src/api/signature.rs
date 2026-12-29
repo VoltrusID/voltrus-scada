@@ -344,9 +344,15 @@ async fn verify_signer(
             "This account is disabled".to_string(),
         ));
     }
-    let shared = state.public_demo.is_shared(&user.username, &user.role);
+    // A login handed to the public signs nothing: a signature names one
+    // person, and nobody's wrong guesses may count against the others.
+    if state.public_demo.is_shared(&user.username, &user.role) {
+        return Err(SignatureError::NotPossible(
+            "A shared demo account can't sign".to_string(),
+        ));
+    }
     let (attempts, locked) =
-        match check_session_password(state, &user.username, password, &user.password_hash, shared)
+        match check_session_password(state, &user.username, password, &user.password_hash)
             .await
             .map_err(SignatureError::Internal)?
         {
@@ -391,41 +397,29 @@ pub(crate) enum SessionPassword {
 /// Check a password typed inside a signed-in session (an electronic
 /// signature, the current password when changing it). Wrong ones are counted
 /// for the account under [`crate::storage::SESSION_SOURCE`] (and towards its
-/// account-wide count) rather than an address; a shared demo account counts
-/// none. The lock ends all the user's sessions, so a stolen session cannot
-/// keep guessing; signing in again stays possible.
+/// account-wide count) rather than an address. The lock ends all the user's
+/// sessions, so a stolen session cannot keep guessing; signing in again stays
+/// possible. Callers refuse shared demo accounts before this: one visitor's
+/// wrong guesses must never sign out the others.
 pub(crate) async fn check_session_password(
     state: &AppState,
     username: &str,
     password: &str,
     password_hash: &str,
-    shared: bool,
 ) -> anyhow::Result<SessionPassword> {
     let now = crate::timeutil::now_secs();
-    let attempt = if shared {
-        None
-    } else {
-        match state
-            .storage
-            .begin_login_attempt(Some(username), crate::storage::SESSION_SOURCE, false, now)
-            .await?
-        {
-            Ok(attempt) => Some(attempt),
-            Err(_) => return Ok(SessionPassword::Locked),
-        }
+    let attempt = match state
+        .storage
+        .begin_login_attempt(Some(username), crate::storage::SESSION_SOURCE, false, now)
+        .await?
+    {
+        Ok(attempt) => attempt,
+        Err(_) => return Ok(SessionPassword::Locked),
     };
     if super::auth::verify_password(password, password_hash) {
-        if let Some(attempt) = attempt {
-            state.storage.succeed_login_attempt(attempt).await?;
-        }
+        state.storage.succeed_login_attempt(attempt).await?;
         return Ok(SessionPassword::Right);
     }
-    let Some(attempt) = attempt else {
-        return Ok(SessionPassword::Wrong {
-            attempts: 1,
-            locked: false,
-        });
-    };
     let outcome = state.storage.fail_login_attempt(attempt).await?;
     if outcome.pair_locked {
         let _ = state.storage.revoke_all_user_refresh_tokens(username).await;

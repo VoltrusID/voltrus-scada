@@ -42,6 +42,15 @@ pub fn role_allows_configuration(role: &str) -> bool {
     matches!(role, "admin" | "demo" | "integration")
 }
 
+/// Whether the caller may see how the server reaches its devices and the
+/// network (device addresses and ports, host names): the roles that configure
+/// devices, and API keys (an admin made them for a system). Viewers and
+/// operators see the plant without them, so a shared demo login does not hand
+/// them out.
+pub fn role_sees_connection_details(role: &str) -> bool {
+    role == "api" || role_allows_configuration(role)
+}
+
 /// Former name of [`role_allows_configuration`], kept for add-on editions.
 pub fn role_allows_operational_writes(role: &str) -> bool {
     role_allows_configuration(role)

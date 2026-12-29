@@ -73,8 +73,8 @@ pub use login_failures::{
     SOURCE_LOCK_SECS, SOURCE_MAX_FAILURES,
 };
 pub use mobile::{
-    DEVICE_TOKEN_PREFIX, MOBILE_DEVICE_LIMIT, MobileDevice, MobileDeviceUpdate, NewMobileDevice,
-    PairError,
+    DEVICE_TOKEN_PREFIX, MOBILE_DEVICE_LIMIT, MOBILE_DEVICES_PER_USER, MOBILE_PAIRINGS_PER_USER,
+    MobileDevice, MobileDeviceUpdate, NewMobileDevice, PairError,
 };
 pub use settings_audit::{AuditChainReport, AuditRow};
 pub(crate) use settings_scada::write_some_rows;

@@ -737,7 +737,6 @@ pub async fn change_password(
         &user.username,
         &body.old_password,
         &user.password_hash,
-        false,
     )
     .await?
     {

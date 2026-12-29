@@ -253,3 +253,138 @@ fn config_trims_and_limits_the_login_hint() {
     assert!(load("login_hint: \"line one\\nline two\"\n").is_err());
     assert!(load("shared_accounts: [\"\"]\n").is_err());
 }
+
+/// Gap C of the public demo audit: a viewer sees the plant, not how the
+/// server reaches it.
+#[tokio::test]
+async fn a_viewer_sees_no_metrics_page_addresses_or_host_details() {
+    let state = demo_state(&["guest"], None).await;
+    state
+        .storage
+        .create_modbus_device("plc1", "PLC 1", "10.20.30.40", 1502, 1, 1000, "big", &[])
+        .await
+        .unwrap();
+    state
+        .storage
+        .create_device("plc1", "PLC 1", 0)
+        .await
+        .unwrap();
+    let (_, api_key) = state
+        .storage
+        .create_api_key("scraper", "admin", None, "read", "api")
+        .await
+        .unwrap();
+    let app = create_router(state);
+    let guest = signed_in(&app, "guest", GUEST_PW).await;
+    let ops = signed_in(&app, "ops", GUEST_PW).await;
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+
+    for viewer in [&guest, &ops] {
+        for uri in [
+            "/metrics",
+            "/api/v1/integration/connection-info",
+            "/api/v1/networks",
+        ] {
+            let (status, body) = send_request(&app, "GET", uri, None, Some(viewer), None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {body}");
+        }
+        let (status, list) = send_request(
+            &app,
+            "GET",
+            "/api/v1/modbus-devices",
+            None,
+            Some(viewer),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list[0]["name"], "PLC 1");
+        assert!(
+            list[0]["ip"].is_null() && list[0]["port"].is_null(),
+            "{list}"
+        );
+        let (status, one) = send_request(
+            &app,
+            "GET",
+            "/api/v1/modbus-devices/plc1",
+            None,
+            Some(viewer),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert!(one["device"]["ip"].is_null(), "{one}");
+        let (_, topology) = send_request(
+            &app,
+            "GET",
+            "/api/v1/docs/topology",
+            None,
+            Some(viewer),
+            None,
+        )
+        .await;
+        assert!(!topology.to_string().contains("10.20.30.40"), "{topology}");
+        let (status, system) =
+            send_request(&app, "GET", "/api/v1/system", None, Some(viewer), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(system["hostname"], "");
+    }
+
+    // The admin sees all of it.
+    for uri in [
+        "/metrics",
+        "/api/v1/integration/connection-info",
+        "/api/v1/networks",
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header("cookie", &admin)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+    }
+    let (_, list) = send_request(
+        &app,
+        "GET",
+        "/api/v1/modbus-devices",
+        None,
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(list[0]["ip"], "10.20.30.40");
+    assert_eq!(list[0]["port"], 1502);
+    let (_, topology) = send_request(
+        &app,
+        "GET",
+        "/api/v1/docs/topology",
+        None,
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert!(
+        topology.to_string().contains("10.20.30.40:1502"),
+        "{topology}"
+    );
+
+    // A scraper with an API key still reads /metrics.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/metrics")
+                .header("X-API-Key", &api_key)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}

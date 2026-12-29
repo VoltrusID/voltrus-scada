@@ -1551,3 +1551,77 @@ async fn an_import_that_publishes_is_signed() {
     let record = f.edition.records.lock().unwrap().last().cloned().unwrap();
     assert_eq!(record.details["stage"], "request");
 }
+
+#[tokio::test]
+async fn a_shared_demo_account_cannot_sign_and_wrong_passwords_end_no_sessions() {
+    let edition = Arc::new(TestEdition::default());
+    let mut state = seeded_admin_app_state().await;
+    state.ext = edition.clone();
+    state.public_demo = Arc::new(crate::api::shared_accounts::PublicDemo {
+        shared_accounts: vec!["guest".to_string()],
+        login_hint: None,
+    });
+    let tag = writable_tag(&state).await;
+    add_user(&state.storage, "guest", "voltrus-demo", "operator").await;
+    let app = create_router(state.clone());
+    let visitor = cookie(&app, "guest", "voltrus-demo").await;
+    let other_visitor = cookie(&app, "guest", "voltrus-demo").await;
+    let uri = format!("/api/v1/tags/{tag}/write");
+
+    for attempt in 0..super::super::signature::MAX_FAILED_ATTEMPTS * 2 {
+        let (status, body) = send_request(
+            &app,
+            "POST",
+            &uri,
+            None,
+            Some(&visitor),
+            Some(json!({"value": 30.0, "signature": signature("wrong")})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "attempt {attempt}: {body}");
+        assert_eq!(body["code"], "signature_not_possible", "{body}");
+    }
+    // The right password does not sign either.
+    let (status, body) = send_request(
+        &app,
+        "POST",
+        &uri,
+        None,
+        Some(&visitor),
+        Some(json!({"value": 30.0, "signature": signature("voltrus-demo")})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["code"], "signature_not_possible");
+    assert!(edition.records.lock().unwrap().is_empty());
+
+    // Nothing was locked and the other visitor is still signed in.
+    let (status, body) = send_request(
+        &app,
+        "GET",
+        "/api/v1/auth/me",
+        None,
+        Some(&other_visitor),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["username"], "guest");
+    let (status, _) =
+        send_request(&app, "GET", "/api/v1/auth/me", None, Some(&visitor), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let probe = state
+        .storage
+        .begin_login_attempt(
+            Some("guest"),
+            crate::storage::SESSION_SOURCE,
+            false,
+            crate::timeutil::now_secs(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        probe.is_ok(),
+        "no password-check lock on the shared account"
+    );
+}

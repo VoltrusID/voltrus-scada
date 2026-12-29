@@ -275,7 +275,7 @@ async fn a_site_takes_at_most_fifty_phones() {
         state
             .storage
             .create_mobile_device(crate::storage::NewMobileDevice {
-                username: "admin".into(),
+                username: format!("user{}", i / crate::storage::MOBILE_DEVICES_PER_USER),
                 name: format!("p{i}"),
                 platform: "android".into(),
                 min_priority: "warning".into(),
@@ -584,4 +584,106 @@ async fn new_alarms_and_acks_are_pushed_on_an_integrator_licence() {
     // The token the push service no longer knows is forgotten.
     let gone = s.get_mobile_device(gone.id).await.unwrap().unwrap();
     assert!(!gone.push);
+}
+
+#[tokio::test]
+async fn one_user_cannot_take_every_phone_slot() {
+    let state = seeded_admin_app_state().await;
+    add_user(&state, "ops", "viewer").await;
+    let app = create_router(state.clone());
+    for _ in 0..crate::storage::MOBILE_DEVICES_PER_USER {
+        pair_by_sign_in(&app, "ops", "pw1").await;
+    }
+    let cookie = format!("voltrus_token={}", login_cookie(&app, "ops", "pw1").await);
+    let (status, body) = send_request(
+        &app,
+        "POST",
+        "/api/v1/mobile/devices",
+        None,
+        Some(&cookie),
+        Some(json!({"platform": "android"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "user_device_limit");
+    // Everyone else, the admin included, still pairs.
+    pair_by_sign_in(&app, "admin", "admin").await;
+}
+
+#[tokio::test]
+async fn a_shared_demo_account_pairs_no_phones() {
+    let mut state = seeded_admin_app_state().await;
+    add_user(&state, "guest", "viewer").await;
+    state.public_demo = Arc::new(crate::api::shared_accounts::PublicDemo {
+        shared_accounts: vec!["guest".to_string()],
+        login_hint: None,
+    });
+    let app = create_router(state.clone());
+    let cookie = format!("voltrus_token={}", login_cookie(&app, "guest", "pw1").await);
+    for (uri, body) in [
+        ("/api/v1/mobile/pairings", json!({})),
+        ("/api/v1/mobile/devices", json!({"platform": "android"})),
+    ] {
+        let (status, resp) = send_request(&app, "POST", uri, None, Some(&cookie), Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {resp}");
+        assert!(
+            resp["error"]
+                .as_str()
+                .unwrap()
+                .contains("shared demo account"),
+            "{resp}"
+        );
+    }
+    assert!(
+        state
+            .storage
+            .list_mobile_devices(None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    pair_by_sign_in(&app, "admin", "admin").await;
+}
+
+#[tokio::test]
+async fn a_user_keeps_at_most_five_open_pairing_codes() {
+    let state = seeded_admin_app_state().await;
+    let mut codes = Vec::new();
+    for _ in 0..7 {
+        codes.push(
+            state
+                .storage
+                .create_mobile_pairing("ops", crate::api::mobile::PAIRING_TTL_SECS)
+                .await
+                .unwrap(),
+        );
+    }
+    let admin_code = state
+        .storage
+        .create_mobile_pairing("admin", crate::api::mobile::PAIRING_TTL_SECS)
+        .await
+        .unwrap();
+    let mut open = 0;
+    for code in &codes {
+        if state
+            .storage
+            .take_mobile_pairing(code)
+            .await
+            .unwrap()
+            .is_some()
+        {
+            open += 1;
+        }
+    }
+    assert_eq!(open, crate::storage::MOBILE_PAIRINGS_PER_USER);
+    // Other users' codes are untouched.
+    assert_eq!(
+        state
+            .storage
+            .take_mobile_pairing(&admin_code)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("admin")
+    );
 }

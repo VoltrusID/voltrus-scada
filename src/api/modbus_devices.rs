@@ -31,7 +31,9 @@ fn default_scan_port() -> u16 {
 )]
 pub async fn list_modbus_devices(
     State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
 ) -> Result<impl IntoResponse, AppError> {
+    let show_address = super::auth_middleware::role_sees_connection_details(&auth.role);
     let devices = state.storage.list_modbus_devices().await?;
     let links = state.storage.modbus_template_links().await?;
     let mut result = Vec::new();
@@ -40,8 +42,8 @@ pub async fn list_modbus_devices(
         result.push(json!({
             "id": device.id,
             "name": device.name,
-            "ip": device.ip,
-            "port": device.port,
+            "ip": show_address.then_some(&device.ip),
+            "port": show_address.then_some(device.port),
             "unit_id": device.unit_id,
             "interval_ms": device.interval_ms,
             "endianness": device.endianness,
@@ -69,10 +71,16 @@ pub async fn list_modbus_devices(
 )]
 pub async fn get_modbus_device(
     State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
     Path(id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
     let device = state.storage.get_modbus_device(&id).await?;
     let device = device.context("Device not found")?;
+    let mut device = serde_json::to_value(&device).map_err(anyhow::Error::from)?;
+    if !super::auth_middleware::role_sees_connection_details(&auth.role) {
+        device["ip"] = serde_json::Value::Null;
+        device["port"] = serde_json::Value::Null;
+    }
     let registers = state.storage.list_modbus_registers(&id).await?;
     let template = state.storage.modbus_template_link(&id).await?;
     Ok(Json(json!({

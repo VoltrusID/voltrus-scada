@@ -940,11 +940,6 @@ pub fn create_router(state: AppState) -> Router {
         // Prometheus metrics carry every live tag value, so a scraper signs in
         // with an API key (`X-API-Key` header or `?api_key=`).
         .route("/metrics", get(integration::prometheus_metrics))
-        // The server's network interfaces and addresses.
-        .route(
-            "/api/v1/networks",
-            get(crate::network::handle_list_networks),
-        )
         .route("/api/v1/live", get(system::get_live))
         // Flows are readable by every signed-in user; changing or running them
         // is operator tier (below).
@@ -1170,10 +1165,6 @@ pub fn create_router(state: AppState) -> Router {
             get(integration::grafana_search),
         )
         .route(
-            "/api/v1/integration/connection-info",
-            get(integration::connection_info),
-        )
-        .route(
             "/api/v1/integration/webhooks/outbound",
             get(integration::list_outbound_webhooks),
         )
@@ -1310,6 +1301,12 @@ pub fn create_router(state: AppState) -> Router {
     // Demo-allowed routes (authenticated + admin or demo role required)
     // These are configuration routes that demo users should be able to use.
     let demo_protected = Router::new()
+        // The server's network interfaces and addresses (device forms, the
+        // network scan): configuration roles only.
+        .route(
+            "/api/v1/networks",
+            get(crate::network::handle_list_networks),
+        )
         // Changing a custom metric changes what operators see: operator tier.
         .route(
             "/api/v1/analytics/custom-metrics",
@@ -1718,6 +1715,11 @@ pub fn create_router(state: AppState) -> Router {
     // and settings that hold secrets or reach outside the plant network).
     // Demo users CANNOT access these.
     let admin_protected = Router::new()
+        // The server's own addresses and the URLs to connect BI tools with.
+        .route(
+            "/api/v1/integration/connection-info",
+            get(integration::connection_info),
+        )
         .route("/api/v1/audit", get(audit_log::list_audit_logs))
         .route("/api/v1/audit/export", get(audit_log::export_audit_csv))
         .route("/api/v1/audit/verify", get(audit_log::verify_audit_chain))
