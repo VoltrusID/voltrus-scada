@@ -1,10 +1,10 @@
 [package]
 name = "voltrus-plant-sim"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
-description = "Rust port of the WTP demo plant simulator (plant-sim.py): Modbus TCP, S7comm and EtherNet/IP"
+description = "The WTP demo plant simulator: Modbus TCP, S7comm and EtherNet/IP"
 repository = "https://github.com/VoltrusID/voltrus-scada"
 
 # Own workspace: not part of the voltrus-scada product workspace or its release version.

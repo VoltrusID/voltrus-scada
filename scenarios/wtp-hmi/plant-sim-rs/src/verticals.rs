@@ -1,8 +1,9 @@
-//! Port of verticals.py: the four vertical demo sites (solar, genset house, energy meters, booster station) in their
+//! The four vertical demo sites (solar, genset house, energy meters, booster station) in their
 //! float32 blocks at 1000/2000/3000/4000, and the solar site's Victron ESS served the way a Cerbo GX does.
 
 use std::f64::consts::PI;
 
+use crate::tags;
 use crate::util::{Vals, b, clamp, gauss as n, pmax, pmin, pmod, ramp, round_int, uniform, wib_secs_of_day};
 
 /// brand/model, rated kW AC, MPP voltage, relative yield
@@ -16,9 +17,17 @@ pub const INVERTERS: [(&str, f64, f64, f64); 8] = [
     ("Growatt MAX 100KTL3-X LV", 100.0, 620.0, 0.97),
     ("Solis S5-GC100K", 100.0, 630.0, 0.98),
 ];
-const DC_RATIO: f64 = 1.25;
-const FEEDERS: [&str; 5] = ["f1", "f2", "f3", "f4", "f5"];
-const PUMPS: [(&str, f64); 4] =
+pub const DC_RATIO: f64 = 1.25;
+/// key, tag name prefix, label on the screen
+pub const FEEDERS: [(&str, &str, &str); 5] = [
+    ("f1", "F1 UPS-A", "UPS-A (IT)"),
+    ("f2", "F2 UPS-B", "UPS-B (IT)"),
+    ("f3", "F3 Chiller CH-01", "Chiller CH-01"),
+    ("f4", "F4 CRAC-AHU", "CRAC / AHU"),
+    ("f5", "F5 Lighting and Small Power", "Lighting & small power"),
+];
+/// drive model, motor kW
+pub const PUMPS: [(&str, f64); 4] =
     [("Danfoss VLT FC 302", 37.0), ("Danfoss VLT FC 302", 37.0), ("ABB ACS580", 45.0), ("ABB ACS580", 45.0)];
 const ESS_KWH: f64 = 61.4;
 
@@ -38,120 +47,23 @@ pub struct GxDevice {
     pub regs: Vec<(u16, String, f64)>,
 }
 
-/// The vertical devices with their tags in declaration order (= register order), as verticals.DEVICES.
+/// The vertical devices with their tags in register order, from the tag tables (tags.rs).
 pub fn devices() -> Vec<Device> {
-    let mut out = Vec::new();
-
-    let mut t: Vec<String> = ["pv_irr", "pv_tmod", "pv_tamb", "pv_site_kw", "pv_site_kwh", "pv_pr", "pv_grid_v", "pv_grid_hz",
-        "pv_export_mwh"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    for i in 1..=INVERTERS.len() {
-        for s in ["kw", "kwh", "vdc", "idc", "vac", "temp", "run", "fault"] {
-            t.push(format!("pv_inv{i}_{s}"));
-        }
-    }
-    out.push(Device { id: "plts_cikarang", base: 1000, tags: t });
-
-    let mut t: Vec<String> = ["gs_m_v", "gs_m_hz", "gs_m_ok", "gs_qm", "gs_qg1", "gs_load_a_kw", "gs_g1_auto", "gs_g1_run",
-        "gs_g1_v", "gs_g1_hz", "gs_g1_kw", "gs_g1_rpm", "gs_g1_oil", "gs_g1_ct", "gs_g1_fuel", "gs_g1_batt", "gs_g1_hours",
-        "gs_bus_v", "gs_bus_hz", "gs_load_b_kw"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-    for g in [2, 3] {
-        for s in ["run", "brk", "v", "hz", "kw", "share", "rpm", "oil", "ct", "fuel", "batt", "hours"] {
-            t.push(format!("gs_g{g}_{s}"));
-        }
-    }
-    t.extend(["gs_sync_slip", "gs_sync_phase", "gs_sync_dv"].iter().map(|s| s.to_string()));
-    out.push(Device { id: "genset_house", base: 2000, tags: t });
-
-    let mut t = Vec::new();
-    for ph in 1..=3 {
-        t.push(format!("em_in_v{ph}"));
-    }
-    for ph in 1..=3 {
-        t.push(format!("em_in_i{ph}"));
-    }
-    t.extend(
-        ["em_in_kw", "em_in_kvar", "em_in_pf", "em_in_hz", "em_in_thdv", "em_in_thdi", "em_in_kwh", "em_in_dmd"]
-            .iter()
-            .map(|s| s.to_string()),
-    );
-    for k in FEEDERS {
-        for s in ["kw", "kwh", "pf", "i", "thdi"] {
-            t.push(format!("em_{k}_{s}"));
-        }
-    }
-    for r in 1..=2 {
-        for s in ["i", "kw", "kwh", "v", "temp", "rh"] {
-            t.push(format!("em_pdu{r}_{s}"));
-        }
-    }
-    t.push("em_it_kw".into());
-    t.push("em_pue".into());
-    out.push(Device { id: "mdp_01", base: 3000, tags: t });
-
-    let mut t: Vec<String> =
-        ["vsd_lvl", "vsd_ps", "vsd_pd", "vsd_sp", "vsd_flow", "vsd_kw", "vsd_sec"].iter().map(|s| s.to_string()).collect();
-    for p in 1..=PUMPS.len() {
-        for s in ["run", "fault", "hz", "rpm", "amp", "kw", "temp", "dc", "code"] {
-            t.push(format!("vsd_p{p}_{s}"));
-        }
-    }
-    out.push(Device { id: "booster_station", base: 4000, tags: t });
-    out
+    tags::sites()
+        .into_iter()
+        .map(|s| Device { id: s.id, base: s.base, tags: s.tags.into_iter().map(|t| t.key).collect() })
+        .collect()
 }
 
-/// verticals.GX_DEVICES: unit 100 (system), 227 (VE.Bus), 225 (BMS).
+/// The Victron GX services: unit 100 (system), 227 (VE.Bus), 225 (BMS), from the tag tables (tags.rs).
 pub fn gx_devices() -> Vec<GxDevice> {
-    let mut sys = Vec::new();
-    for ph in 1..=3u16 {
-        sys.push((816 + ph, format!("vic_cons_l{ph}"), 1.0));
-    }
-    for ph in 1..=3u16 {
-        sys.push((819 + ph, format!("vic_grid_l{ph}"), 1.0));
-    }
-    sys.push((826, "vic_source".into(), 1.0));
-    sys.push((840, "vic_bat_v".into(), 0.1));
-    sys.push((841, "vic_bat_i".into(), 0.1));
-    sys.push((842, "vic_bat_w".into(), 1.0));
-    sys.push((843, "vic_soc".into(), 1.0));
-    sys.push((844, "vic_bat_state".into(), 1.0));
-
-    let mut vebus = Vec::new();
-    for ph in 1..=3u16 {
-        vebus.push((2 + ph, format!("vic_in_v{ph}"), 0.1));
-    }
-    for ph in 1..=3u16 {
-        vebus.push((11 + ph, format!("vic_in_p{ph}"), 10.0));
-    }
-    for ph in 1..=3u16 {
-        vebus.push((14 + ph, format!("vic_out_v{ph}"), 0.1));
-    }
-    vebus.push((21, "vic_out_hz".into(), 0.01));
-    for ph in 1..=3u16 {
-        vebus.push((22 + ph, format!("vic_out_p{ph}"), 10.0));
-    }
-    vebus.push((29, "vic_active_in".into(), 1.0));
-    vebus.push((31, "vic_vebus_state".into(), 1.0));
-    vebus.push((32, "vic_vebus_err".into(), 1.0));
-    vebus.push((33, "vic_switch".into(), 1.0));
-    vebus.push((64, "vic_grid_lost".into(), 1.0));
-
-    let bms = vec![
-        (259, "vic_bms_v".into(), 0.01),
-        (261, "vic_bms_i".into(), 0.1),
-        (262, "vic_bms_temp".into(), 0.1),
-        (266, "vic_bms_soc".into(), 0.1),
-        (304, "vic_bms_soh".into(), 0.1),
-    ];
-    vec![GxDevice { unit_id: 100, regs: sys }, GxDevice { unit_id: 227, regs: vebus }, GxDevice { unit_id: 225, regs: bms }]
+    tags::gx_services()
+        .into_iter()
+        .map(|g| GxDevice { unit_id: g.unit_id, regs: g.regs.into_iter().map(|(a, t, _, sc)| (a, t.key, sc)).collect() })
+        .collect()
 }
 
-/// verticals.gx_words: register -> word for the Victron service on `unit_id`, or None.
+/// Register -> word for the Victron service on `unit_id` -> word for the Victron service on `unit_id`, or None.
 pub fn gx_words(gx: &[GxDevice], unit_id: u8, v: &Vals) -> Option<Vec<(u16, u16)>> {
     let d = gx.iter().find(|d| d.unit_id == unit_id)?;
     Some(d.regs.iter().map(|(addr, key, scale)| (*addr, (round_int(v.g(key) / scale) & 0xFFFF) as u16)).collect())
@@ -212,7 +124,7 @@ impl Verticals {
             v.s(&format!("vsd_p{i}_temp"), 40.0);
             v.s(&format!("vsd_p{i}_dc"), 562.0);
         }
-        for (k, x) in FEEDERS.iter().zip([1_402_118.0, 1_377_904.0, 1_120_655.0, 512_380.0, 241_906.0]) {
+        for ((k, _, _), x) in FEEDERS.iter().zip([1_402_118.0, 1_377_904.0, 1_120_655.0, 512_380.0, 241_906.0]) {
             v.s(&format!("em_{k}_kwh"), x);
         }
         Verticals {
@@ -489,7 +401,7 @@ impl Verticals {
         let v_ln: Vec<f64> =
             [0.0, 2.1, 4.2].iter().map(|ph| 230.5 + 1.2 * (t / 200.0 + ph).sin() + n(0.15)).collect();
         let (mut kw_sum, mut kvar_sum) = (0.0, 0.0);
-        for (j, k) in FEEDERS.iter().enumerate() {
+        for (j, (k, _, _)) in FEEDERS.iter().enumerate() {
             let (kw, pf) = loads[j];
             let pf = clamp(pf + n(0.002), 0.5, 1.0);
             v.s(&format!("em_{k}_kw"), kw);

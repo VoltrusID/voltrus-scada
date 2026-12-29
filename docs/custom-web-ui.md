@@ -398,7 +398,8 @@ one with a trip, a valve, raw turbidity), clearwell and distribution, power
 and Start/Stop buttons for P-101A that are disabled for viewers.
 
 ```
-python3 scenarios/wtp-hmi/plant-sim.py &          # the plant, Modbus on :5030
+(cd scenarios/wtp-hmi/plant-sim-rs && cargo build --release)
+scenarios/wtp-hmi/plant-sim-rs/target/release/voltrus-plant-sim &   # the plant, Modbus on :5030
 cd scenarios/wtp-hmi && ../../target/release/voltrus voltrus.yaml   # serves ./custom
 python3 scenarios/wtp-hmi/seed.py --log server.log  # names, units, alarms, write policies
 ```
