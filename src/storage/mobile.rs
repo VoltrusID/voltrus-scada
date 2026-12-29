@@ -13,6 +13,14 @@ use rusqlite::OptionalExtension;
 /// Paired phones per site. The push relay enforces the same cap.
 pub const MOBILE_DEVICE_LIMIT: i64 = 50;
 
+/// Paired phones per user, so one account cannot take the whole site's
+/// [`MOBILE_DEVICE_LIMIT`] and lock everyone else out of pairing.
+pub const MOBILE_DEVICES_PER_USER: i64 = 10;
+
+/// Open (unused, unexpired) pairing codes kept per user; making another one
+/// drops the oldest.
+pub const MOBILE_PAIRINGS_PER_USER: i64 = 5;
+
 /// Prefix of a device token, so the auth middleware can tell it from an
 /// add-on edition's bearer token without a lookup.
 pub const DEVICE_TOKEN_PREFIX: &str = "vdt_";
@@ -101,6 +109,8 @@ fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MobileDevice> {
 pub enum PairError {
     /// The site already has [`MOBILE_DEVICE_LIMIT`] phones.
     LimitReached,
+    /// The user already has [`MOBILE_DEVICES_PER_USER`] phones.
+    UserLimitReached,
 }
 
 impl Storage {
@@ -125,6 +135,13 @@ impl Storage {
                 rusqlite::params![code_hash, username, now, now + ttl_secs],
             )
             .context("Insert mobile pairing failed")?;
+            conn.execute(
+                "DELETE FROM mobile_pairings WHERE username = ?1 AND rowid NOT IN (
+                    SELECT rowid FROM mobile_pairings WHERE username = ?1
+                    ORDER BY created_at DESC, rowid DESC LIMIT ?2)",
+                rusqlite::params![username, MOBILE_PAIRINGS_PER_USER],
+            )
+            .context("Trim mobile pairings failed")?;
             Ok(code)
         })
         .await
@@ -154,7 +171,8 @@ impl Storage {
     }
 
     /// Pair a phone. Returns the device and its plain token (shown once), or
-    /// [`PairError::LimitReached`] when the site has no room. Expired demo
+    /// [`PairError::LimitReached`] when the site has no room
+    /// ([`PairError::UserLimitReached`]: the user has none). Expired demo
     /// phones are dropped first and do not count.
     pub async fn create_mobile_device(
         &self,
@@ -175,6 +193,16 @@ impl Storage {
             let count: i64 = tx
                 .query_row("SELECT COUNT(*) FROM mobile_devices", [], |r| r.get(0))
                 .context("Count mobile devices failed")?;
+            let mine: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM mobile_devices WHERE username = ?1",
+                    rusqlite::params![device.username],
+                    |r| r.get(0),
+                )
+                .context("Count the user's mobile devices failed")?;
+            if mine >= MOBILE_DEVICES_PER_USER {
+                return Ok(Err(PairError::UserLimitReached));
+            }
             if count >= MOBILE_DEVICE_LIMIT {
                 return Ok(Err(PairError::LimitReached));
             }

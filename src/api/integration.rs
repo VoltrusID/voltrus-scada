@@ -13,9 +13,22 @@ use crate::integration::egress::{self, CreateEgressJobRequest, UpdateEgressJobRe
 
 // ── Prometheus ──
 
+/// GET /metrics: for a scraper with an API key, or an admin. A signed-in
+/// viewer (e.g. a shared demo login) is refused: the page lists every device
+/// and tag of the server in one go.
 pub async fn prometheus_metrics(
     State(state): State<AppState>,
-) -> Result<impl IntoResponse, AppError> {
+    Extension(auth): Extension<AuthUser>,
+    credential: Option<Extension<super::AuthCredential>>,
+) -> Result<axum::response::Response, AppError> {
+    let api_key = matches!(credential, Some(Extension(super::AuthCredential::ApiKey)));
+    if !api_key && auth.role != "admin" {
+        return Ok((
+            StatusCode::FORBIDDEN,
+            axum::Json(json!({"error": "Prometheus metrics need an API key or an admin sign-in"})),
+        )
+            .into_response());
+    }
     let metrics =
         crate::integration::prometheus::render_metrics(&state.cache, &state.storage).await;
     Ok((
@@ -25,7 +38,8 @@ pub async fn prometheus_metrics(
             "text/plain; version=0.0.4; charset=utf-8",
         )],
         metrics,
-    ))
+    )
+        .into_response())
 }
 
 // ── BI query ──

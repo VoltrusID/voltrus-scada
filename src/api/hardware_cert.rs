@@ -1,17 +1,20 @@
 //! API endpoints for hardware certification and edge deployment.
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::IntoResponse;
 use serde::Deserialize;
 
-use super::{AppError, AppState};
+use super::{AppError, AppState, AuthUser};
 use crate::hardware_cert::*;
 
 /// GET /api/v1/hw/report
 /// Returns full hardware certification report for the current system.
-pub async fn get_hw_report(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
+pub async fn get_hw_report(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<impl IntoResponse, AppError> {
     let db_path = state.storage.db_path().to_string();
     let platform = tokio::task::spawn_blocking(move || {
         crate::hardware_cert::platform::detect_platform(&db_path)
@@ -63,6 +66,10 @@ pub async fn get_hw_report(State(state): State<AppState>) -> Result<impl IntoRes
 
     let certified = !certified_tiers.is_empty();
 
+    let mut platform = platform;
+    if !super::auth_middleware::role_sees_connection_details(&auth.role) {
+        platform.hostname = String::new();
+    }
     let report = HardwareCertReport {
         platform,
         compatibility,

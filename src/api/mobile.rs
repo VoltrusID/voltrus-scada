@@ -29,8 +29,9 @@ use crate::storage::{MobileDevice, MobileDeviceUpdate, NewMobileDevice, PairErro
 /// How long a pairing QR code works.
 pub const PAIRING_TTL_SECS: i64 = 10 * 60;
 
-/// How long a phone paired with a shared demo account works.
-const SHARED_ACCOUNT_DEVICE_SECS: i64 = 7 * 24 * 3600;
+/// Refusal for pairing a phone with a shared demo account.
+pub const SHARED_ACCOUNT_PAIRING_REFUSAL: &str =
+    "This is a shared demo account; phones can't be paired with it";
 
 /// Scheme of the link in a pairing QR code. The app registers it, so a phone
 /// camera opens the app too.
@@ -282,13 +283,13 @@ async fn site_name(state: &AppState, settings: &MobileSettings) -> String {
     crate::mobile::site_name(&state.storage, settings, &license).await
 }
 
-/// Phones of shared demo accounts expire on their own, so the device limit
-/// does not fill up with visitors' phones.
-fn device_expiry(state: &AppState, user: &AuthUser) -> Option<i64> {
-    state
-        .public_demo
-        .is_shared(&user.username, &user.role)
-        .then(|| crate::timeutil::now_secs() + SHARED_ACCOUNT_DEVICE_SECS)
+/// A shared demo account pairs no phones: every visitor would share them, and
+/// they would fill the site's phone limit for everyone else.
+fn refuse_shared(state: &AppState, user: &AuthUser) -> Result<(), AppError> {
+    if state.public_demo.is_shared(&user.username, &user.role) {
+        return Err(AppError::forbidden(SHARED_ACCOUNT_PAIRING_REFUSAL));
+    }
+    Ok(())
 }
 
 async fn pair_device(
@@ -297,9 +298,23 @@ async fn pair_device(
     info: DeviceInfo,
     how: &str,
 ) -> Result<axum::response::Response, AppError> {
-    let new = info.checked(&user.username, device_expiry(state, user))?;
+    refuse_shared(state, user)?;
+    let new = info.checked(&user.username, None)?;
     let (device, token) = match state.storage.create_mobile_device(new).await? {
         Ok(paired) => paired,
+        Err(PairError::UserLimitReached) => {
+            return Ok((
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": format!(
+                        "You already have {} paired phones. Remove one under Profile, Phones, first.",
+                        crate::storage::MOBILE_DEVICES_PER_USER
+                    ),
+                    "code": "user_device_limit",
+                })),
+            )
+                .into_response());
+        }
         Err(PairError::LimitReached) => {
             return Ok((
                 StatusCode::CONFLICT,
@@ -355,6 +370,7 @@ pub async fn create_pairing(
     Json(body): Json<CreatePairingRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     require_person(credential.as_ref().map(|Extension(c)| c))?;
+    refuse_shared(&state, &user)?;
     let settings = MobileSettings::load(&state.storage).await?;
     let code = state
         .storage

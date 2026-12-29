@@ -1,8 +1,8 @@
 use super::system_sampler::SystemSampler;
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Extension, State};
 
-use super::{AppError, AppState};
+use super::{AppError, AppState, AuthUser};
 use crate::models::*;
 
 #[utoipa::path(
@@ -126,8 +126,15 @@ pub(super) async fn compute_system_info_from(
     tag = "System",
     security(("api_key" = []), ("cookie_auth" = []))
 )]
-pub async fn get_system(State(state): State<AppState>) -> Result<Json<SystemResponse>, AppError> {
-    compute_system_info(&state).await.map(Json)
+pub async fn get_system(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthUser>,
+) -> Result<Json<SystemResponse>, AppError> {
+    let mut info = compute_system_info(&state).await?;
+    if !super::auth_middleware::role_sees_connection_details(&auth.role) {
+        info.hostname = String::new();
+    }
+    Ok(Json(info))
 }
 
 pub async fn get_active_features(State(state): State<AppState>) -> Json<serde_json::Value> {

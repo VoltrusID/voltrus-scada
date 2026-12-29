@@ -6,6 +6,7 @@ import {
 } from './queries/mobile'
 import { btnStyle, inputStyle, labelStyle, labelTextStyle } from './styles'
 import { fmtUnixSecs } from './unixTime'
+import { isSharedAccount } from './sharedAccount'
 import type { SensorConfig } from './types'
 
 const sectionStyle: React.CSSProperties = { padding: '16px 0', borderBottom: '1px solid var(--border)' }
@@ -45,6 +46,19 @@ function useSecondsLeft(until: number | undefined): number {
     return () => clearInterval(t)
   }, [until])
   return until ? Math.max(0, until - now) : 0
+}
+
+/** A shared demo login pairs no phones (the server refuses it); say so instead of the button. */
+function SharedAccountNote() {
+  return (
+    <div style={sectionStyle}>
+      <h3 style={h3Style}>Connect a phone</h3>
+      <p style={noteStyle}>
+        This is a shared demo account, so phones can't be paired with it.
+        Install <b>Voltrus SCADA</b> on a server of your own to try the phone app.
+      </p>
+    </div>
+  )
 }
 
 function PairPhone() {
@@ -250,7 +264,7 @@ export function MobilePanel({ sensors, canConfigure, isStrictAdmin }: {
 }) {
   return (
     <div>
-      <PairPhone />
+      {isSharedAccount() ? <SharedAccountNote /> : <PairPhone />}
       <Devices all={false} />
       {isStrictAdmin && <Devices all />}
       {canConfigure && <SettingsForm sensors={sensors} />}

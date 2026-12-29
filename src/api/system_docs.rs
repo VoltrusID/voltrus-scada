@@ -22,8 +22,9 @@ pub struct ExportQuery {
 )]
 pub async fn get_topology(
     State(state): State<AppState>,
-    Extension(_auth): Extension<AuthUser>,
+    Extension(auth): Extension<AuthUser>,
 ) -> Result<impl IntoResponse, AppError> {
+    let show_address = super::auth_middleware::role_sees_connection_details(&auth.role);
     let devices = state.storage.list_devices().await.map_err(AppError)?;
     let data_sources = state
         .storage
@@ -152,6 +153,13 @@ pub async fn get_topology(
             });
 
         let online = state.cache.is_device_online(&dev.id).await;
+        // Viewers still see the links, without where they go.
+        let connected = !address.is_empty();
+        let (address, port) = if show_address {
+            (address, port)
+        } else {
+            (String::new(), 0)
+        };
 
         topology_devices.push(TopologyDevice {
             id: dev.id.clone(),
@@ -163,7 +171,7 @@ pub async fn get_topology(
             online,
         });
 
-        if !address.is_empty() {
+        if connected {
             connections.push(TopologyConnection {
                 from: "voltrus".to_string(),
                 to: dev.id.clone(),

@@ -95,12 +95,17 @@ fn list_devices(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
 #[cfg(feature = "modbus")]
 async fn one_device(ctx: &Ctx, id: &str) -> ToolResult {
     use crate::api::modbus_devices;
-    use axum::extract::{Path, State};
+    use axum::extract::{Extension, Path, State};
     if ctx.state.storage.get_modbus_device(id).await?.is_none() {
         return Err(ToolError::new(format!("device '{id}' not found")));
     }
     let mut out = from_handler(
-        modbus_devices::get_modbus_device(State(ctx.state.clone()), Path(id.to_string())).await,
+        modbus_devices::get_modbus_device(
+            State(ctx.state.clone()),
+            Extension(ctx.user.clone()),
+            Path(id.to_string()),
+        )
+        .await,
     )
     .await?;
     if let Some(snapshot) = ctx
@@ -137,10 +142,15 @@ async fn all_devices(ctx: &Ctx) -> ToolResult {
     #[cfg(feature = "modbus")]
     {
         use crate::api::modbus_devices;
-        use axum::extract::State;
-        let configured =
-            from_handler(modbus_devices::list_modbus_devices(State(ctx.state.clone())).await)
-                .await?;
+        use axum::extract::{Extension, State};
+        let configured = from_handler(
+            modbus_devices::list_modbus_devices(
+                State(ctx.state.clone()),
+                Extension(ctx.user.clone()),
+            )
+            .await,
+        )
+        .await?;
         for mut device in configured.as_array().cloned().unwrap_or_default() {
             let id = device["id"].as_str().unwrap_or_default().to_string();
             device["protocol"] = json!("modbus");
