@@ -1,0 +1,21 @@
+[package]
+name = "voltrus-plant-sim"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Rust port of the WTP demo plant simulator (plant-sim.py): Modbus TCP, S7comm and EtherNet/IP"
+repository = "https://github.com/VoltrusID/voltrus-scada"
+
+# Own workspace: not part of the voltrus-scada product workspace or its release version.
+[workspace]
+
+[dependencies]
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "io-util", "macros"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
