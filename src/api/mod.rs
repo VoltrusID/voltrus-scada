@@ -150,6 +150,8 @@ pub struct AppState {
     pub audit_logger: crate::security::AuditLogger,
     /// MCP rate limits and pending write confirmations.
     pub mcp_guard: Arc<crate::security::McpGuard>,
+    /// Point budget, slots and role limits of history queries (`history:`).
+    pub history_guard: Arc<crate::security::HistoryGuard>,
     pub intrusion_detector: crate::security::IntrusionDetector,
     pub license_status: Arc<std::sync::RwLock<crate::license::LicenseStatus>>,
     /// Add-on edition hooks. [`crate::edition::Community`] in the open core.

@@ -1,6 +1,5 @@
 //! Process values: the live cache and stored history.
 
-use axum::extract::{Query, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -10,6 +9,9 @@ use crate::models::DataQuery;
 
 /// History answers larger than this are refused so one call cannot flood the model's context.
 const MAX_HISTORY_BYTES: usize = 400 * 1024;
+/// Point budget of one read_history answer: about 20 bytes a point with
+/// times, so it stays near MAX_HISTORY_BYTES however many keys are asked for.
+const MAX_HISTORY_POINTS: usize = 20_000;
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -208,8 +210,12 @@ fn read_history(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
             "agg": agg,
         }))
         .map_err(|e| ToolError::new(e.to_string()))?;
-        let mut out =
-            from_handler(data::get_history(State(ctx.state.clone()), Query(query)).await).await?;
+        // The answer must fit MAX_HISTORY_BYTES, so it is built within a point
+        // budget that does, under the caller's role limits and slots.
+        let mut out = from_handler(
+            data::history_answer(&ctx.state, &ctx.user.role, query, Some(MAX_HISTORY_POINTS)).await,
+        )
+        .await?;
         drop_times(&mut out, is_evenly_spaced);
         if out.to_string().len() > MAX_HISTORY_BYTES && drop_times(&mut out, |_| true) {
             out["times_omitted"] = json!(true);

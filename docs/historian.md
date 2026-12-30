@@ -240,6 +240,44 @@ aggregate of an hour is computed from its block.
   decoding them; narrower buckets decode the blocks they cut through. Blocks
   packed by an older version have no summary and are always decoded.
 
+## Query limits
+
+A trend reads every sample of its window and holds its answer in memory until
+it is sent. Before 0.78.0 one trend of every tag over a day with full detail
+(365 tags on the public demo) was 94 MB of JSON and took the server from 66 MB
+to 316 MB for a moment; three at once could reach a 400 MB service limit.
+`history:` in the config file bounds that for every history answer
+(`GET /api/v1/history`, `GET /api/v1/export/csv`, MCP `read_history`):
+
+```yaml
+history:
+  max_points: 200000     # most points in one answer, all its tags together
+  max_concurrent: 4      # history queries building at once; more wait up to 30 s, then 503
+  roles:                 # stricter limits for a role (unset fields do not limit)
+    viewer:
+      max_tags: 400          # more tags in one query: 400 with a message
+      max_window_hours: 24   # a longer window: 400 with a message
+      max_points: 60000      # lower budget than max_points
+      max_concurrent: 2      # queries of this role at once; another waits 5 s, then 429
+```
+
+* Each tag of an answer gets an equal share of the budget (at least 10
+  points), thinned evenly as below. With the defaults, one tag keeps its
+  2 000 / 10 000 points; a trend of 365 tags gets 547 points per tag, about
+  5 MB of JSON. The answer's `points_per_tag` says how many a series may have.
+* `points=N` asks for fewer points per tag. The web client sends the width of
+  the window in device pixels (200 to 2 000) unless full detail is chosen, and
+  `points=180` for the live sparklines it fills at sign-in.
+* The messages of a refused query say which limit was hit and what to do
+  (pick a screen, a shorter range, try again); the Trends page shows them in
+  its banner.
+* MCP `read_history` also has a budget of 20 000 points per call, so its
+  answer fits its 400 KB limit however many keys are asked for. An anonymous
+  public MCP caller is a `viewer`, so `history.roles.viewer` applies to it on
+  top of `mcp.public`.
+* Devices are read one at a time and their buckets are freed once turned into
+  points, so a query holds one device's buckets at most.
+
 ## Reading history without losing the end of the window
 
 No reader cuts a window off: an answer always runs from the start of the window
@@ -248,7 +286,7 @@ carries, it is thinned evenly over its whole length.
 
 | Reader | What it returns |
 |---|---|
-| `GET /api/v1/history` (trends, MCP `read_history`), `agg=sampling` (default) | every sample up to 2 000 per tag, otherwise the newest sample of each of 2 000 equal slices of the window; such a series carries `"downsampled": true` |
+| `GET /api/v1/history` (trends, MCP `read_history`), `agg=sampling` (default) | (within the [query limits](#query-limits)) every sample up to 2 000 per tag, otherwise the newest sample of each of 2 000 equal slices of the window; such a series carries `"downsampled": true` |
 | the same with `detail=full` | the same rule with 10 000 points per tag |
 | the same with `agg=avg` or `agg=minmax` | one bucket per `interval` of the range (10 s for 30 min, 8 min for 24 h, ...), widened if that would exceed 10 000 points; `minmax` adds the lowest and highest sample of each bucket |
 | `GET /api/v1/export/csv` (the CSV button of a tag) | the points of `/history` for the same `sensor`, `device`, `range`, `agg` and `detail`, one row per sample time and one column per tag; a cell is empty where a tag has no sample |

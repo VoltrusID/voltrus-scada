@@ -2,7 +2,7 @@
 // and dropped the min/max arrays of agg=minmax.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bandPoints, csvExportUrl, historyUrl } from '../src/historyQuery.ts'
+import { bandPoints, chartPoints, csvExportUrl, historyUrl } from '../src/historyQuery.ts'
 import { expandCompactData } from '../src/utils.ts'
 
 test('history URL names the screen, or the one tag of a detail view', () => {
@@ -81,4 +81,12 @@ test('the CSV link asks for the tag, range and aggregation the chart shows', () 
     csvExportUrl({ range: '24h', sensor: 'a', detail: 'full', agg: 'avg' }),
     '/api/v1/export/csv?sensor=a&range=24h&detail=full',
   )
+})
+
+test('historyUrl sends points, chartPoints keeps them between 200 and 2000', () => {
+  assert.match(historyUrl({ range: '24h', points: 812.4 }), /points=812(&|$)/)
+  assert.doesNotMatch(historyUrl({ range: '24h' }), /points=/)
+  assert.equal(chartPoints(50), 200)
+  assert.equal(chartPoints(1440), 1440)
+  assert.equal(chartPoints(7680), 2000)
 })

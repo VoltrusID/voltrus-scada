@@ -111,6 +111,59 @@ pub struct AppConfig {
     /// Custom web pages and their live endpoint (docs/custom-web-ui.md).
     #[serde(default)]
     pub custom_ui: CustomUiConfig,
+    /// Bounds on history queries (Trends, CSV export, MCP read_history):
+    /// points per answer, queries at once, and stricter limits per role
+    /// (docs/historian.md, "Query limits").
+    #[serde(default)]
+    pub history: HistoryLimitsConfig,
+}
+
+/// `history:` in the config file. Every history answer (`GET /api/v1/history`,
+/// `GET /api/v1/export/csv`, MCP `read_history`) is thinned to `max_points`
+/// points, all tags together, and at most `max_concurrent` of them run at
+/// once. `roles` sets stricter limits for a role, e.g. the viewer of a public
+/// demo.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct HistoryLimitsConfig {
+    /// Most points in one answer, all its tags together. Each tag gets an
+    /// equal share (never fewer than `MIN_POINTS_PER_TAG`, never more than
+    /// the per-tag cap of the detail asked for).
+    pub max_points: usize,
+    /// History queries running at once, all users together. More wait for a
+    /// free slot, up to 30 s, then are answered 503.
+    pub max_concurrent: usize,
+    /// Stricter limits by role name (`viewer`, `operator`, ...).
+    pub roles: std::collections::HashMap<String, RoleHistoryLimits>,
+}
+
+/// Fewest points a tag gets in an answer, however many tags it has.
+pub const MIN_POINTS_PER_TAG: usize = 10;
+
+impl Default for HistoryLimitsConfig {
+    fn default() -> Self {
+        Self {
+            max_points: 200_000,
+            max_concurrent: 4,
+            roles: Default::default(),
+        }
+    }
+}
+
+/// `history.roles.<role>`: limits on top of the server-wide ones. Unset
+/// fields do not limit.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoleHistoryLimits {
+    /// Most tags in one query; more is refused with a message.
+    pub max_tags: Option<usize>,
+    /// Longest window in hours; longer is refused with a message.
+    pub max_window_hours: Option<u32>,
+    /// Most points in one answer (lower than `history.max_points` to matter).
+    pub max_points: Option<usize>,
+    /// Queries of users with this role running at once. Another waits up to
+    /// 5 s for one to finish, then is answered 429.
+    pub max_concurrent: Option<usize>,
 }
 
 /// `custom_ui:` in the config file: customer pages served under `/custom/`

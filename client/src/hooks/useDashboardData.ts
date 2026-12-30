@@ -1,7 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { SensorConfig, SensorData, DataPoint, LIVE_PTS } from '../types'
 import { expandCompactData, alarmStatus } from '../utils'
-import { historyUrl } from '../historyQuery'
+import { chartPoints, historyUrl } from '../historyQuery'
 import { withStoredHistory } from '../liveSample'
 import { useWSData } from './useWSData'
 import { useSystemInfo, fetchJson } from '../queries'
@@ -47,7 +47,8 @@ export function useDashboardData(
   useEffect(() => {
     if (!authed || sensors.length === 0 || initialLoadDone.current) return
     initialLoadDone.current = true
-    fetchJson<{ data: Record<string, any> }>(historyUrl({ range: '30m', keyedBy: 'id' })).then(result => {
+    // Only the newest LIVE_PTS points of each tag are kept, so no more are asked for.
+    fetchJson<{ data: Record<string, any> }>(historyUrl({ range: '30m', keyedBy: 'id', points: LIVE_PTS })).then(result => {
       if (!result.data) return
       const expanded = expandCompactData(result.data)
       const updates: { id: string; points: DataPoint[]; value: SensorData }[] = []
@@ -95,6 +96,8 @@ export function useDashboardData(
       detail: historyDetail,
       agg: historyAutoAgg,
       keyedBy: 'id',
+      // Full detail asks for every sample the server's caps allow.
+      points: historyDetail === 'full' ? undefined : chartPoints(),
     })
     const wanted = detailSensor ? [detailSensor] : screenSensors
     const ctrl = new AbortController()

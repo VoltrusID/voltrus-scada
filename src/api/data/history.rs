@@ -34,27 +34,47 @@ pub(crate) struct Plan {
     pub bucket_secs: i64,
 }
 
+/// Most points one tag's series may have: the cap of the detail asked for,
+/// lowered to `per_tag` when given (a share of an answer's point budget, or
+/// the width of the chart the client draws).
+pub(crate) fn series_cap(agg: &str, full: bool, per_tag: Option<usize>) -> i64 {
+    let cap = if full || matches!(agg, "avg" | "minmax") {
+        FULL_MAX_POINTS
+    } else {
+        SAMPLING_MAX_POINTS
+    };
+    per_tag.map_or(cap, |p| (p as i64).clamp(1, cap))
+}
+
 /// Choose the aggregation and bucket width for a request.
 ///
 /// `interval_ms` is the nominal point spacing of the range (see
 /// `generators::interval_for_range`). Averages use it, widened if the window
-/// would otherwise exceed `FULL_MAX_POINTS`. Sampling ignores it: the width is
+/// would otherwise exceed the point cap. Sampling ignores it: the width is
 /// 1 s (every sample) unless the window holds more than the point cap.
-pub(crate) fn plan(agg: &str, full: bool, start: i64, end: i64, interval_ms: u64) -> Plan {
+/// `per_tag` lowers the cap (see [`series_cap`]).
+pub(crate) fn plan(
+    agg: &str,
+    full: bool,
+    start: i64,
+    end: i64,
+    interval_ms: u64,
+    per_tag: Option<usize>,
+) -> Plan {
     let mode = match agg {
         "avg" => Mode::Avg,
         "minmax" => Mode::MinMax,
         _ => Mode::Sampling,
     };
     let window = (end - start).max(1);
-    let fit = |cap: i64| (window + cap - 1) / cap;
+    let cap = series_cap(agg, full, per_tag);
+    // Buckets are aligned to multiples of their width, so a window can touch
+    // one more than it spans: width for `cap - 1` keeps the count within `cap`.
+    let slots = (cap - 1).max(1);
+    let fit = (window + slots - 1) / slots;
     let bucket_secs = match mode {
-        Mode::Sampling => fit(if full {
-            FULL_MAX_POINTS
-        } else {
-            SAMPLING_MAX_POINTS
-        }),
-        Mode::Avg | Mode::MinMax => ((interval_ms / 1000) as i64).max(fit(FULL_MAX_POINTS)),
+        Mode::Sampling => fit,
+        Mode::Avg | Mode::MinMax => ((interval_ms / 1000) as i64).max(fit),
     }
     .max(1);
     Plan { mode, bucket_secs }
@@ -176,6 +196,10 @@ fn expression_of(ds: &DataSource) -> Option<String> {
 /// One that has some, because values are pushed for it, answers those like any
 /// other tag, and no points for a window without any: what a generator would
 /// say about an outage is not history.
+///
+/// `per_tag` caps each series (see [`series_cap`]). Devices are read one at a
+/// time and their buckets dropped once turned into points, so a query over
+/// many devices holds the buckets of one device at most.
 pub(crate) async fn load(
     storage: &Storage,
     sources: &[DataSource],
@@ -183,14 +207,17 @@ pub(crate) async fn load(
     detail: Option<&str>,
     window: (i64, i64),
     interval_ms: u64,
+    per_tag: Option<usize>,
 ) -> anyhow::Result<Vec<TagSeries>> {
     let (start, end) = window;
-    let plan = plan(agg, detail == Some("full"), start, end, interval_ms);
+    let full = detail == Some("full");
+    let plan = plan(agg, full, start, end, interval_ms, per_tag);
+    let cap = series_cap(agg, full, per_tag);
 
     // One query per device: the whole window in buckets, per tag. Only the
     // tags that are asked for are read, unless one of them is an expression,
     // which may name any tag of the device.
-    let mut wanted: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    let mut wanted: BTreeMap<String, Option<HashSet<String>>> = BTreeMap::new();
     for ds in sources {
         let (device, metric) = cache_ref(ds);
         let entry = wanted
@@ -202,56 +229,64 @@ pub(crate) async fn load(
             set.insert(metric);
         }
     }
-    let mut stored: HashMap<String, BTreeMap<String, Vec<SeriesBucket>>> = HashMap::new();
+    let mut out: Vec<Option<TagSeries>> = sources.iter().map(|_| None).collect();
     for (device, metrics) in wanted {
         let series = storage
             .query_device_series(&device, start, end, plan.bucket_secs, metrics)
             .await?;
-        stored.insert(device, series);
-    }
+        let of_device: Vec<usize> = (0..sources.len())
+            .filter(|&i| cache_ref(&sources[i]).0 == device)
+            .collect();
 
-    // Simulated tags with nothing in the window: were they ever fed?
-    let empty: Vec<(String, String)> = sources
-        .iter()
-        .filter(|ds| is_simulated_source_type(&ds.source_type))
-        .map(cache_ref)
-        .filter(|(device, metric)| !stored.get(device).is_some_and(|s| s.contains_key(metric)))
-        .collect();
-    let never_fed = storage.tags_without_history(empty).await?;
+        // Simulated tags with nothing in the window: were they ever fed?
+        let empty: Vec<(String, String)> = of_device
+            .iter()
+            .map(|&i| &sources[i])
+            .filter(|ds| is_simulated_source_type(&ds.source_type))
+            .map(cache_ref)
+            .filter(|(_, metric)| !series.contains_key(metric))
+            .collect();
+        let never_fed = storage.tags_without_history(empty).await?;
 
-    let none = BTreeMap::new();
-    Ok(sources
-        .iter()
-        .map(|ds| {
+        for i in of_device {
+            let ds = &sources[i];
             let location = cache_ref(ds);
             let simulated = is_simulated_source_type(&ds.source_type);
             if simulated && never_fed.contains(&location) {
-                return generated(ds, agg, window, interval_ms);
+                out[i] = Some(generated(ds, agg, window, interval_ms, cap));
+                continue;
             }
-            let (device, metric) = location;
-            let series = stored.get(&device).unwrap_or(&none);
-            let buckets = series.get(&metric);
+            let buckets = series.get(&location.1);
             // The live value of a simulated tag does not use an expression either.
             let expression = expression_of(ds).filter(|_| !simulated);
             let (points, band) = match (expression, buckets) {
-                (Some(expr), _) => expression_points(&expr, series, plan.mode),
+                (Some(expr), _) => expression_points(&expr, &series, plan.mode),
                 (None, Some(buckets)) => tag_points(buckets, plan.mode),
                 (None, None) => tag_points(&[], plan.mode),
             };
-            TagSeries {
+            out[i] = Some(TagSeries {
                 points,
                 band,
                 // Sampling leaves samples out when a bucket held more than one.
                 downsampled: plan.mode == Mode::Sampling
                     && buckets.is_some_and(|b| b.iter().any(|b| b.count > 1)),
-            }
-        })
-        .collect())
+            });
+        }
+        // `series` (this device's buckets) is dropped here.
+    }
+    Ok(out.into_iter().map(Option::unwrap_or_default).collect())
 }
 
-/// A simulated tag's history, from its generator: evenly spaced points.
-fn generated(ds: &DataSource, agg: &str, (start, end): (i64, i64), interval_ms: u64) -> TagSeries {
-    let count = ((end - start) * 1000) / interval_ms as i64;
+/// A simulated tag's history, from its generator: evenly spaced points, at
+/// most `cap` of them.
+fn generated(
+    ds: &DataSource,
+    agg: &str,
+    (start, end): (i64, i64),
+    interval_ms: u64,
+    cap: i64,
+) -> TagSeries {
+    let count = (((end - start) * 1000) / interval_ms.max(1) as i64).min(cap);
     let sub_samples = (interval_ms / 1000).max(1) as usize;
     let mut points = Vec::with_capacity(count.max(0) as usize);
     let mut band = (agg == "minmax").then(Band::default);
@@ -359,29 +394,63 @@ mod tests {
     #[test]
     fn sampling_plan_keeps_every_sample_until_the_cap() {
         // 30 min: one bucket per second, so every sample is its own point.
-        assert_eq!(plan("sampling", false, 0, 1800, 10_000).bucket_secs, 1);
-        // 24 h: 86400 s over 2000 points.
-        assert_eq!(plan("sampling", false, 0, 86_400, 480_000).bucket_secs, 44);
-        // Full detail allows 10000 points: a day fits in 9 s buckets.
-        assert_eq!(plan("sampling", true, 0, 86_400, 1_000).bucket_secs, 9);
-        assert_eq!(plan("sampling", true, 0, 3_600, 1_000).bucket_secs, 1);
-        // An empty or reversed window still gives a usable width.
-        assert_eq!(plan("sampling", false, 10, 10, 1_000).bucket_secs, 1);
         assert_eq!(
-            plan("anything else", false, 0, 60, 1_000).mode,
+            plan("sampling", false, 0, 1800, 10_000, None).bucket_secs,
+            1
+        );
+        // 24 h: 86400 s over 2000 points.
+        assert_eq!(
+            plan("sampling", false, 0, 86_400, 480_000, None).bucket_secs,
+            44
+        );
+        // Full detail allows 10000 points: a day fits in 9 s buckets.
+        assert_eq!(
+            plan("sampling", true, 0, 86_400, 1_000, None).bucket_secs,
+            9
+        );
+        assert_eq!(plan("sampling", true, 0, 3_600, 1_000, None).bucket_secs, 1);
+        // An empty or reversed window still gives a usable width.
+        assert_eq!(plan("sampling", false, 10, 10, 1_000, None).bucket_secs, 1);
+        assert_eq!(
+            plan("anything else", false, 0, 60, 1_000, None).mode,
             Mode::Sampling
         );
     }
 
     #[test]
     fn average_plan_follows_the_range_interval() {
-        let p = plan("avg", false, 0, 86_400, 480_000);
+        let p = plan("avg", false, 0, 86_400, 480_000, None);
         assert_eq!((p.mode, p.bucket_secs), (Mode::Avg, 480));
-        let p = plan("minmax", false, 0, 1_800, 10_000);
+        let p = plan("minmax", false, 0, 1_800, 10_000, None);
         assert_eq!((p.mode, p.bucket_secs), (Mode::MinMax, 10));
         // Full detail asks for 1 s buckets, but a long window is widened so the
         // answer stays within the point cap.
-        assert_eq!(plan("avg", true, 0, 86_400, 1_000).bucket_secs, 9);
+        assert_eq!(plan("avg", true, 0, 86_400, 1_000, None).bucket_secs, 9);
+    }
+
+    #[test]
+    fn a_per_tag_cap_widens_the_buckets() {
+        // 24 h in 500 points: 174 s buckets, for sampling and full detail alike.
+        assert_eq!(
+            plan("sampling", false, 0, 86_400, 480_000, Some(500)).bucket_secs,
+            174
+        );
+        assert_eq!(
+            plan("sampling", true, 0, 86_400, 1_000, Some(500)).bucket_secs,
+            174
+        );
+        // Averages keep their interval when it is already coarser.
+        assert_eq!(
+            plan("avg", false, 0, 86_400, 480_000, Some(500)).bucket_secs,
+            480
+        );
+        // A cap above the detail's own cap does not raise it.
+        assert_eq!(
+            series_cap("sampling", false, Some(50_000)),
+            SAMPLING_MAX_POINTS
+        );
+        assert_eq!(series_cap("sampling", true, Some(50_000)), FULL_MAX_POINTS);
+        assert_eq!(series_cap("minmax", false, None), FULL_MAX_POINTS);
     }
 
     #[test]

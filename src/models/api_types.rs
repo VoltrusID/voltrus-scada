@@ -166,6 +166,9 @@ pub struct HistoryResponse {
     pub data: serde_json::Value,
     pub range: String,
     pub interval: u64,
+    /// Most points any series of this answer may have: the detail's cap, lowered to a
+    /// share of the server's point budget when the answer has many tags, or to `points`.
+    pub points_per_tag: usize,
 }
 
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
@@ -195,6 +198,9 @@ pub struct DataQuery {
     pub agg: Option<String>,
     /// `id` keys `/history`'s `data` by data source id; anything else, the tag key.
     pub keyed_by: Option<String>,
+    /// Most points per tag the client wants (`/history`, `/export/csv`), e.g. the
+    /// chart's width in pixels. Never raises the server's caps.
+    pub points: Option<usize>,
 }
 
 /// Query parameters for the /api/v1/data/export endpoint.

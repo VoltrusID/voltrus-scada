@@ -40,6 +40,13 @@ pub async fn get_data(
 /// `detail=full` does the same with a cap of 10000 points per tag. `avg` and `minmax` use
 /// the range's `interval`, widened if that would exceed 10000 points. Tags that are
 /// expressions are evaluated on the bucketed values of their inputs.
+///
+/// One answer holds at most `history.max_points` points (default 200000), all tags
+/// together: with many tags each gets an equal share (`points_per_tag` in the answer),
+/// thinned the same way. `points` asks for fewer per tag, e.g. the width of the chart in
+/// pixels. A role can have stricter limits (`history.roles`): too many tags or too long
+/// a window is answered 400 with a message, and too many queries of the role at once
+/// 429; the server's own `history.max_concurrent` 503 (docs/historian.md, "Query limits").
 /// `data` is keyed by tag key, and keys are not unique (two devices may share a register
 /// name), so the later source overwrites the earlier one; `keyed_by=id` keys it by data
 /// source id (the `id` of each `sensors` entry) instead, which is always unique.
@@ -59,10 +66,21 @@ pub async fn get_data(
 )]
 pub async fn get_history(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Query(params): Query<DataQuery>,
 ) -> Result<impl IntoResponse, AppError> {
+    history_answer(&state, &user.role, params, None).await
+}
+
+/// The answer of `GET /api/v1/history` for a user with `role`, within its
+/// limits and within `budget` points when given (MCP `read_history`).
+pub(crate) async fn history_answer(
+    state: &AppState,
+    role: &str,
+    params: DataQuery,
+    budget: Option<usize>,
+) -> Result<Json<HistoryBody>, AppError> {
     let range_str = params.range.as_deref().unwrap_or("30m");
-    let detail = params.detail.as_deref();
     let agg = params.agg.as_deref().unwrap_or("sampling");
     let screen_id = params.screen.as_deref();
     let keyed_by_id = params.keyed_by.as_deref() == Some("id");
@@ -72,22 +90,12 @@ pub async fn get_history(
         params.device.as_deref().or(params.device_id.as_deref()),
     );
 
-    let (start, end) = generators::parse_range(range_str);
-    let interval_ms = generators::interval_for_range(range_str, detail);
-
-    let series = history::load(
-        &state.storage,
-        &data_sources,
-        agg,
-        detail,
-        (start, end),
-        interval_ms,
-    )
-    .await?;
+    let loaded = load_limited(state, role, &data_sources, &params, budget).await?;
+    let (start, interval_ms) = (loaded.window.0, loaded.interval_ms);
 
     let mut data_source_summaries: Vec<DataSourceSummary> = Vec::with_capacity(data_sources.len());
     let mut data = SeriesMap::new();
-    for (data_source, tag) in data_sources.iter().zip(series) {
+    for (data_source, tag) in data_sources.iter().zip(loaded.series) {
         let series_key = if keyed_by_id {
             data_source.id.to_string()
         } else {
@@ -119,16 +127,78 @@ pub async fn get_history(
         data,
         range: range_str.to_string(),
         interval: interval_ms,
+        points_per_tag: loaded.points_per_tag,
     }))
+}
+
+/// A history query's series, loaded within the limits of the user's role.
+struct Loaded {
+    series: Vec<history::TagSeries>,
+    window: (i64, i64),
+    interval_ms: u64,
+    points_per_tag: usize,
+}
+
+/// Check a query of `sources` against the limits of `role` (and `budget`),
+/// wait for a slot, and load it with each tag's share of the point budget.
+async fn load_limited(
+    state: &AppState,
+    role: &str,
+    sources: &[crate::models::DataSource],
+    params: &DataQuery,
+    budget: Option<usize>,
+) -> Result<Loaded, AppError> {
+    let range_str = params.range.as_deref().unwrap_or("30m");
+    let detail = params.detail.as_deref();
+    let window = generators::parse_range(range_str);
+    let mut limits = state.history_guard.limits(role);
+    if let Some(budget) = budget {
+        limits = limits.with_budget(budget);
+    }
+    limits
+        .check(role, sources.len(), window.1 - window.0)
+        .map_err(AppError::bad_request)?;
+    let points_per_tag = limits
+        .points_per_tag(sources.len())
+        .min(params.points.unwrap_or(usize::MAX).max(1));
+    let _slot = state.history_guard.admit(role).await.map_err(|busy| {
+        use crate::security::history_guard::Busy;
+        let (status, message) = match busy {
+            Busy::Role(m) => (StatusCode::TOO_MANY_REQUESTS, m),
+            Busy::Server(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
+        };
+        AppError(anyhow::Error::new(crate::api::Rejected(status, message)))
+    })?;
+    let interval_ms = generators::interval_for_range(range_str, detail);
+    let series = history::load(
+        &state.storage,
+        sources,
+        params.agg.as_deref().unwrap_or("sampling"),
+        detail,
+        window,
+        interval_ms,
+        Some(points_per_tag),
+    )
+    .await?;
+    let full = detail == Some("full");
+    let agg = params.agg.as_deref().unwrap_or("sampling");
+    Ok(Loaded {
+        series,
+        window,
+        interval_ms,
+        points_per_tag: history::series_cap(agg, full, Some(points_per_tag)) as usize,
+    })
 }
 
 /// The body of `GET /api/v1/history`, the shape `HistoryResponse` documents.
 #[derive(serde::Serialize)]
-struct HistoryBody {
+pub(crate) struct HistoryBody {
     sensors: Vec<DataSourceSummary>,
     data: SeriesMap,
     range: String,
     interval: u64,
+    /// Most points any series of this answer may have.
+    points_per_tag: usize,
 }
 
 /// The `data` object: series by key, sorted as a `serde_json::Map` sorts them.
@@ -245,7 +315,8 @@ impl serde::Serialize for CompactSeries {
 ///
 /// A window with more than 2000 samples per tag (10000 with `detail=full`) is thinned
 /// evenly to the newest sample of each slice; `agg=avg` and `agg=minmax` give one row per
-/// interval, at its start. For every raw sample use `GET /api/v1/data/export`.
+/// interval, at its start. The same point budget and role limits as `/history` apply
+/// (`history:` in the config). For every raw sample use `GET /api/v1/data/export`.
 #[utoipa::path(
     get,
     path = "/api/v1/export/csv",
@@ -258,10 +329,9 @@ impl serde::Serialize for CompactSeries {
 )]
 pub async fn export_csv(
     State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
     Query(params): Query<DataQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-    let range_str = params.range.as_deref().unwrap_or("30m");
-    let detail = params.detail.as_deref();
     let data_sources = history::filter_sources(
         state
             .storage
@@ -270,15 +340,9 @@ pub async fn export_csv(
         params.sensor.as_deref(),
         params.device.as_deref().or(params.device_id.as_deref()),
     );
-    let series = history::load(
-        &state.storage,
-        &data_sources,
-        params.agg.as_deref().unwrap_or("sampling"),
-        detail,
-        generators::parse_range(range_str),
-        generators::interval_for_range(range_str, detail),
-    )
-    .await?;
+    let series = load_limited(&state, &user.role, &data_sources, &params, None)
+        .await?
+        .series;
     let keys: Vec<&str> = data_sources.iter().map(|ds| ds.key.as_str()).collect();
     let csv = csv::history_csv(&keys, &series).map_err(AppError::bad_request)?;
 

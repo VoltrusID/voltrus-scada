@@ -847,6 +847,9 @@ pub(crate) async fn serve(
         global_rate_limiter,
         audit_logger,
         mcp_guard: Arc::new(crate::security::McpGuard::new(app_config.mcp.clone())),
+        history_guard: Arc::new(crate::security::HistoryGuard::new(
+            app_config.history.clone(),
+        )),
         intrusion_detector,
         license_status,
         ext: ext.clone(),
