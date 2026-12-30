@@ -4,6 +4,17 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.76.2
+
+Nothing to do. The Linux (musl) release binaries are built with Zig 0.15.2
+again. The newer Zig the release build had picked up replaces musl's malloc with one
+that never gives freed memory back, so a long-running server's memory only
+went up (the public demo: 30 MB after start, 140 MB after a day). Building
+Voltrus yourself with `cargo zigbuild` for a `*-linux-musl` target: use Zig
+0.15.x. `GET /api/v1/history` answers the same JSON with less memory: a trend
+of every tag no longer builds an intermediate JSON tree (one day of every tag
+of the demo plant at `detail=full` peaked at 376 MB, now 309 MB).
+
 ## v0.76.1
 
 Nothing to do. `explain_stop` names the machine without "Running", lists as
