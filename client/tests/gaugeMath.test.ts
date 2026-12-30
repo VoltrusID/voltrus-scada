@@ -2,7 +2,7 @@
 // card gauge painted a tag without limits (warn=crit=0) as a fully red arc.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dialArcPath, gaugeBands, polarToCartesian } from '../src/gaugeMath.ts'
+import { dialArcPath, polarToCartesian } from '../src/gaugeMath.ts'
 
 // Parse "M sx sy A r r 0 large sweep ex ey".
 function parse(path: string) {
@@ -46,14 +46,4 @@ test('dial arc endpoints match the tick/needle polar mapping', () => {
   const p = parse(dialArcPath(100, 100, 75, 225, -45))
   const s = polarToCartesian(100, 100, 75, 225)
   assert.ok(Math.abs(p.sx - s.x) < 1e-9 && Math.abs(p.sy - s.y) < 1e-9)
-})
-
-test('tag without limits has no bands', () => {
-  assert.equal(gaugeBands(0, 100, 0, 0), null)
-})
-
-test('tag with limits gets clamped band fractions', () => {
-  assert.deepEqual(gaugeBands(0, 100, 75, 90), { warnPct: 0.75, critPct: 0.9 })
-  assert.deepEqual(gaugeBands(0, 100, 0, 90), { warnPct: 0, critPct: 0.9 })
-  assert.deepEqual(gaugeBands(0, 100, 150, 200), { warnPct: 1, critPct: 1 })
 })

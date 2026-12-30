@@ -3,6 +3,8 @@ import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
 import { useChartDataMap } from '../../store/dashboardStore'
 import { gapsAfter, normalSilenceMs, splitAtGaps } from '../../trendGaps'
+import { SERIES_COLORS } from '../../tagScale'
+import { useTheme } from '../../ThemeContext'
 import { sharedWindow } from '../../trend/trendModel'
 
 const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
@@ -21,7 +23,7 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
 
   const displaySensors = boundSensors.length > 0 ? boundSensors.slice(0, maxTags) : sensors.slice(0, maxTags)
 
-  const palette = ['var(--cyan)', 'var(--ok)', 'var(--warn)', '#8b5cf6', '#f97316']
+  const palette = SERIES_COLORS
 
   // The store keeps each tag's live series with its sample times, backfilled from history on load.
   const chartData = useChartDataMap(displaySensors.map(s => s.id))
@@ -36,6 +38,8 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
     }
     return color
   }
+
+  const { resolvedTheme } = useTheme()
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -57,7 +61,7 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
     const resolvedBorder = resolveColor('var(--border)')
     const resolvedMuted = resolveColor('var(--muted)')
 
-    const pad = { top: 8, right: 8, bottom: 18, left: 32 }
+    const pad = { top: 8, right: 8, bottom: 24, left: 38 }
     const plotW = w - pad.left - pad.right
     const plotH = h - pad.top - pad.bottom
 
@@ -75,7 +79,7 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
     }
 
     // Grid lines
-    ctx.font = '9px Inter, sans-serif'
+    ctx.font = "11px 'Plus Jakarta Sans', system-ui, sans-serif"
     ctx.textAlign = 'right'
     ctx.textBaseline = 'middle'
     if (yMin !== Infinity) {
@@ -90,19 +94,17 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
         const val = yMin + totalRange * p
         ctx.strokeStyle = resolvedBorder
         ctx.lineWidth = 0.5
-        ctx.setLineDash([3, 3])
         ctx.beginPath()
         ctx.moveTo(pad.left, y)
         ctx.lineTo(pad.left + plotW, y)
         ctx.stroke()
         ctx.setLineDash([])
         ctx.fillStyle = resolvedMuted
-        ctx.globalAlpha = 0.6
         ctx.fillText(val.toFixed(val % 1 === 0 ? 0 : 1), pad.left - 4, y)
-        ctx.globalAlpha = 1
       }
     }
 
+    if (yMin === Infinity && displaySensors.length === 0) return
     if (yMin === Infinity) {
       ctx.strokeStyle = resolvedMuted
       ctx.lineWidth = 1
@@ -157,12 +159,12 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
 
       // Gradient fill
       const gradient = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH)
-      gradient.addColorStop(0, color + '20')
-      gradient.addColorStop(1, color + '03')
+      gradient.addColorStop(0, color + '14')
+      gradient.addColorStop(1, color + '00')
 
       ctx.fillStyle = gradient
       ctx.strokeStyle = color
-      ctx.lineWidth = 1.5
+      ctx.lineWidth = 2
       ctx.lineJoin = 'round'
       ctx.lineCap = 'round'
       for (const part of parts) {
@@ -184,16 +186,19 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
     }
 
     // Legend at bottom
-    const legendY = h - 4
+    const legendY = h - 8
     let legendX = pad.left
-    ctx.font = '9px Inter, sans-serif'
+    ctx.font = "11px 'Plus Jakarta Sans', system-ui, sans-serif"
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     for (let si = 0; si < displaySensors.length; si++) {
       const color = resolveColor(palette[si % palette.length])
-      const name = displaySensors[si].name.length > 10
-        ? displaySensors[si].name.slice(0, 9) + '..'
-        : displaySensors[si].name
+      // Every name gets the same share of the width, so the last one is not cut off.
+      const room = plotW / displaySensors.length - 22
+      const full = displaySensors[si].name
+      let name = full
+      while (name.length > 2 && ctx.measureText(name + (name === full ? '' : '…')).width > room) name = name.slice(0, -1)
+      if (name !== full) name += '…'
 
       ctx.fillStyle = color
       ctx.beginPath()
@@ -204,7 +209,7 @@ const MultiTrendWidget: React.FC<WidgetProps> = (props) => {
       ctx.fillText(name, legendX, legendY)
       legendX += ctx.measureText(name).width + 12
     }
-  }, [chartData, displaySensors, pointsCount])
+  }, [chartData, displaySensors, pointsCount, resolvedTheme])
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>

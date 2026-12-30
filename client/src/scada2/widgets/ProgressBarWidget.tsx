@@ -1,140 +1,50 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
-import { shownValue } from '../../valueStyle'
+import { niceTicks, tagScale } from '../../tagScale'
+import { ScaleBar } from './ScaleBar'
 
-const ProgressBarWidget: React.FC<WidgetProps> = (props) => {
-  const { instance, sensor, data } = props
+const ProgressBarWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
   const config = instance.config ?? {}
-  const fillColor = config.fillColor ?? 'var(--ok)'
   const direction = config.direction ?? 'up'
-  const showTicks = config.showTicks !== false
+  const vertical = direction === 'up' || direction === 'down'
+  const inverted = direction === 'down' || direction === 'left'
+  const s = tagScale(sensor, data, config.fillColor || undefined)
+  const ticks = config.showTicks !== false ? niceTicks(s.min, s.max, 4) : []
+  const at = (p: number) => `${(inverted ? 1 - p : p) * 100}%`
+  const figure = (
+    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 4, whiteSpace: 'nowrap', lineHeight: 1.15 }}>
+      <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-.03em' }}>{s.text}</span>
+      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{s.unit}</span>
+    </div>
+  )
+  const label: React.CSSProperties = { position: 'absolute', fontSize: 12, lineHeight: 1, color: 'var(--text-muted)', whiteSpace: 'nowrap' }
 
-  const min = sensor?.min_val ?? 0
-  const max = sensor?.max_val ?? 100
-  const warn = sensor?.warn_val ?? min + (max - min) * 0.75
-  const crit = sensor?.crit_val ?? min + (max - min) * 0.9
-  const decimals = sensor?.decimals ?? 1
-  const unit = sensor?.unit ?? ''
-
-  const shown = shownValue(data)
-  const value = shown ?? min
-  const range = max - min || 1
-  const pct = Math.max(0, Math.min(1, (value - min) / range))
-
-  const warnPct = Math.max(0, Math.min(1, (warn - min) / range))
-  const critPct = Math.max(0, Math.min(1, (crit - min) / range))
-
-  const activeFill = pct >= critPct
-    ? 'var(--crit)' : pct >= warnPct
-    ? 'var(--warn)' : fillColor
-
-  const isVertical = direction === 'up' || direction === 'down'
-  const isInverted = direction === 'down' || direction === 'left'
-
-  if (isVertical) {
-    const barX = 35
-    const barY = 10
-    const barW = 40
-    const barH = 140
-    const fillH = barH * pct
-    const fillY = isInverted ? barY : barY + barH - fillH
-
+  if (vertical) {
+    const thick = Math.max(12, Math.min(32, instance.width * 0.24))
     return (
-      <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <svg viewBox="0 0 100 170" style={{ width: '100%', height: '100%' }} preserveAspectRatio="xMidYMid meet">
-          <defs>
-            <clipPath id={`vpbar-clip-${instance.id}`}>
-              <rect x={barX} y={barY} width={barW} height={barH} rx={3} ry={3} />
-            </clipPath>
-          </defs>
-
-          <rect x={barX} y={barY} width={barW} height={barH} rx={3} ry={3}
-            fill="var(--border)" opacity={0.3} />
-
-          {pct > 0 && (
-            <rect x={barX} y={fillY} width={barW} height={fillH}
-              fill={activeFill} opacity={0.85}
-              clipPath={`url(#vpbar-clip-${instance.id})`}
-              style={{ transition: 'y 0.4s ease, height 0.4s ease' }}
-            />
+      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '8px 4px 4px', overflow: 'hidden' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
+          <ScaleBar scale={s} vertical inverted={inverted} thick={thick} />
+          {ticks.length > 0 && (
+            <div style={{ position: 'relative', width: `${Math.max(...ticks.map(t => t.label.length)) * 0.62}em`, fontSize: 12 }}>
+              {ticks.map(t => <span key={t.at} style={{ ...label, left: 0, bottom: at(t.at), transform: 'translateY(50%)' }}>{t.label}</span>)}
+            </div>
           )}
-
-          <rect x={barX} y={barY} width={barW} height={barH} rx={3} ry={3}
-            fill="none" stroke="var(--border)" strokeWidth={1.5} />
-
-          {showTicks && [0, 0.25, 0.5, 0.75, 1].map((mark, i) => {
-            const y = isInverted ? barY + barH * mark : barY + barH * (1 - mark)
-            return (
-              <g key={i}>
-                <line x1={barX + barW} y1={y} x2={barX + barW + 4} y2={y} stroke="var(--muted)" strokeWidth={0.7} />
-                <text x={barX + barW + 6} y={y + 3} fontSize="7" fill="var(--muted)">
-                  {(min + range * mark).toFixed(0)}
-                </text>
-              </g>
-            )
-          })}
-
-          <text x={barX + barW / 2} y={barY + barH + 16}
-            textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--fg)">
-            {shown != null ? value.toFixed(decimals) : '--'}
-          </text>
-          {unit && (
-            <text x={barX + barW / 2} y={barY + barH + 28}
-              textAnchor="middle" fontSize="9" fill="var(--muted)">{unit}</text>
-          )}
-        </svg>
+        </div>
+        {figure}
       </div>
     )
   }
-
-  const barX = 10
-  const barY = 20
-  const barW = 180
-  const barH = 30
-  const fillW = barW * pct
-  const fillX = isInverted ? barX + barW - fillW : barX
-
   return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <svg viewBox="0 0 200 80" style={{ width: '100%', height: '100%' }} preserveAspectRatio="xMidYMid meet">
-        <defs>
-          <clipPath id={`hpbar-clip-${instance.id}`}>
-            <rect x={barX} y={barY} width={barW} height={barH} rx={3} ry={3} />
-          </clipPath>
-        </defs>
-
-        <rect x={barX} y={barY} width={barW} height={barH} rx={3} ry={3}
-          fill="var(--border)" opacity={0.3} />
-
-        {pct > 0 && (
-          <rect x={fillX} y={barY} width={fillW} height={barH}
-            fill={activeFill} opacity={0.85}
-            clipPath={`url(#hpbar-clip-${instance.id})`}
-            style={{ transition: 'x 0.4s ease, width 0.4s ease' }}
-          />
-        )}
-
-        <rect x={barX} y={barY} width={barW} height={barH} rx={3} ry={3}
-          fill="none" stroke="var(--border)" strokeWidth={1.5} />
-
-        {showTicks && [0, 0.25, 0.5, 0.75, 1].map((mark, i) => {
-          const x = isInverted ? barX + barW * (1 - mark) : barX + barW * mark
-          return (
-            <g key={i}>
-              <line x1={x} y1={barY + barH} x2={x} y2={barY + barH + 4} stroke="var(--muted)" strokeWidth={0.7} />
-              <text x={x} y={barY + barH + 12} textAnchor="middle" fontSize="7" fill="var(--muted)">
-                {(min + range * mark).toFixed(0)}
-              </text>
-            </g>
-          )
-        })}
-
-        <text x={barX + barW / 2} y={barY + barH / 2 + 4}
-          textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--fg)">
-          {shown != null ? `${value.toFixed(decimals)} ${unit}` : '--'}
-        </text>
-      </svg>
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 5, padding: '4px 14px', overflow: 'hidden' }}>
+      {figure}
+      <ScaleBar scale={s} inverted={inverted} thick={14} />
+      {ticks.length > 0 && (
+        <div style={{ position: 'relative', height: 12 }}>
+          {ticks.map(t => <span key={t.at} style={{ ...label, top: 0, left: at(t.at), transform: 'translateX(-50%)' }}>{t.label}</span>)}
+        </div>
+      )}
     </div>
   )
 }

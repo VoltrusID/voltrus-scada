@@ -79,13 +79,8 @@ const firstSignIn = async (page, user, given, password) => {
   for (const [i, value] of [given, password, password].entries()) await page.locator('input[type=password]').nth(i).fill(value)
   await page.locator('button[type=submit]').click()
 }
-/** The pixels of the gauge's canvas that have the tag's blue: its needle and figure. */
-const bluePixels = page => page.locator('canvas').first().evaluate(cv => {
-  const { data } = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height)
-  let n = 0
-  for (let i = 0; i < data.length; i += 4) if (data[i + 2] > 180 && data[i] < 110 && data[i + 3] > 200) n++
-  return n
-})
+/** The gauge's arcs in the tag's blue: one with a reading, none without. */
+const blueArcs = page => page.locator('svg path[stroke="#3b82f6"]').count()
 
 let page
 try {
@@ -144,14 +139,14 @@ try {
   await page.goto(BASE)
   await page.getByText('42.00').first().waitFor({ timeout: 30_000 })
   await page.waitForTimeout(500)
-  assert.ok(await bluePixels(page) > 50, 'needle and figure drawn')
+  assert.equal(await blueArcs(page), 1, 'the value is drawn')
   await shot(page, '4-gauge-live')
 
-  step('the device stops answering: OFFLINE, no needle and no number')
+  step('the device stops answering: OFFLINE, no arc and no number')
   plc.stop()
   await page.getByText('OFFLINE').first().waitFor({ timeout: 60_000 })
   await page.waitForTimeout(500)
-  assert.equal(await bluePixels(page), 0, 'no needle or figure')
+  assert.equal(await blueArcs(page), 0, 'no value is drawn')
   await shot(page, '5-gauge-offline')
 } catch (e) {
   if (page) await shot(page, 'failure')

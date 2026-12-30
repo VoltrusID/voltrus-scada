@@ -1,10 +1,13 @@
 import React from 'react'
+import { useTranslation } from 'react-i18next'
+import { stateWord } from '../../alarmText'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
 import { valueStyle as styleOfValue } from '../../valueStyle'
 
 const IndicatorWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensor, data } = props
+  const { t } = useTranslation()
   const config = instance.config ?? {}
   const fontSize = config.fontSize ?? 28
   const showUnit = config.showUnit !== false
@@ -17,10 +20,10 @@ const IndicatorWidget: React.FC<WidgetProps> = (props) => {
 
   const hasValue = value !== undefined && value !== null
 
-  const displayValue = hasValue ? value.toFixed(decimals) : '--'
+  const displayValue = hasValue ? value.toFixed(decimals) : '—'
 
   const statusColor = vs.color ?? 'var(--ok)'
-  const statusLabel = vs.state === 'normal' ? 'OK' : vs.label
+  const statusLabel = vs.state === 'normal' ? t('tagState.ok') : stateWord(t, vs.state)
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',
@@ -37,8 +40,9 @@ const IndicatorWidget: React.FC<WidgetProps> = (props) => {
   const valueStyle: React.CSSProperties = {
     fontSize,
     fontWeight: 700,
-    color: 'var(--fg)',
-    lineHeight: 1.2,
+    letterSpacing: '-.035em',
+    color: vs.color ?? 'var(--fg)',
+    lineHeight: 1.15,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -46,7 +50,7 @@ const IndicatorWidget: React.FC<WidgetProps> = (props) => {
   }
 
   const unitStyle: React.CSSProperties = {
-    fontSize: Math.max(10, fontSize * 0.4),
+    fontSize: Math.max(12, fontSize * 0.4),
     color: 'var(--muted)',
     marginTop: 2,
     whiteSpace: 'nowrap',
@@ -54,15 +58,13 @@ const IndicatorWidget: React.FC<WidgetProps> = (props) => {
 
   const badgeStyle: React.CSSProperties = {
     display: 'inline-block',
-    padding: '2px 8px',
-    borderRadius: 10,
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: 0.5,
-    color: 'var(--bg)',
-    backgroundColor: statusColor,
+    padding: '2px 10px',
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: 600,
+    color: statusColor,
+    background: `color-mix(in srgb, ${statusColor} 14%, transparent)`,
     marginTop: 4,
-    textTransform: 'uppercase',
   }
 
   return (

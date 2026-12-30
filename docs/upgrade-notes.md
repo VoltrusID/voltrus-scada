@@ -29,6 +29,13 @@ notice:
   the full chart is one click away.
 - **Screens nobody has arranged** lay their cards out anew, with on/off tiles
   half as wide. Arranged screens stay as they are.
+- **Gauges, bars, trends and lights on plant screens are redrawn**, at the same
+  size and with the same settings. The value takes the colour of the tag's alarm
+  state. A tag without limits used to be drawn in red, and low limits were not
+  shown; both are fixed. A thin amber or red line marks where a tag is out of
+  limits. A status light on an on/off tag that is off is now hollow, not green.
+- **The LED display shows its digits right.** Most were drawn with the wrong
+  segments, and the decimal point was missing.
 - The alarm banner under a plant screen shows two alarms on windows lower than
   1000 px, three on taller ones.
 

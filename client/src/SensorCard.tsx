@@ -8,12 +8,11 @@ import { openTrend } from './trend/TrendPopup'
 import { parseConfig } from './styles'
 import { isOnOffTag } from './tagKind'
 import { OnOffState } from './OnOffState'
+import { stateWord } from './alarmText'
 import { formatAlarmLimit } from './alarmFormat'
 import { useSensorDisplayValue, useChartData } from './store/dashboardStore'
 import { useRemoveSensorFromScreen } from './queries'
 import { useInView } from './hooks/useInView'
-
-const STATE_KEYS = { warn: 'alarms.warning', crit: 'alarms.critical', offline: 'tagState.offline', nodata: 'tagState.noData', bad: 'tagState.bad', uncertain: 'tagState.uncertain' } as const
 
 /** The live value is a button: it opens the trend popup for the tag. */
 const valueButton = (color: string | undefined): React.CSSProperties => ({
@@ -94,7 +93,7 @@ export const SensorCard = React.memo(function SensorCard({
       {(cv?.simulated || (chip && chip.tag !== 'REAL')) && (
         <span className="vt-chip" title={chip?.label} style={{ background: 'var(--surface)', color: cv?.simulated ? 'var(--warn)' : 'var(--text-dim)' }}>{cv?.simulated ? 'SIM' : chip.tag}</span>
       )}
-      {vs.label && <span className="vt-chip" title={vs.title} style={{ background: vs.tint ?? 'var(--surface)', color: vs.color }}>{t(STATE_KEYS[vs.state as keyof typeof STATE_KEYS])}</span>}
+      {vs.label && <span className="vt-chip" title={vs.title} style={{ background: vs.tint ?? 'var(--surface)', color: vs.color }}>{stateWord(t, vs.state)}</span>}
     </>
   )
   const removeButton = editMode && activeScreen !== 'all' && (
@@ -145,7 +144,8 @@ export const SensorCard = React.memo(function SensorCard({
               {removeButton}
             </div>
           )}
-          {!hideStatus && (
+          {/* A gauge and a big number say it themselves. */}
+          {!hideStatus && ct !== 'gauge' && ct !== 'bignumber' && (
             <div className="vt-figure">
               <button type="button" onClick={e => { e.stopPropagation(); openTrend(s.id) }} onKeyDown={e => e.stopPropagation()} title={qLabel ? `${qLabel}. Open the trend` : 'Open the trend'} aria-label={`Trend of ${s.name}`} style={valueButton(vs.color)}>{formattedValue}</button>{qualityMark}
               <span className="unit">{s.unit}</span>

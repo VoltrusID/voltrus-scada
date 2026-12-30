@@ -1,64 +1,24 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue } from '../../valueStyle'
 
-const OnOffWidget: React.FC<WidgetProps> = (props) => {
-  const { instance, sensor, data } = props
+/** A state, not a control: a lamp and its word, so nobody tries to flip it. */
+const OnOffWidget: React.FC<WidgetProps> = ({ instance, data }) => {
   const config = instance.config ?? {}
-  const onThreshold = config.onThreshold ?? 0.5
-  const onLabel = config.onLabel ?? 'ON'
-  const offLabel = config.offLabel ?? 'OFF'
-
-  const value = data?.value
-  const hasData = value !== undefined && value !== null
-  const isOn = hasData && value > onThreshold
-
-  const containerStyle: React.CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    height: '100%',
-    gap: 6,
-    overflow: 'hidden',
-  }
-
-  const trackStyle: React.CSSProperties = {
-    position: 'relative',
-    width: 48,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: isOn ? 'var(--ok)' : 'var(--border)',
-    transition: 'background-color 0.3s ease',
-  }
-
-  const knobStyle: React.CSSProperties = {
-    position: 'absolute',
-    top: 3,
-    left: isOn ? 25 : 3,
-    width: 20,
-    height: 20,
-    borderRadius: '50%',
-    backgroundColor: 'var(--fg)',
-    transition: 'left 0.3s ease',
-  }
-
-  const labelStyle: React.CSSProperties = {
-    fontSize: 12,
-    fontWeight: 600,
-    color: isOn ? 'var(--ok)' : 'var(--muted)',
-    transition: 'color 0.3s ease',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  }
-
+  const value = shownValue(data)
+  const isOn = value !== null && value > (config.onThreshold ?? 0.5)
+  const color = isOn ? 'var(--ok)' : 'var(--text-muted)'
   return (
-    <div style={containerStyle}>
-      <div style={trackStyle}>
-        <div style={knobStyle} />
+    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 8, maxWidth: '100%', padding: '6px 14px', borderRadius: 999,
+        fontSize: 14, fontWeight: 600, color: isOn ? 'var(--ok)' : 'var(--text-dim)',
+        background: isOn ? 'color-mix(in srgb, var(--ok) 14%, transparent)' : 'var(--surface)',
+      }}>
+        <span style={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, boxSizing: 'border-box', border: `2px solid ${color}`, background: isOn ? color : 'transparent' }} />
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value === null ? '—' : isOn ? config.onLabel ?? 'ON' : config.offLabel ?? 'OFF'}</span>
       </div>
-      <div style={labelStyle}>{hasData ? (isOn ? onLabel : offLabel) : '--'}</div>
     </div>
   )
 }

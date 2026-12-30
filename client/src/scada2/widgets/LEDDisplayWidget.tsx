@@ -2,80 +2,32 @@ import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
 import { shownValue } from '../../valueStyle'
-import { ledSegmentLines } from './ledSegments'
+import { LED_DIGIT_H, LED_SEGMENTS, ledLayout, ledSegmentLines } from './ledSegments'
 
-const SEGMENTS: Record<string, [boolean, boolean, boolean, boolean, boolean, boolean, boolean]> = {
-  '0': [true, true, true, false, true, true, true],
-  '1': [false, false, true, false, false, true, false],
-  '2': [true, false, true, true, true, false, true],
-  '3': [true, false, true, true, false, true, true],
-  '4': [false, true, true, true, false, true, false],
-  '5': [true, true, false, true, false, true, true],
-  '6': [true, true, false, true, true, true, true],
-  '7': [true, false, true, false, false, true, false],
-  '8': [true, true, true, true, true, true, true],
-  '9': [true, true, true, true, false, true, true],
-  '-': [false, false, false, true, false, false, false],
-  '.': [false, false, false, false, false, false, false],
-  ' ': [false, false, false, false, false, false, false],
-}
-
-const LEDDisplayWidget: React.FC<WidgetProps> = (props) => {
-  const { instance, sensor, data } = props
+const LEDDisplayWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
   const config = instance.config ?? {}
   const color = config.color ?? 'var(--cyan)'
-  const showName = config.showName !== false
-
-  const min = sensor?.min_val ?? 0
-  const max = sensor?.max_val ?? 100
-  const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
-
-  const shown = shownValue(data)
-  const value = shown ?? min
-
-  const text = shown != null ? value.toFixed(decimals) : '--'
-
-  const renderDigit = (char: string, idx: number) => {
-    const segs = SEGMENTS[char] ?? SEGMENTS[' ']!
-    const lines = ledSegmentLines(idx * 28)
-    const sw = 3
-
-    return (
-      <g key={idx}>
-        {lines.map((l, i) => (
-          <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-            stroke={segs[i] ? color : 'var(--border)'} strokeWidth={sw} strokeLinecap="round"
-            opacity={segs[i] ? 0.9 : 0.15} />
-        ))}
-      </g>
-    )
-  }
-
-  const chars = text.split('')
-  const totalW = chars.length * 28 + (unit ? unit.length * 8 : 0)
-  const viewW = Math.max(totalW + 16, 80)
+  const value = shownValue(data)
+  const text = value !== null ? value.toFixed(sensor?.decimals ?? 1) : '--'
+  const { at, width } = ledLayout(text)
 
   return (
     <div style={{
-      width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
-      backgroundColor: 'rgba(0,0,0,0.15)', borderRadius: 4,
+      width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      gap: 2, padding: '6px 10px', background: 'var(--code-bg)', borderRadius: 10,
     }}>
-      <svg viewBox={`0 0 ${viewW} 52`} style={{ width: '90%', height: '70%' }} preserveAspectRatio="xMidYMid meet">
-        <g transform={`translate(8, 6)`}>
-          {chars.map((char, i) => renderDigit(char, i))}
-          {unit && (
-            <text x={chars.length * 28 + 4} y={30} fontSize="10" fill="var(--muted)">
-              {unit}
-            </text>
-          )}
-        </g>
+      <svg viewBox={`-4 -3 ${width + (unit ? unit.length * 8 + 6 : 0)} ${LED_DIGIT_H + 6}`} style={{ width: '100%', flex: 1, minHeight: 0 }} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`${text} ${unit}`.trim()}>
+        {[...text].map((char, i) => char === '.'
+          ? <circle key={i} cx={at[i] + 2} cy={LED_DIGIT_H - 1} r={2.4} fill={color} />
+          : ledSegmentLines(at[i]).map((l, k) => {
+            const lit = LED_SEGMENTS[char]?.[k] === '1'
+            return <line key={`${i}.${k}`} {...l} stroke={lit ? color : 'var(--surface)'} strokeWidth={3} strokeLinecap="round" opacity={lit ? 1 : 0.55} />
+          }))}
+        {unit && <text x={width} y={LED_DIGIT_H} fontSize={12} fill="var(--text-muted)">{unit}</text>}
       </svg>
-      {showName && sensor?.name && (
-        <div style={{ fontSize: 9, color: 'var(--muted)', textAlign: 'center', marginTop: 2 }}>
-          {sensor.name}
-        </div>
+      {config.showName !== false && sensor?.name && (
+        <div style={{ maxWidth: '100%', fontSize: 12.5, fontWeight: 500, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sensor.name}</div>
       )}
     </div>
   )

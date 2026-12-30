@@ -2,7 +2,8 @@ import { useRef, useEffect, lazy, Suspense } from 'react';
 import { safeMinMax, toHexColor, themeColor } from './styles';
 import { useCanvasSize } from './hooks/useCanvasSize';
 import { useInView } from './hooks/useInView';
-import { gaugeBands } from './gaugeMath';
+import { limitBands, tagLimits, type TagScale } from './tagScale';
+import { Dial, DialFigure, ScaleEnds } from './scada2/widgets/Dial';
 import { gapsAfter, splitAtGaps } from './trendGaps';
 import type { DataPoint } from './types';
 import { useTheme } from './ThemeContext';
@@ -147,117 +148,25 @@ function BigNumberChart({ value, valueColor, unit, color: rawColor, warn, crit, 
 
 // ── Gauge ──
 
-function GaugeChart({ value, valueColor, min, max, warn, crit, color: rawColor, decimals, unit }: {
+function GaugeChart({ value, valueColor, min, max, warn, crit, color, decimals, unit }: {
   value: number | null; valueColor?: string; min: number; max: number; warn: number; crit: number; color: string; decimals: number; unit: string;
 }) {
-  const color = valueColor ?? rawColor.replace(/"/g, '');
-  const containerRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const size = useCanvasSize(containerRef)
-  const inView = useInView(containerRef)
-
-  useEffect(() => {
-    const cv = canvasRef.current; if (!cv || !inView) return;
-    const ctx = cv.getContext('2d')!
-    const { width: W, height: H, dpr } = size
-    if (W <= 0 || H <= 0) return
-
-    fitCanvas(cv, W, H, dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cx = W / 2, cy = H * 0.78;
-    const r = Math.min(W, H) * 0.38;
-    ctx.clearRect(0, 0, W, H);
-
-    const startAngle = Math.PI;
-    const endAngle = 2 * Math.PI;
-    const range = max - min || 1;
-    const drawColor = canvasColor(color);
-
-    // Background arc
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, startAngle, endAngle);
-    ctx.strokeStyle = themeColor('--surface', '#2c2c31');
-    ctx.lineWidth = 12;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Colored arc segments; a tag without limits (warn=crit=0) keeps only the neutral track.
-    const bands = gaugeBands(min, max, warn, crit);
-    if (bands) {
-      const { warnPct, critPct } = bands;
-
-      // Green arc
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, startAngle, startAngle + warnPct * Math.PI);
-      ctx.strokeStyle = themeColor('--ok', '#00e575');
-      ctx.lineWidth = 12;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      // Yellow arc
-      if (warnPct < critPct) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, startAngle + warnPct * Math.PI, startAngle + critPct * Math.PI);
-        ctx.strokeStyle = themeColor('--warn', '#ffb340');
-        ctx.lineWidth = 12;
-        ctx.lineCap = 'butt';
-        ctx.stroke();
-      }
-
-      // Red arc
-      if (critPct < 1) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, startAngle + critPct * Math.PI, endAngle);
-        ctx.strokeStyle = themeColor('--crit', '#ff6b6b');
-        ctx.lineWidth = 12;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-      }
-    }
-
-    // Needle and figure; without a reading only a dash, as a needle at the minimum looks like a real 0.
-    if (value != null) {
-      const pct = Math.max(0, Math.min(1, (value - min) / range));
-      const valueAngle = startAngle + pct * Math.PI;
-      const needleLen = r * 0.7;
-      const nx = cx + Math.cos(valueAngle) * needleLen;
-      const ny = cy + Math.sin(valueAngle) * needleLen;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(nx, ny);
-      ctx.strokeStyle = drawColor;
-      ctx.lineWidth = 2.5;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      // Center dot
-      ctx.beginPath();
-      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-      ctx.fillStyle = drawColor;
-      ctx.fill();
-    }
-
-    // Value text
-    ctx.fillStyle = value != null ? drawColor : themeColor('--text-muted', '#85858e');
-    ctx.font = "bold 20px 'SF Mono','JetBrains Mono',Menlo,monospace";
-    ctx.textAlign = 'center';
-    ctx.fillText(value != null ? value.toFixed(decimals) : '—', cx, cy + 24);
-
-    // Unit text
-    if (unit) {
-      ctx.fillStyle = themeColor('--text-muted', '#85858e');
-      ctx.font = "11px 'SF Pro Text',-apple-system,sans-serif";
-      ctx.fillText(unit, cx, cy + 40);
-    }
-
-    // Min/max labels
-    ctx.fillStyle = themeColor('--text-muted', '#85858e');
-    ctx.font = "10px 'SF Mono','JetBrains Mono',Menlo,monospace";
-    ctx.textAlign = 'center';
-    ctx.fillText(min.toFixed(0), cx - r - 4, cy + 14);
-    ctx.fillText(max.toFixed(0), cx + r + 4, cy + 14);
-  }, [value, min, max, warn, crit, color, decimals, unit, size, inView]);
-
-  return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
+  const scale: TagScale = {
+    min, max, unit,
+    text: value == null ? '—' : value.toFixed(decimals),
+    hasValue: value != null,
+    pct: value == null ? 0 : Math.max(0, Math.min(1, (value - min) / (max - min || 1))),
+    bands: limitBands(min, max, tagLimits({ warn_val: warn, crit_val: crit })),
+    color: valueColor ?? color.replace(/"/g, ''),
+  };
+  return (
+    <svg viewBox="0 0 200 118" style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMid meet">
+      <Dial scale={scale} cx={100} cy={94} r={80} width={14} start={180} sweep={180} ticks />
+      <DialFigure text={scale.text} x={100} y={88} size={38} room={116} />
+      <text x={100} y={107} textAnchor="middle" fontSize={13} fill="var(--text-muted)">{unit}</text>
+      <ScaleEnds scale={scale} x1={20} x2={180} y={114} />
+    </svg>
+  );
 }
 
 // ── Image Card ──

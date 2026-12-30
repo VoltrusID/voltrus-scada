@@ -27,10 +27,13 @@ const ToggleWidget: React.FC<WidgetProps> = (props) => {
       width: '100%', height: '100%',
       gap: 6, overflow: 'hidden',
     }}>
-      <span style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+      <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-dim)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
         {sensor?.name ?? ''}
       </span>
       <button
+        role="switch"
+        aria-checked={isOn}
+        aria-label={sensor?.name ?? 'Toggle'}
         onClick={handleToggle}
         disabled={!onWriteValue}
         style={{
@@ -39,11 +42,11 @@ const ToggleWidget: React.FC<WidgetProps> = (props) => {
           height: 30,
           borderRadius: 15,
           border: 'none',
-          backgroundColor: isOn ? 'var(--ok)' : 'var(--border)',
+          backgroundColor: isOn ? 'var(--ok)' : 'var(--segment-off)',
           cursor: onWriteValue ? 'pointer' : 'default',
           transition: 'background-color 0.3s ease',
           padding: 0,
-          outline: 'none',
+          minHeight: 0,
         }}
       >
         <div style={{
@@ -53,17 +56,14 @@ const ToggleWidget: React.FC<WidgetProps> = (props) => {
           width: 24,
           height: 24,
           borderRadius: '50%',
-          backgroundColor: '#fff',
+          backgroundColor: isOn ? 'var(--on-accent)' : 'var(--text-dim)',
           transition: 'left 0.3s ease',
-          boxShadow: '0 1px 3px rgba(0,0,0,.3)',
         }} />
       </button>
       <div style={{
-        fontSize: 12,
-        fontWeight: 700,
+        fontSize: 13,
+        fontWeight: 600,
         color: hasData ? (isOn ? 'var(--ok)' : 'var(--muted)') : 'var(--muted)',
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
         transition: 'color 0.3s ease',
       }}>
         {hasData ? (isOn ? onLabel : offLabel) : '--'}

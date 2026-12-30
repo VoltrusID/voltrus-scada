@@ -43,6 +43,7 @@
   --bar: #131315;
   --surface: #2c2c31;
   --segment-on: #3a3a40;
+  --segment-off: #3a3a40;
   --warn-soft: #33291a;
   --crit-soft: #3a1f22;
   /* Text on an accent or status fill (--cyan, --ok, --warn): black on the bright dark-theme fills. */
@@ -60,6 +61,15 @@
   --font-ui-size: 13px;
   --font-mono-size: 12px;
   /* HMI palette (ISA-101): grey equipment, colour reserved for state + alarms */
+  /* Charts with several tags: no alarm colours among them. */
+  --series-1: #00e575;
+  --series-2: #6aa9e6;
+  --series-3: #b9a4ff;
+  --series-4: #3fd8d0;
+  --series-5: #f29ac0;
+  --series-6: #c9d0d8;
+  --series-7: #8f9bff;
+  --series-8: #a8c66c;
   --hmi-stage: #19191c;
   --hmi-area: rgba(255,255,255,.02);
   --hmi-body-hi: #8b939e;
@@ -113,6 +123,7 @@
   --bar: #ffffff;
   --surface: #e9e9ec;
   --segment-on: #ffffff;
+  --segment-off: #d4d4d9;
   --warn-soft: #fdf0dc;
   --crit-soft: #fde8e8;
   /* White on the darker light-theme fills: 6.0:1. */
@@ -124,6 +135,15 @@
   --input-bg: #ffffff;
   --code-bg: #e9e9ec;
   --hover-overlay: rgba(0,0,0,.04);
+  /* Charts with several tags: no alarm colours among them. */
+  --series-1: #00733e;
+  --series-2: #1f5fa8;
+  --series-3: #5b3fc4;
+  --series-4: #0b6f6a;
+  --series-5: #a83a72;
+  --series-6: #4b5563;
+  --series-7: #3946b8;
+  --series-8: #566f1c;
   --hmi-stage: #ececef;
   --hmi-area: rgba(255,255,255,.45);
   --hmi-body-hi: #fbfbfc;
