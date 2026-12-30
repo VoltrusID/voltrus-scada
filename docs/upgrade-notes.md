@@ -4,6 +4,31 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.78.0
+
+Nothing to do; a server without a `history:` block gets the defaults below.
+
+- **History answers have a point budget.** `GET /api/v1/history`,
+  `GET /api/v1/export/csv` and MCP `read_history` answer at most
+  `history.max_points` points (default 200 000), all tags together, each tag
+  thinned evenly to its share. A trend of one tag is unchanged; a trend of
+  every tag of a large project gets fewer points per tag (365 tags over 24 h:
+  547 each instead of 2 000, or 10 000 with full detail). The answer carries
+  `points_per_tag`. On the public demo the trend of every tag over a day at
+  full detail had taken the server from 66 MB to 316 MB for a moment.
+- `points=N` (new) asks for fewer points per tag; the web client sends the
+  chart's width in pixels, and `points=180` for the live sparklines it loads
+  at sign-in (they used to ask for every sample of 30 minutes and keep 180).
+- At most `history.max_concurrent` (default 4) history queries build at once;
+  others wait up to 30 s, then get 503 with a message.
+- `history.roles.<role>` sets stricter limits for a role: `max_tags`,
+  `max_window_hours`, `max_points`, `max_concurrent`. A query over a limit is
+  answered 400 (429 for too many at once) with a message the Trends page
+  shows. See [historian.md](historian.md#query-limits).
+- A simulated tag that was never fed could be asked for a generated history
+  of one point per second over any custom window (ten years: 315 million
+  points). It is capped like stored history.
+
 ## v0.77.0
 
 Nothing to do; every existing command and option works as before (tests pin

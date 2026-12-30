@@ -288,7 +288,10 @@ mcp:
   bucket; the client address follows `trusted_proxy`), calls running at once
   (`max_concurrent`, a caller waits up to 3 s for a slot), history windows and
   tag counts, list lengths, answer size, a 16 KB request body and batches of at
-  most 4 messages. The server's global per-IP limiter applies as well.
+  most 4 messages. The server's global per-IP limiter applies as well, and
+  so do the history limits of the `viewer` role (`history.roles.viewer`,
+  [historian.md](historian.md#query-limits)): `read_history` shares the
+  role's slots and point budget with signed-in viewers.
 - **Clients.** It works as a remote connector with no authentication: Claude
   (Settings → Connectors → Add custom connector, URL only), ChatGPT (developer
   mode connector, no authentication), `claude mcp add --transport http demo

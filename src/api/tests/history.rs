@@ -587,3 +587,168 @@ async fn test_history_long_ranges_are_not_empty_and_cover_the_window() {
         }
     }
 }
+
+/// Modbus tags `t0..t{n}` on device `dev-1`, each with a sample every second
+/// over the last `secs` seconds.
+async fn tags_with_samples(app: &Router, storage: &Storage, cookie: &str, n: usize, secs: i64) {
+    let now = crate::timeutil::now_secs();
+    let mut rows: Vec<(String, i64, String, f64)> = Vec::new();
+    for i in 0..n {
+        let key = format!("t{i}");
+        create_source(
+            app,
+            cookie,
+            serde_json::json!({"key": key, "name": key, "source_type": "modbus", "device_id": "dev-1"}),
+        )
+        .await;
+        for s in 0..secs {
+            rows.push(("dev-1".to_string(), now - secs + s, key.clone(), s as f64));
+        }
+    }
+    storage.insert_batch(&rows).await.unwrap();
+}
+
+fn guard(
+    max_points: usize,
+    viewer: Option<crate::models::RoleHistoryLimits>,
+) -> Arc<crate::security::HistoryGuard> {
+    let mut config = crate::models::HistoryLimitsConfig {
+        max_points,
+        ..Default::default()
+    };
+    if let Some(limits) = viewer {
+        config.roles.insert("viewer".into(), limits);
+    }
+    Arc::new(crate::security::HistoryGuard::new(config))
+}
+
+/// Every tag over a day at full detail answered 10000 points per tag, 94 MB of
+/// JSON for 365 tags, and took the server to 316 MB for a moment.
+#[tokio::test]
+async fn test_history_answer_stays_within_the_point_budget() {
+    let mut state = seeded_admin_app_state().await;
+    state.history_guard = guard(1_000, None);
+    let storage = state.storage.clone();
+    let app = create_router(state);
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    tags_with_samples(&app, &storage, &cookie, 5, 1_800).await;
+
+    for query in ["range=30m", "range=30m&detail=full", "range=30m&agg=minmax"] {
+        let body = history(&app, &cookie, query).await;
+        assert_eq!(body["points_per_tag"], 200, "{query}");
+        let mut total = 0;
+        for i in 0..5 {
+            let series = &body["data"][format!("t{i}")];
+            let count = series["count"].as_u64().unwrap();
+            assert!((150..=200).contains(&count), "{query}: t{i} has {count}");
+            total += count;
+        }
+        assert!(total <= 1_000, "{query}: {total}");
+        if !query.contains("agg") {
+            assert_eq!(body["data"]["t0"]["downsampled"], true, "{query}");
+        }
+    }
+
+    // `points` asks for fewer, never more.
+    let body = history(&app, &cookie, "range=30m&points=50").await;
+    assert_eq!(body["points_per_tag"], 50);
+    assert!(body["data"]["t0"]["count"].as_u64().unwrap() <= 50);
+    let body = history(&app, &cookie, "range=30m&sensor=t0&points=100000").await;
+    assert_eq!(
+        body["points_per_tag"], 1_000,
+        "one tag gets the whole budget"
+    );
+    let count = body["data"]["t0"]["count"].as_u64().unwrap();
+    assert!((800..=1_000).contains(&count), "{count}");
+}
+
+/// A simulated tag that was never fed answered one generated point per second
+/// of any window with `detail=full`: ten years asked for 315 million.
+#[tokio::test]
+async fn test_generated_history_is_capped() {
+    let app = test_app_with_seeded_admin().await;
+    let cookie = format!("voltrus_token={}", admin_cookie(&app).await);
+    create_source(
+        &app,
+        &cookie,
+        serde_json::json!({"key": "temp", "name": "Temp", "source_type": "random_walk"}),
+    )
+    .await;
+    let end = crate::timeutil::now_secs() * 1000;
+    let start = end - 10 * 365 * 86_400_000;
+    let body = history(&app, &cookie, &format!("range={start}-{end}&detail=full")).await;
+    assert_eq!(body["data"]["temp"]["count"], 10_000);
+}
+
+/// `history.roles.viewer`: too many tags or too long a window is refused with
+/// a message the Trends page shows, not an error page; within the limits the
+/// viewer gets its own smaller budget.
+#[tokio::test]
+async fn test_history_role_limits() {
+    let mut state = seeded_admin_app_state().await;
+    state.history_guard = guard(
+        100_000,
+        Some(crate::models::RoleHistoryLimits {
+            max_tags: Some(3),
+            max_window_hours: Some(6),
+            max_points: Some(300),
+            max_concurrent: Some(1),
+        }),
+    );
+    let storage = state.storage.clone();
+    let app = create_router(state);
+    let admin = format!("voltrus_token={}", admin_cookie(&app).await);
+    tags_with_samples(&app, &storage, &admin, 4, 600).await;
+    create_user_via_api(&app, &admin, "guest", "viewer").await;
+    let viewer = format!(
+        "voltrus_token={}",
+        login_cookie(&app, "guest", USER_PASSWORD).await
+    );
+
+    let get = |query: &'static str, cookie: String| {
+        let app = app.clone();
+        async move {
+            send_request(
+                &app,
+                "GET",
+                &format!("/api/v1/history?{query}"),
+                None,
+                Some(&cookie),
+                None,
+            )
+            .await
+        }
+    };
+
+    let (status, body) = get("range=30m", viewer.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let message = body["error"].as_str().unwrap();
+    assert!(
+        message.contains("3 tags") && message.contains("viewer"),
+        "{message}"
+    );
+
+    let (status, body) = get("range=24h&sensor=t0", viewer.clone()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("6 h"), "{body}");
+
+    let (status, body) = get("range=6h&sensor=t0,t1,t2&detail=full", viewer.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["points_per_tag"], 100);
+
+    // The same limits apply to the CSV export.
+    let (status, body) = send_request(
+        &app,
+        "GET",
+        "/api/v1/export/csv?range=30m",
+        None,
+        Some(&viewer),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // Other roles are not limited by the viewer's limits.
+    let body = history(&app, &admin, "range=24h").await;
+    assert_eq!(body["points_per_tag"], 2_000);
+}

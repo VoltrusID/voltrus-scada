@@ -258,6 +258,7 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
                 Some("full"),
                 (from, to),
                 1000,
+                None,
             )
             .await
         };

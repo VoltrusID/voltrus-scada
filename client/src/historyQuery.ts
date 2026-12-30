@@ -11,6 +11,13 @@ export interface HistoryQuery {
   agg?: string
   /** Key the answer's `data` by data source id: tag keys are not unique. Omitted: by tag key. */
   keyedBy?: 'id'
+  /** Most points per tag worth drawing, e.g. the chart's width in pixels. The server never answers more than its own caps. */
+  points?: number
+}
+
+/** Points per tag a chart as wide as the window can show: one per device pixel, 200 to 2000. */
+export function chartPoints(width = typeof window === 'undefined' ? 1000 : window.innerWidth * (window.devicePixelRatio || 1)): number {
+  return Math.min(2000, Math.max(200, Math.round(width)))
 }
 
 /** The `GET /api/v1/history` URL for a query. */
@@ -21,6 +28,7 @@ export function historyUrl(q: HistoryQuery): string {
   if (q.keyedBy) params.set('keyed_by', q.keyedBy)
   if (q.detail === 'full') params.set('detail', 'full')
   else if (q.agg) params.set('agg', q.agg)
+  if (q.points && q.points > 0) params.set('points', String(Math.round(q.points)))
   return `/api/v1/history?${params}`
 }
 

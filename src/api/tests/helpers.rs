@@ -27,6 +27,7 @@ pub fn test_app() -> Router {
         global_rate_limiter: crate::security::GlobalRateLimiter::new(),
         audit_logger: crate::security::AuditLogger::new().0,
         mcp_guard: Default::default(),
+        history_guard: Default::default(),
         intrusion_detector: crate::security::IntrusionDetector::new(),
         license_status: std::sync::Arc::new(std::sync::RwLock::new(
             crate::license::LicenseStatus::Community,
@@ -162,6 +163,7 @@ pub async fn seeded_admin_app_state() -> AppState {
         global_rate_limiter: crate::security::GlobalRateLimiter::new(),
         audit_logger: crate::security::AuditLogger::new().0,
         mcp_guard: Default::default(),
+        history_guard: Default::default(),
         intrusion_detector: crate::security::IntrusionDetector::new(),
         license_status: std::sync::Arc::new(std::sync::RwLock::new(
             crate::license::LicenseStatus::Community,
@@ -260,6 +262,7 @@ pub fn test_app_with_license_status(license_status: crate::license::LicenseStatu
         global_rate_limiter: crate::security::GlobalRateLimiter::new(),
         audit_logger: crate::security::AuditLogger::new().0,
         mcp_guard: Default::default(),
+        history_guard: Default::default(),
         intrusion_detector: crate::security::IntrusionDetector::new(),
         license_status: std::sync::Arc::new(std::sync::RwLock::new(license_status)),
         ext: std::sync::Arc::new(crate::edition::Community),

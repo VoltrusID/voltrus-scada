@@ -202,6 +202,17 @@ devices:
 #     max_list_rows: 100
 #     tools: [server_info, list_screens, list_devices, list_tags, read_live_values, read_history, list_alarms, alarm_summary, explain_stop]
 
+# History query limits (docs/historian.md#query-limits): trends, CSV export and MCP read_history.
+# history:
+#   max_points: 200000          # most points in one answer, all tags together (each tag gets a share)
+#   max_concurrent: 4           # history queries at once; more wait up to 30 s, then 503
+#   roles:                      # stricter limits per role, e.g. the viewer of a public demo
+#     viewer:
+#       max_tags: 400
+#       max_window_hours: 24
+#       max_points: 60000
+#       max_concurrent: 2       # another waits 5 s, then 429
+
 # Custom web pages (docs/custom-web-ui.md): folders of HTML served at /custom/<page>/,
 # with live tags, alarms and writes over /api/v1/live/ws. Admin accounts get no page token.
 # custom_ui:

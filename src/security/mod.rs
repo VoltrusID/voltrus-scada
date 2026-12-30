@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod headers;
+pub mod history_guard;
 pub mod intrusion;
 pub mod mcp_guard;
 pub mod outbound;
@@ -14,6 +15,7 @@ pub mod signing;
 // Re-export all public items for backward compatibility
 pub use audit::*;
 pub use headers::*;
+pub use history_guard::HistoryGuard;
 pub use intrusion::*;
 pub use mcp_guard::McpGuard;
 pub use rate_limiter::*;

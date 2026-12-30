@@ -83,6 +83,26 @@ fn validate(config: &AppConfig) -> Result<()> {
         );
     }
 
+    let history = &config.history;
+    anyhow::ensure!(
+        history.max_points >= crate::models::MIN_POINTS_PER_TAG && history.max_concurrent > 0,
+        "history.max_points must be at least {} and history.max_concurrent at least 1",
+        crate::models::MIN_POINTS_PER_TAG
+    );
+    for (role, limits) in &history.roles {
+        anyhow::ensure!(
+            limits.max_tags != Some(0)
+                && limits.max_window_hours != Some(0)
+                && limits.max_concurrent != Some(0)
+                && limits
+                    .max_points
+                    .is_none_or(|p| p >= crate::models::MIN_POINTS_PER_TAG),
+            "history.roles.{role}: max_tags, max_window_hours and max_concurrent must be at \
+             least 1, max_points at least {}",
+            crate::models::MIN_POINTS_PER_TAG
+        );
+    }
+
     if let Some(ref smtp) = config.smtp {
         anyhow::ensure!(
             !smtp.host.is_empty(),

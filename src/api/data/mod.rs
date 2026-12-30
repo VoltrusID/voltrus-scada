@@ -7,12 +7,13 @@ pub(crate) mod history;
 #[cfg(test)]
 mod tests;
 
+use axum::Extension;
 use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 
-use super::{AppError, AppState, generators};
+use super::{AppError, AppState, AuthUser, generators};
 use crate::models::*;
 
 /// Metric name for a data source key.
