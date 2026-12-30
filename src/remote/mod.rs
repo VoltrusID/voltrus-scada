@@ -113,14 +113,12 @@ pub fn handles(args: &[String]) -> bool {
 #[derive(Parser, Debug)]
 #[command(
     name = "voltrus",
-    version,
     about = "Voltrus SCADA: the server, and a command-line client for running servers",
     long_about = "Voltrus SCADA: the server, and a command-line client for running servers.\n\n\
         `voltrus [CONFIG]` starts the server. The commands below that talk to a running server \
         take --server URL (or a profile saved by `voltrus login`). Run `voltrus --help` for the \
         full list, including the local commands (backup, station, service, ...).",
     disable_help_subcommand = true,
-    propagate_version = true,
     after_help = "Exit codes: 0 done, 1 failed, 2 usage, 3 differences or check failed, 4 not signed in, \
         5 permission denied, 6 not found, 7 server unreachable. See docs/cli.md."
 )]

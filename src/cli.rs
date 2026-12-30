@@ -186,7 +186,8 @@ pub async fn handle_cli(args: &[String], ext: &dyn crate::edition::Extension) ->
             std::process::exit(0);
         }
         "--version" | "-V" => {
-            println!("voltrus {}", env!("CARGO_PKG_VERSION"));
+            // The product version: an add-on edition reports its own.
+            println!("voltrus {}", ext.version());
             std::process::exit(0);
         }
         "--reset-admin-password" => handle_reset_admin_password(args).await,
