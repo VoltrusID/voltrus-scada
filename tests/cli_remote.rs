@@ -308,20 +308,23 @@ async fn the_client_runs_a_site_from_the_command_line() {
     assert_eq!(w["status"], "acked", "{w}");
 
     // ── Alarms ──
-    wait_until("the alarm", || {
+    // The simulated plant raises alarms of its own: wait for this one.
+    let find = || {
+        cli.json(&["alarms", "active"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["source_key"] == "cli_level")
+            .cloned()
+    };
+    wait_until("the cli_level alarm", || find().is_some());
+    let alarm = find().unwrap();
+    assert_eq!(
         cli.run(&["alarms", "active", "--check", "-q"])
             .status
-            .code()
-            == Some(3)
-    });
-    let active = cli.json(&["alarms", "active"]);
-    let alarm = active
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["source_key"] == "cli_level")
-        .expect("the cli_level alarm")
-        .clone();
+            .code(),
+        Some(3)
+    );
     let id = alarm["id"].as_i64().unwrap().to_string();
     cli.ok(&[
         "alarms", "shelve", &id, "--for", "10m", "--reason", "cli test",
