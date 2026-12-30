@@ -115,7 +115,7 @@ export function TemplatesPanel() {
             {templates.map(t => (
               <button type="button" key={t.id} onClick={() => selectTemplate(t.id)} aria-pressed={selectedId === t.id} style={{
                 ...cardBase,
-                borderColor: selectedId === t.id ? '#f97316' : undefined,
+                borderColor: selectedId === t.id ? 'var(--cyan)' : undefined,
                 textAlign: 'left', color: 'inherit', font: 'inherit', width: '100%',
               }}>
                 <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>{t.name}</div>
@@ -187,7 +187,7 @@ export function TemplatesPanel() {
 
           <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
             {canConfigure
-              ? <button onClick={preview} style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: '#f97316', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Preview &amp; Instantiate</button>
+              ? <button onClick={preview} style={{ padding: '8px 16px', borderRadius: 6, border: 'none', background: 'var(--cyan)', color: 'var(--on-accent)', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Preview &amp; Instantiate</button>
               : <span style={{ alignSelf: 'center', fontSize: 13, color: 'var(--muted)' }}>Previewing and instantiating a template needs the configuration role.</span>}
             <button onClick={() => setTab('browse')} style={{ padding: '8px 16px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', cursor: 'pointer', fontSize: 13 }}>Back</button>
           </div>
@@ -232,8 +232,8 @@ export function TemplatesPanel() {
           <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
             <button onClick={instantiate} disabled={instantiateM.isPending || !instanceName.trim()} style={{
               padding: '8px 16px', borderRadius: 6, border: 'none',
-              background: instantiateM.isPending || !instanceName.trim() ? '#666' : '#f97316',
-              color: '#fff', cursor: instantiateM.isPending || !instanceName.trim() ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600,
+              background: instantiateM.isPending || !instanceName.trim() ? 'var(--surface)' : 'var(--cyan)',
+              color: instantiateM.isPending || !instanceName.trim() ? 'var(--text-muted)' : 'var(--on-accent)', cursor: instantiateM.isPending || !instanceName.trim() ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600,
             }}>{instantiateM.isPending ? 'Creating…' : 'Instantiate Template'}</button>
             <button onClick={() => setTab('detail')} style={{ padding: '8px 16px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', cursor: 'pointer', fontSize: 13 }}>Back</button>
           </div>

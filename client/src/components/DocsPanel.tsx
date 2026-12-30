@@ -35,13 +35,13 @@ export function DocsPanel() {
           <div key={t} onClick={() => setTab(t)} style={{
             padding: '8px 16px', cursor: 'pointer', fontSize: 13,
             color: tab === t ? 'var(--fg)' : 'var(--muted)',
-            borderBottom: tab === t ? '2px solid #f97316' : '2px solid transparent',
+            borderBottom: tab === t ? '2px solid var(--cyan)' : '2px solid transparent',
           }}>
             {t === 'topology' ? 'Topology' : t === 'tags' ? 'Tag Xref' : 'Automation'}
           </div>
         ))}
         <a href="/api/v1/docs/export?format=html" target="_blank" style={{
-          padding: '8px 16px', fontSize: 13, color: '#f97316', cursor: 'pointer', textDecoration: 'none', fontWeight: 600,
+          padding: '8px 16px', fontSize: 13, color: 'var(--cyan)', cursor: 'pointer', textDecoration: 'none', fontWeight: 600,
         }}>Export HTML ↗</a>
       </div>
 

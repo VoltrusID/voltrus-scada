@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 
 // Theme colours used as text must meet WCAG AA (4.5:1) on the surfaces they sit on.
 const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
@@ -74,4 +75,25 @@ test('value state colours (valueStyle.ts) read at 4.5:1 on background and cards'
       }
     }
   }
+})
+
+test('shades between the base colours follow a site\'s own theme instead of being fixed', () => {
+  for (const selector of ['[data-theme="dark"]', '[data-theme="light"]']) {
+    const start = css.indexOf(selector)
+    const block = css.slice(start, css.indexOf('\n}', start))
+    for (const name of ['--bar', '--surface', '--segment-on', '--segment-off', '--warn-soft', '--crit-soft']) {
+      assert.match(block, new RegExp(`${name}: (var\\(--|color-mix\\(in srgb, var\\(--)`), `${selector} ${name}`)
+    }
+  }
+})
+
+test('text on a green or amber fill is --on-accent, never fixed white', () => {
+  const files = (dir: string): string[] => readdirSync(dir).flatMap(n => { const p = join(dir, n); return statSync(p).isDirectory() ? files(p) : p.endsWith('.tsx') ? [p] : [] })
+  const bad: string[] = []
+  for (const f of files(new URL('../src', import.meta.url).pathname)) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/\{[^{}]*background(?:Color)?: [^,{}]*var\(--(?:cyan|ok|green|warn|accent)\)[^,{}]*,[^{}]*\}/g)) {
+      if (/color: [^,}]*'(?:#fff|#ffffff|white)'/.test(m[0])) bad.push(`${f.split('/src/')[1]}: ${m[0].replace(/\s+/g, ' ').slice(0, 80)}`)
+    }
+  }
+  assert.deepEqual(bad, [])
 })

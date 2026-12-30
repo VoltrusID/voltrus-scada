@@ -39,13 +39,14 @@
   --ok: #00e575;
   --cyan: #00e575;
   --accent: var(--cyan);
-  /* The bar at the very top, one step darker than the page; surfaces inside a card; a selected segment. */
-  --bar: #131315;
-  --surface: #2c2c31;
-  --segment-on: #3a3a40;
-  --segment-off: #3a3a40;
-  --warn-soft: #33291a;
-  --crit-soft: #3a1f22;
+  /* The bar at the very top, surfaces inside a card, a selected segment, badge grounds. Mixed from the
+     colours above, so a site's own theme (Enterprise white label sets those) carries them along. */
+  --bar: color-mix(in srgb, var(--bg) 78%, #000);
+  --surface: color-mix(in srgb, var(--card) 95.7%, var(--text));
+  --segment-on: color-mix(in srgb, var(--card) 89%, var(--text));
+  --segment-off: color-mix(in srgb, var(--card) 89%, var(--text));
+  --warn-soft: color-mix(in srgb, var(--warn) 11%, var(--bg));
+  --crit-soft: color-mix(in srgb, var(--crit) 14%, var(--bg));
   /* Text on an accent or status fill (--cyan, --ok, --warn): black on the bright dark-theme fills. */
   --on-accent: #03140b;
   --fg: var(--text);
@@ -120,12 +121,12 @@
   --ok: #00733e;
   --cyan: #00733e;
   --accent: var(--cyan);
-  --bar: #ffffff;
-  --surface: #e9e9ec;
-  --segment-on: #ffffff;
-  --segment-off: #d4d4d9;
-  --warn-soft: #fdf0dc;
-  --crit-soft: #fde8e8;
+  --bar: var(--card);
+  --surface: color-mix(in srgb, var(--card) 90.7%, var(--text));
+  --segment-on: var(--card);
+  --segment-off: color-mix(in srgb, var(--card) 82%, var(--text));
+  --warn-soft: color-mix(in srgb, var(--warn) 12%, var(--card));
+  --crit-soft: color-mix(in srgb, var(--crit) 10%, var(--card));
   /* White on the darker light-theme fills: 6.0:1. */
   --on-accent: #fff;
   --fg: var(--text);

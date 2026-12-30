@@ -21,7 +21,7 @@ interface Props<T extends string> {
  * WAI-ARIA tabs: real buttons, one tab stop (the selected tab), arrow keys,
  * Home and End move between tabs. Render the content in a TabPanel with the same prefix.
  */
-export function TabList<T extends string>({ tabs, value, onChange, label, idPrefix, accent = '#f97316' }: Props<T>) {
+export function TabList<T extends string>({ tabs, value, onChange, label, idPrefix, accent = 'var(--cyan)' }: Props<T>) {
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const enabled = tabs.map((t, i) => (t.disabled ? -1 : i)).filter(i => i >= 0)
 

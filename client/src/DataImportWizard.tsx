@@ -135,7 +135,7 @@ export function DataImportWizard({ onClose, embedded }: { onClose: () => void; e
         width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontSize: 11, fontWeight: 700,
         background: completed ? 'var(--green)' : active ? 'var(--cyan)' : 'var(--border)',
-        color: completed || active ? '#fff' : 'var(--muted)',
+        color: completed || active ? 'var(--on-accent)' : 'var(--muted)',
       }}>
         {completed ? '✓' : s === 'upload' ? '1' : s === 'mapping' ? '2' : s === 'preview' ? '3' : s === 'import' ? '4' : '5'}
       </div>

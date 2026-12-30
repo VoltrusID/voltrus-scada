@@ -364,7 +364,7 @@ export function ConfigSnapshotPanel() {
             ...btnStyle,
             border: '1px solid var(--cyan)',
             background: showCreate ? 'transparent' : 'var(--cyan)',
-            color: showCreate ? 'var(--muted)' : '#fff',
+            color: showCreate ? 'var(--muted)' : 'var(--on-accent)',
             cursor: showCreate ? 'not-allowed' : 'pointer',
             opacity: showCreate ? 0.5 : 1,
             fontSize: 12, padding: '5px 12px',
@@ -412,7 +412,7 @@ export function ConfigSnapshotPanel() {
                 ...btnStyle,
                 border: '1px solid var(--cyan)',
                 background: creating ? 'transparent' : 'var(--cyan)',
-                color: creating ? 'var(--muted)' : '#fff',
+                color: creating ? 'var(--muted)' : 'var(--on-accent)',
                 cursor: creating ? 'not-allowed' : 'pointer',
                 opacity: creating ? 0.5 : 1,
               }}

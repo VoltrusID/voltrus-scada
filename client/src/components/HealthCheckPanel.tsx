@@ -62,7 +62,7 @@ export function HealthCheckPanel() {
           <p style={{ color: 'var(--muted)', fontSize: 13, margin: '4px 0 0' }}>Audit your configuration for common issues and best practices.</p>
         </div>
         <button onClick={() => runCheck()} disabled={loading} style={{
-          padding: '8px 16px', borderRadius: 6, border: 'none', background: '#f97316', color: '#fff',
+          padding: '8px 16px', borderRadius: 6, border: 'none', background: 'var(--cyan)', color: 'var(--on-accent)',
           cursor: loading ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: 600,
         }}>{loading ? 'Running…' : 'Run Health Check'}</button>
       </div>

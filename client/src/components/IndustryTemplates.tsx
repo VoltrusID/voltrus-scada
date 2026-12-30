@@ -21,7 +21,7 @@ export function IndustryTemplates() {
   const card: React.CSSProperties = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 10, padding: 20, marginBottom: 12 }
   const btn = (primary: boolean): React.CSSProperties => ({
     padding: '8px 18px', borderRadius: 6, border: primary ? 'none' : '1px solid var(--border)', cursor: 'pointer',
-    fontSize: 13, fontWeight: 600, background: primary ? 'var(--accent, #f97316)' : 'var(--card)', color: primary ? '#fff' : 'var(--fg)',
+    fontSize: 13, fontWeight: 600, background: primary ? 'var(--cyan)' : 'var(--card)', color: primary ? 'var(--on-accent)' : 'var(--fg)',
   })
 
   if (templatesQ.isLoading) return <div style={{ color: 'var(--muted)', fontSize: 13 }}>Loading templates…</div>

@@ -132,7 +132,7 @@ export function SnmpScanPanel({ onClose }: Props) {
               style={{
                 padding: '7px 16px', borderRadius: 6, border: '1px solid var(--cyan)',
                 background: scanning || startScan.isPending ? 'transparent' : 'var(--cyan)',
-                color: scanning || startScan.isPending ? 'var(--muted)' : '#fff',
+                color: scanning || startScan.isPending ? 'var(--muted)' : 'var(--on-accent)',
                 cursor: scanning || startScan.isPending ? 'not-allowed' : 'pointer',
                 fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
                 marginBottom: 1,
