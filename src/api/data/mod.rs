@@ -2,7 +2,7 @@ pub(crate) mod csv;
 mod evaluate;
 mod handlers;
 mod helpers;
-mod history;
+pub(crate) mod history;
 
 #[cfg(test)]
 mod tests;

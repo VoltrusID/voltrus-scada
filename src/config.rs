@@ -30,6 +30,12 @@ fn normalize(config: &mut AppConfig) {
         .take()
         .map(|h| h.trim().to_string())
         .filter(|h| !h.is_empty());
+    config.mcp.instructions = config
+        .mcp
+        .instructions
+        .take()
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty());
 }
 
 fn validate(config: &AppConfig) -> Result<()> {
@@ -46,6 +52,34 @@ fn validate(config: &AppConfig) -> Result<()> {
         anyhow::ensure!(
             !hint.chars().any(char::is_control),
             "login_hint must be a single line of plain text"
+        );
+    }
+
+    if let Some(notes) = &config.mcp.instructions {
+        let max = crate::models::MCP_INSTRUCTIONS_MAX_CHARS;
+        anyhow::ensure!(
+            notes.chars().count() <= max,
+            "mcp.instructions is {} characters; it must be at most {max}",
+            notes.chars().count()
+        );
+    }
+    let public = &config.mcp.public;
+    if public.enabled {
+        anyhow::ensure!(
+            public.calls_per_minute > 0,
+            "mcp.public.calls_per_minute must be at least 1"
+        );
+        anyhow::ensure!(
+            public.max_concurrent > 0,
+            "mcp.public.max_concurrent must be at least 1"
+        );
+        anyhow::ensure!(
+            public.max_response_bytes >= 4096,
+            "mcp.public.max_response_bytes must be at least 4096"
+        );
+        anyhow::ensure!(
+            public.max_history_hours > 0 && public.max_history_keys > 0 && public.max_list_rows > 0,
+            "mcp.public.max_history_hours, max_history_keys and max_list_rows must be at least 1"
         );
     }
 

@@ -4,6 +4,14 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.76.0
+
+Nothing to do when upgrading. New, all optional and off unless configured:
+`mcp.public` (anonymous read-only MCP access for a public demo),
+`mcp.instructions` (plant notes for AI clients) and the read tool
+`explain_stop`. See [mcp.md](mcp.md#public-read-only-endpoint). A client that
+counts the MCP tools sees one more.
+
 ## v0.75.2
 
 Two items can need action:
