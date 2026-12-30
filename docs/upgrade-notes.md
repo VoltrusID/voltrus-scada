@@ -4,6 +4,26 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.79.0
+
+Nothing to do. MCP answers now fit the size limit instead of being refused:
+
+- **`read_history` sizes its answer to the caller's byte limit** (400 KB, or
+  `mcp.public.max_response_bytes` on the public endpoint, 96 KB by default).
+  When the series would not fit, it reads them again with fewer points per tag
+  (wider buckets, sparser samples) and says so: `"downsampled": true`,
+  `bucket_ms` (the span each point stands for) and a `note`. On the public
+  demo, 2 tags over 24 h with `agg: sampling` were refused (over 96 KB); they
+  now answer with fewer samples per tag. It refuses only when even 24
+  points per tag do not fit. `times_omitted` is gone: uneven series always
+  keep their times.
+- **Public list answers that are too long are cut, not refused.** On the
+  public endpoint a list answer over `max_response_bytes` (`read_live_values`,
+  `list_tags`, `list_alarms`, ...) keeps as many leading entries as fit and
+  adds `cut_to_fit`: `field`, `shown`, `total` and a note that more are
+  available. `count` then counts what is shown, and `list_tags`' own
+  `truncated` is `true`. An answer with nothing to cut is refused as before.
+
 ## v0.78.0
 
 Nothing to do; a server without a `history:` block gets the defaults below.

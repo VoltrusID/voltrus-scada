@@ -299,8 +299,12 @@ carries, it is thinned evenly over its whole length.
 Each series of `/history` carries `times`, the Unix ms of each value (for `avg`
 and `minmax`, the start of its bucket). Values are not evenly spaced: a stretch
 without samples has no points. `interval` is only their mean spacing. MCP
-`read_history` leaves `times` out of evenly spaced series, and out of all of them
-(`"times_omitted": true`) when the answer would not fit its size limit.
+`read_history` leaves `times` out of evenly spaced series and sizes its answer to
+the caller's limit (400 KB, or `mcp.public.max_response_bytes` for the public
+endpoint): when the series would not fit, it asks again with fewer points per tag
+(wider buckets, sparser samples) and says so with `"downsampled": true`,
+`bucket_ms` (the span each point stands for) and a `note`. It refuses only when
+even 24 points per tag do not fit.
 
 The web charts leave a stretch open when it is over three times the tag's usual
 spacing and over 10 s. A tag that is stored on change (OPC UA, IEC 104, internal

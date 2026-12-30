@@ -73,6 +73,9 @@ impl Access {
 pub struct Ctx {
     pub state: AppState,
     pub user: AuthUser,
+    /// Largest answer the caller takes, in bytes of JSON (`mcp.public.max_response_bytes`
+    /// for an anonymous public caller). A tool whose answer can be large sizes it to fit.
+    pub max_answer_bytes: Option<usize>,
 }
 
 /// A tool failure the model can read and act on (returned as `isError: true`).

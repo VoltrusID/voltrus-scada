@@ -497,3 +497,14 @@ pub async fn export_data(
         }
     }
 }
+
+/// Bucket width in ms of a history answer over `range` (a preset or
+/// "startMs-endMs") with `agg` and at most `per_tag` points a tag, and the
+/// range's nominal width: wider than nominal means the series was thinned.
+/// For `sampling` the width is the slice each kept sample stands for.
+pub(crate) fn history_bucket_ms(range: &str, agg: &str, per_tag: usize) -> (u64, u64) {
+    let (start, end) = generators::parse_range(range);
+    let nominal = generators::interval_for_range(range, None);
+    let plan = history::plan(agg, false, start, end, nominal, Some(per_tag));
+    (plan.bucket_secs.max(1) as u64 * 1000, nominal)
+}

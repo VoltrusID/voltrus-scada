@@ -266,7 +266,7 @@ mcp:
     enabled: true
     calls_per_minute: 20      # per client IP address
     max_concurrent: 4         # public calls running at once, all clients together
-    max_response_bytes: 98304 # larger answers are refused with a hint to narrow the call
+    max_response_bytes: 98304 # answers are sized or cut to fit (see Limits)
     max_history_hours: 24     # longest read_history / explain_stop window
     max_history_keys: 8       # tags per read_history call
     max_list_rows: 100        # list_tags / list_alarms limit
@@ -288,7 +288,12 @@ mcp:
   bucket; the client address follows `trusted_proxy`), calls running at once
   (`max_concurrent`, a caller waits up to 3 s for a slot), history windows and
   tag counts, list lengths, answer size, a 16 KB request body and batches of at
-  most 4 messages. The server's global per-IP limiter applies as well, and
+  most 4 messages. Answers fit `max_response_bytes` (the JSON of the result):
+  `read_history` thins its series until they fit (`downsampled`, `bucket_ms`
+  and a `note` say so), and a list answer that is too long (tags, alarms, live
+  values) keeps as many leading entries as fit, with `cut_to_fit` (`field`,
+  `shown`, `total`, a note that more are available). Only an answer that
+  cannot be thinned or cut is refused with a hint to narrow the call. The server's global per-IP limiter applies as well, and
   so do the history limits of the `viewer` role (`history.roles.viewer`,
   [historian.md](historian.md#query-limits)): `read_history` shares the
   role's slots and point budget with signed-in viewers.
