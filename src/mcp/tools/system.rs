@@ -9,8 +9,9 @@ pub fn tools() -> Vec<Tool> {
         name: "server_info",
         title: "Server info",
         description: "Start here. Returns the Voltrus server version, uptime and licence tier, \
-            who you are authenticated as (username, role, whether you may call write tools) and \
-            headline counts: tags, screens, flows, configured/online devices and active alarms.",
+            who you are authenticated as (username, role, whether you may call write tools), \
+            headline counts (tags, screens, flows, configured/online devices, active alarms) and \
+            plant_notes, what the operator wrote about this plant for AI clients (areas, codes).",
         access: Access::Read,
         destructive: false,
         input_schema: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
@@ -33,7 +34,7 @@ async fn run(ctx: &Ctx) -> ToolResult {
         .iter()
         .filter(|s| s.status == DeviceStatus::Online)
         .count();
-    Ok(json!({
+    let mut out = json!({
         "name": "voltrus-scada",
         "version": env!("CARGO_PKG_VERSION"),
         "uptime_secs": state.started_at.elapsed().as_secs(),
@@ -52,5 +53,9 @@ async fn run(ctx: &Ctx) -> ToolResult {
             "devices_online": online,
             "active_alarms": active_alarms,
         },
-    }))
+    });
+    if let Some(notes) = &state.mcp_guard.config().instructions {
+        out["plant_notes"] = json!(notes);
+    }
+    Ok(out)
 }

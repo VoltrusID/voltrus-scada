@@ -115,6 +115,7 @@ saying so.
 | `list_alarms` | read | Alarms by status and priority. |
 | `acknowledge_alarm` | operate | Acknowledge an alarm, attributed to the caller. |
 | `alarm_summary` | read | Active counts by severity, shelved, last 24 h, mean acknowledge time. |
+| `explain_stop` | read | Why a machine stopped: its stops in the last `hours` (running tag 1 → 0), each with duration, the device's stop code / fault / state tags before and during, the other machines already stopped at that moment (with their codes) and the alarms around it; plus a run log (stops, downtime, running share). `query` names the machine, or `tag` gives its running tag. |
 | `list_screens` | read | Screens (dashboards). |
 | `create_screen` | write | Create an empty screen. |
 | `add_tag_to_screen` | write | Place a tag on a screen. |
@@ -239,6 +240,62 @@ that change something (a proposal counts as a call, its confirmation as a
 write). Over the limit, the call returns `isError: true` with
 "rate limit reached ... retry in N s". Refused calls do not use up the budget.
 These limits are on top of the server's global per-IP rate limiter.
+
+## Plant notes
+
+`mcp.instructions` is free text about the plant for the AI client: what the
+areas are, what a stop code or a state number means, which tags matter. It is
+added to the `initialize` instructions and returned by `server_info` (and
+`explain_stop`) as `plant_notes`, so a model can turn "stop code 31" into
+"jam". At most 4000 characters.
+
+```yaml
+mcp:
+  instructions: |
+    Line 2 is a PET bottle line: M1 filler, M2 capper, M3 labeller, M4 case packer.
+    Stop codes: 0 running, 10 starved, 20 blocked by the next machine, 31 jam, 32 out of material.
+```
+
+## Public read-only endpoint
+
+For a public demo, `mcp.public` lets anyone use `/mcp` without signing up:
+
+```yaml
+mcp:
+  public:
+    enabled: true
+    calls_per_minute: 20      # per client IP address
+    max_concurrent: 4         # public calls running at once, all clients together
+    max_response_bytes: 98304 # larger answers are refused with a hint to narrow the call
+    max_history_hours: 24     # longest read_history / explain_stop window
+    max_history_keys: 8       # tags per read_history call
+    max_list_rows: 100        # list_tags / list_alarms limit
+    # tools: [...]            # default: server_info, list_screens, list_devices, list_tags,
+                              # read_live_values, read_history, list_alarms, alarm_summary, explain_stop
+```
+
+- **Who.** A request with no credentials at all (no `X-API-Key`, no
+  `Authorization` header, no session cookie) is served as the anonymous user
+  `public` with the `viewer` role. A request with credentials is authenticated
+  as before, so a wrong key is still 401 and a real key keeps its own tools.
+- **What.** Only the tools in `tools` that read are offered and callable; a
+  write tool is never public, even when listed. Everything else, and
+  `confirm_action`, is refused with `-32003`. Viewer rules apply on top, so
+  device addresses and host names are hidden, and every public answer also has
+  its `ip`, `port`, `host`, `hostname`, `endpoint`, `url`, `broker` and
+  `*_by` (usernames) fields removed.
+- **Limits.** Tool calls per client address (`calls_per_minute`, a token
+  bucket; the client address follows `trusted_proxy`), calls running at once
+  (`max_concurrent`, a caller waits up to 3 s for a slot), history windows and
+  tag counts, list lengths, answer size, a 16 KB request body and batches of at
+  most 4 messages. The server's global per-IP limiter applies as well.
+- **Clients.** It works as a remote connector with no authentication: Claude
+  (Settings → Connectors → Add custom connector, URL only), ChatGPT (developer
+  mode connector, no authentication), `claude mcp add --transport http demo
+  https://host/mcp`, Cursor (`"url": "https://host/mcp"`).
+
+Leave it off on a real plant: anyone who can reach the URL can read every tag
+in the list. Use it on a demo or a public read-only showcase only.
 
 ## Security
 

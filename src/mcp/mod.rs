@@ -27,6 +27,7 @@
 //! and listing it in [`tools::registry`].
 
 mod protocol;
+mod public;
 pub mod tools;
 
 use axum::{
@@ -57,7 +58,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         )
         .layer(middleware::from_fn_with_state(
             state.clone(),
-            cookie_auth_middleware,
+            auth_or_public_middleware,
         ))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -66,11 +67,83 @@ pub fn router(state: AppState) -> Router<AppState> {
         .layer(middleware::from_fn_with_state(state, guard_middleware))
 }
 
+/// Username of the anonymous principal of a public endpoint (`mcp.public`).
+/// It has the `viewer` role, so the REST handlers it reaches hide what a viewer
+/// may not see (device addresses, host names).
+pub const PUBLIC_USERNAME: &str = "public";
+
+/// Largest request body a public (anonymous) caller may send.
+const PUBLIC_MAX_BODY: usize = 16 * 1024;
+
+/// Most messages in one batch from a public caller.
+const PUBLIC_MAX_BATCH: usize = 4;
+
+/// Marks a request served anonymously by `mcp.public`, with the client address
+/// its calls are counted against.
+#[derive(Clone, Debug)]
+pub struct PublicCaller {
+    pub client_ip: String,
+}
+
+/// Whether the request carries any credential the server would check: an API
+/// key (header or query), an `Authorization` header or a session cookie.
+fn has_credentials(req: &Request) -> bool {
+    let headers = req.headers();
+    if headers.contains_key("x-api-key") || headers.contains_key(header::AUTHORIZATION) {
+        return true;
+    }
+    if req
+        .uri()
+        .query()
+        .is_some_and(|q| q.split('&').any(|p| p.starts_with("api_key=")))
+    {
+        return true;
+    }
+    axum_extra::extract::CookieJar::from_headers(headers)
+        .get("voltrus_token")
+        .is_some_and(|c| !c.value().is_empty())
+}
+
+/// With `mcp.public.enabled`, a request with no credentials at all is served
+/// as the anonymous viewer [`PUBLIC_USERNAME`]; one with credentials is
+/// authenticated as everywhere else, so a wrong key is still refused.
+async fn auth_or_public_middleware(
+    State(state): State<AppState>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    if state.mcp_guard.config().public.enabled && !has_credentials(&req) {
+        let client_ip = crate::security::client_ip(&req);
+        req.extensions_mut().insert(AuthUser {
+            username: PUBLIC_USERNAME.to_string(),
+            role: "viewer".to_string(),
+        });
+        req.extensions_mut().insert(PublicCaller { client_ip });
+        return next.run(req).await;
+    }
+    cookie_auth_middleware(State(state), req, next)
+        .await
+        .into_response()
+}
+
 async fn handle_post(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
+    public: Option<Extension<PublicCaller>>,
     body: Bytes,
 ) -> Response {
+    let public = public.map(|Extension(p)| p);
+    if public.is_some() && body.len() > PUBLIC_MAX_BODY {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(protocol::error_response(
+                serde_json::Value::Null,
+                protocol::INVALID_REQUEST,
+                format!("request too large for the public endpoint (max {PUBLIC_MAX_BODY} bytes)"),
+            )),
+        )
+            .into_response();
+    }
     let message: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(e) => {
@@ -85,7 +158,21 @@ async fn handle_post(
                 .into_response();
         }
     };
-    match protocol::handle_message(&state, &user, message).await {
+    if public.is_some()
+        && let serde_json::Value::Array(items) = &message
+        && items.len() > PUBLIC_MAX_BATCH
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(protocol::error_response(
+                serde_json::Value::Null,
+                protocol::INVALID_REQUEST,
+                format!("the public endpoint takes at most {PUBLIC_MAX_BATCH} messages per batch"),
+            )),
+        )
+            .into_response();
+    }
+    match protocol::handle_message(&state, &user, public.as_ref(), message).await {
         Some(reply) => Json(reply).into_response(),
         // Notifications and client responses need no body.
         None => StatusCode::ACCEPTED.into_response(),

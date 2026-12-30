@@ -25,6 +25,7 @@ mod flows;
 mod history;
 mod project;
 mod screens;
+mod stops;
 mod system;
 mod tags;
 mod templates;
@@ -126,6 +127,7 @@ static REGISTRY: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     tools.extend(tags::tools());
     tools.extend(data::tools());
     tools.extend(alarms::tools());
+    tools.extend(stops::tools());
     tools.extend(screens::tools());
     tools.extend(flows::tools());
     tools.extend(commands::tools());

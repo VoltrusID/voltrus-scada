@@ -86,7 +86,18 @@ pub struct McpGuard {
     config: McpConfig,
     buckets: Mutex<HashMap<String, Buckets>>,
     pending: Mutex<HashMap<String, PendingCall>>,
+    /// `mcp.public`: one bucket per client address.
+    public_buckets: Mutex<HashMap<String, Bucket>>,
+    /// `mcp.public.max_concurrent`: public calls running at once.
+    public_slots: tokio::sync::Semaphore,
 }
+
+/// Client addresses whose public bucket is kept at most; past it, full
+/// buckets (idle clients) are dropped, then the oldest.
+const MAX_PUBLIC_CLIENTS: usize = 10_000;
+
+/// How long a public call waits for a free slot before it is refused.
+const PUBLIC_SLOT_WAIT: Duration = Duration::from_secs(3);
 
 impl Default for McpGuard {
     fn default() -> Self {
@@ -96,11 +107,57 @@ impl Default for McpGuard {
 
 impl McpGuard {
     pub fn new(config: McpConfig) -> Self {
+        let slots = config.public.max_concurrent.max(1);
         Self {
             config,
             buckets: Mutex::new(HashMap::new()),
             pending: Mutex::new(HashMap::new()),
+            public_buckets: Mutex::new(HashMap::new()),
+            public_slots: tokio::sync::Semaphore::new(slots),
         }
+    }
+
+    /// Take one public tool call from the client address's bucket
+    /// (`mcp.public.calls_per_minute`), or say how many seconds to wait.
+    pub fn check_public_rate(&self, client: &str) -> Result<(), u64> {
+        let limit = self.config.public.calls_per_minute.max(1);
+        let now = Instant::now();
+        let mut map = self
+            .public_buckets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MAX_PUBLIC_CLIENTS && !map.contains_key(client) {
+            map.retain(|_, b| {
+                b.refill(limit, now);
+                b.tokens < f64::from(limit)
+            });
+            if map.len() >= MAX_PUBLIC_CLIENTS
+                && let Some(oldest) = map
+                    .iter()
+                    .min_by_key(|(_, b)| b.last)
+                    .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest);
+            }
+        }
+        let b = map
+            .entry(client.to_string())
+            .or_insert_with(|| Bucket::full(limit, now));
+        b.refill(limit, now);
+        if b.tokens < 1.0 {
+            return Err(b.wait_secs(limit));
+        }
+        b.tokens -= 1.0;
+        Ok(())
+    }
+
+    /// A slot to run one public call in, waiting a few seconds for one to
+    /// free up. `None`: the public endpoint is busy.
+    pub async fn public_slot(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        tokio::time::timeout(PUBLIC_SLOT_WAIT, self.public_slots.acquire())
+            .await
+            .ok()?
+            .ok()
     }
 
     pub fn config(&self) -> &McpConfig {
@@ -210,6 +267,41 @@ mod tests {
             writes_per_minute: writes,
             ..McpConfig::default()
         })
+    }
+
+    #[test]
+    fn public_calls_are_limited_per_client_address() {
+        let g = McpGuard::new(McpConfig {
+            public: crate::models::McpPublicConfig {
+                enabled: true,
+                calls_per_minute: 3,
+                ..Default::default()
+            },
+            ..McpConfig::default()
+        });
+        for _ in 0..3 {
+            assert!(g.check_public_rate("198.51.100.1").is_ok());
+        }
+        assert!(g.check_public_rate("198.51.100.1").unwrap_err() >= 1);
+        assert!(g.check_public_rate("198.51.100.2").is_ok());
+    }
+
+    #[tokio::test]
+    async fn public_slots_cap_concurrent_calls() {
+        let g = McpGuard::new(McpConfig {
+            public: crate::models::McpPublicConfig {
+                enabled: true,
+                max_concurrent: 1,
+                ..Default::default()
+            },
+            ..McpConfig::default()
+        });
+        let held = g.public_slot().await;
+        assert!(held.is_some());
+        tokio::time::pause();
+        assert!(g.public_slot().await.is_none());
+        drop(held);
+        assert!(g.public_slot().await.is_some());
     }
 
     #[test]

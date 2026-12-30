@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 
+use super::PublicCaller;
 use super::tools::{self, Access, Ctx};
 use crate::api::{AppState, AuthUser, role_allows_configuration, role_allows_operation};
 
@@ -28,17 +29,57 @@ read_live_values gives current values, read_history gives trends. write_tag queu
 Device templates describe known hardware (registers or objects): list_device_templates finds one, instantiate_device_template creates the device. \
 import_catalog_template and the project_* tools (YAML export, import plan, apply) are limited to a signed-in admin; API and integration keys are refused.";
 
+const PUBLIC_INSTRUCTIONS: &str = "Voltrus SCADA, public read-only demo. \
+You are connected anonymously to a live demo plant: read tools only, nothing can be written, acknowledged or changed. \
+Start with server_info (it carries plant_notes), then list_screens (the plant's areas) and list_tags with `screen` to find tag keys. \
+read_live_values gives current values and status against limits, read_history gives trends (bounded windows), \
+list_alarms and alarm_summary give alarms, and explain_stop answers \"why did X stop?\" with the stop, the stop code, \
+what other machines did and the alarms around it. Calls are rate limited per client address and answers are size limited: \
+ask for fewer tags or a shorter window if a call is refused.";
+
+/// Instructions for `initialize`: the server's own, then the plant notes of
+/// `mcp.instructions`.
+fn instructions(state: &AppState, public: bool) -> String {
+    let base = if public {
+        PUBLIC_INSTRUCTIONS
+    } else {
+        INSTRUCTIONS
+    };
+    match &state.mcp_guard.config().instructions {
+        Some(notes) => format!("{base}\n\nAbout this plant:\n{notes}"),
+        None => base.to_string(),
+    }
+}
+
+/// Whether a public caller may use `tool`: listed in `mcp.public.tools` and
+/// read-only (a write tool is never public, whatever the list says).
+pub(super) fn public_allows(state: &AppState, tool: &tools::Tool) -> bool {
+    tool.access == Access::Read
+        && state
+            .mcp_guard
+            .config()
+            .public
+            .tools
+            .iter()
+            .any(|t| t == tool.name)
+}
+
 pub fn error_response(id: Value, code: i64, message: impl Into<String>) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message.into()}})
 }
 
-fn result_response(id: Value, result: Value) -> Value {
+pub(super) fn result_response(id: Value, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
 
 /// Handle one HTTP body: a single message, or a batch (revision 2025-03-26
 /// allows them). `None` means nothing to send back (notification or response).
-pub async fn handle_message(state: &AppState, user: &AuthUser, message: Value) -> Option<Value> {
+pub async fn handle_message(
+    state: &AppState,
+    user: &AuthUser,
+    public: Option<&PublicCaller>,
+    message: Value,
+) -> Option<Value> {
     match message {
         Value::Array(items) => {
             if items.is_empty() {
@@ -46,17 +87,22 @@ pub async fn handle_message(state: &AppState, user: &AuthUser, message: Value) -
             }
             let mut replies = Vec::new();
             for item in items {
-                if let Some(reply) = handle_single(state, user, item).await {
+                if let Some(reply) = handle_single(state, user, public, item).await {
                     replies.push(reply);
                 }
             }
             (!replies.is_empty()).then_some(Value::Array(replies))
         }
-        single => handle_single(state, user, single).await,
+        single => handle_single(state, user, public, single).await,
     }
 }
 
-async fn handle_single(state: &AppState, user: &AuthUser, message: Value) -> Option<Value> {
+async fn handle_single(
+    state: &AppState,
+    user: &AuthUser,
+    public: Option<&PublicCaller>,
+    message: Value,
+) -> Option<Value> {
     let Some(obj) = message.as_object() else {
         return Some(error_response(
             Value::Null,
@@ -98,15 +144,21 @@ async fn handle_single(state: &AppState, user: &AuthUser, message: Value) -> Opt
     }
 
     Some(match method {
-        "initialize" => result_response(id, initialize(&params)),
+        "initialize" => result_response(
+            id,
+            initialize(&params, instructions(state, public.is_some())),
+        ),
         "ping" => result_response(id, json!({})),
-        "tools/list" => result_response(id, tools_list(state).await),
-        "tools/call" => tools_call(state, user, id, params).await,
+        "tools/list" => result_response(id, tools_list(state, public.is_some()).await),
+        "tools/call" => match public {
+            Some(caller) => super::public::tools_call(state, user, caller, id, params).await,
+            None => tools_call(state, user, id, params).await,
+        },
         other => error_response(id, METHOD_NOT_FOUND, format!("method not found: {other}")),
     })
 }
 
-fn initialize(params: &Value) -> Value {
+fn initialize(params: &Value, instructions: String) -> Value {
     let requested = params.get("protocolVersion").and_then(Value::as_str);
     let version = requested
         .filter(|v| SUPPORTED_VERSIONS.contains(v))
@@ -119,21 +171,23 @@ fn initialize(params: &Value) -> Value {
             "title": "Voltrus SCADA",
             "version": env!("CARGO_PKG_VERSION"),
         },
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions,
     })
 }
 
 /// Name of the tool that executes a proposed write.
 pub const CONFIRM_TOOL: &str = "confirm_action";
 
-async fn tools_list(state: &AppState) -> Value {
-    let read_only_mode = crate::api::settings::mcp_read_only(state).await;
+async fn tools_list(state: &AppState, public: bool) -> Value {
+    // A public endpoint offers its read tools only, and nothing to confirm.
+    let read_only_mode = public || crate::api::settings::mcp_read_only(state).await;
     let guard = &state.mcp_guard;
     let mut list: Vec<Value> = tools::registry()
         .iter()
         // In read-only mode the write tools are not offered at all, so a model
         // does not plan around them.
         .filter(|tool| !read_only_mode || tool.access.read_only())
+        .filter(|tool| !public || public_allows(state, tool))
         .map(|tool| {
             let read_only = tool.access.read_only();
             let mut schema = (tool.input_schema)();
@@ -266,7 +320,7 @@ fn authorize(
 }
 
 /// A refusal the model can read and act on, as a tool result.
-fn tool_error(id: Value, text: impl Into<String>) -> Value {
+pub(super) fn tool_error(id: Value, text: impl Into<String>) -> Value {
     result_response(
         id,
         json!({"content": [{"type": "text", "text": text.into()}], "isError": true}),
@@ -453,7 +507,7 @@ async fn propose(
     )
 }
 
-async fn execute(
+pub(super) async fn execute(
     state: &AppState,
     user: &AuthUser,
     id: Value,

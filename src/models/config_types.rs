@@ -170,6 +170,72 @@ pub struct McpConfig {
     /// Of those, calls that change something (0 = unlimited).
     #[serde(default = "default_mcp_writes_per_minute")]
     pub writes_per_minute: u32,
+    /// Notes for AI clients about this plant (what the areas are, what a stop
+    /// code means, which tags matter). Added to the `initialize` instructions
+    /// and returned by `server_info` as `plant_notes`. At most 4000 characters.
+    #[serde(default)]
+    pub instructions: Option<String>,
+    /// Anonymous read-only access for a public demo (`mcp.public`). Off by default.
+    #[serde(default)]
+    pub public: McpPublicConfig,
+}
+
+/// Longest accepted `mcp.instructions`.
+pub const MCP_INSTRUCTIONS_MAX_CHARS: usize = 4000;
+
+/// `mcp.public`: lets a request with no credentials use the MCP endpoint as an
+/// anonymous viewer, for a public demo. Only the tools in `tools` are offered,
+/// every one of them read-only, and calls are limited per client address, in
+/// number running at once, in history window and in answer size.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct McpPublicConfig {
+    pub enabled: bool,
+    /// Tool calls per minute per client IP address.
+    pub calls_per_minute: u32,
+    /// Public tool calls running at once, all clients together.
+    pub max_concurrent: usize,
+    /// Largest answer (the JSON text of one tool result) in bytes.
+    pub max_response_bytes: usize,
+    /// Longest history window in hours (read_history, explain_stop).
+    pub max_history_hours: u32,
+    /// Most tags in one read_history call.
+    pub max_history_keys: usize,
+    /// Most rows a list tool returns (list_tags, list_alarms).
+    pub max_list_rows: u32,
+    /// The tools offered. Write tools are never offered, even when listed.
+    pub tools: Vec<String>,
+}
+
+/// Tools a public endpoint offers when `mcp.public.tools` is not set.
+pub const MCP_PUBLIC_DEFAULT_TOOLS: &[&str] = &[
+    "server_info",
+    "list_screens",
+    "list_devices",
+    "list_tags",
+    "read_live_values",
+    "read_history",
+    "list_alarms",
+    "alarm_summary",
+    "explain_stop",
+];
+
+impl Default for McpPublicConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            calls_per_minute: 20,
+            max_concurrent: 4,
+            max_response_bytes: 96 * 1024,
+            max_history_hours: 24,
+            max_history_keys: 8,
+            max_list_rows: 100,
+            tools: MCP_PUBLIC_DEFAULT_TOOLS
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }
+    }
 }
 
 fn default_mcp_confirmation_ttl() -> u64 {
@@ -190,6 +256,8 @@ impl Default for McpConfig {
             confirmation_ttl_secs: default_mcp_confirmation_ttl(),
             calls_per_minute: default_mcp_calls_per_minute(),
             writes_per_minute: default_mcp_writes_per_minute(),
+            instructions: None,
+            public: McpPublicConfig::default(),
         }
     }
 }

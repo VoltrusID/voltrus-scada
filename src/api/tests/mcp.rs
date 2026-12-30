@@ -37,6 +37,7 @@ const READ_TOOLS: &[&str] = &[
     "read_history",
     "list_alarms",
     "alarm_summary",
+    "explain_stop",
     "list_screens",
     "list_flows",
     "flow_node_types",
@@ -2767,4 +2768,285 @@ async fn get_device_traffic_is_for_operating_roles() {
     )
     .await;
     assert!(err.contains("no Modbus device"), "{err}");
+}
+
+// ── mcp.public: anonymous read-only access for a public demo ──
+
+fn public_config() -> crate::models::McpConfig {
+    crate::models::McpConfig {
+        instructions: Some("Stop code 31 = jam, 20 = blocked by the next machine.".into()),
+        public: crate::models::McpPublicConfig {
+            enabled: true,
+            ..Default::default()
+        },
+        ..unlimited()
+    }
+}
+
+#[tokio::test]
+async fn mcp_public_serves_anonymous_callers_with_read_tools_only() {
+    let f = guarded_fixture(public_config()).await;
+
+    let (status, resp) = rpc(
+        &f.app,
+        Auth::None,
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{resp}");
+    let instructions = resp["result"]["instructions"].as_str().unwrap();
+    assert!(
+        instructions.contains("public read-only demo"),
+        "{instructions}"
+    );
+    assert!(
+        instructions.contains("Stop code 31 = jam"),
+        "{instructions}"
+    );
+
+    let (_, resp) = rpc(&f.app, Auth::None, "tools/list", json!({})).await;
+    let mut names: Vec<&str> = resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    let mut expected = crate::models::MCP_PUBLIC_DEFAULT_TOOLS.to_vec();
+    expected.sort_unstable();
+    assert_eq!(names, expected);
+    for t in resp["result"]["tools"].as_array().unwrap() {
+        assert_eq!(t["annotations"]["readOnlyHint"], true, "{t}");
+    }
+
+    let info = ok(&f.app, Auth::None, "server_info", json!({})).await;
+    assert_eq!(info["caller"]["role"], "viewer");
+    assert_eq!(info["caller"]["username"], "public");
+    assert_eq!(info["caller"]["can_write"], false);
+    assert!(info["plant_notes"].as_str().unwrap().contains("blocked"));
+
+    // Every tool that changes something, the admin tools and confirm_action
+    // are refused, as are read tools outside the list.
+    for tool in WRITE_TOOLS.iter().chain(ADMIN_TOOLS).chain(&[
+        "confirm_action",
+        "list_flows",
+        "get_device_traffic",
+        "list_changes",
+    ]) {
+        let (status, resp) = rpc(
+            &f.app,
+            Auth::None,
+            "tools/call",
+            json!({"name": tool, "arguments": {}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(resp["error"]["code"], -32003, "{tool}: {resp}");
+    }
+
+    // A credential that is wrong is still refused: public is for no credentials.
+    let (status, _) = rpc(&f.app, Auth::Bearer("not-a-key"), "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = rpc(&f.app, Auth::XApiKey("not-a-key"), "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // A real key keeps its own tools.
+    let (_, resp) = rpc(
+        &f.app,
+        Auth::Bearer(&f.integration_key),
+        "tools/list",
+        json!({}),
+    )
+    .await;
+    assert!(resp["result"]["tools"].as_array().unwrap().len() > expected.len());
+
+    // Bounds: a week of history and too many tags are refused.
+    let e = tool_err(
+        &f.app,
+        Auth::None,
+        "read_history",
+        json!({"keys": ["a"], "range": "7d"}),
+    )
+    .await;
+    assert!(e.contains("at most 24 h"), "{e}");
+    let e = tool_err(
+        &f.app,
+        Auth::None,
+        "read_history",
+        json!({"keys": ["a", "b", "c", "d", "e", "f", "g", "h", "i"]}),
+    )
+    .await;
+    assert!(e.contains("at most 8 tags"), "{e}");
+
+    // Batches are short and bodies small.
+    let batch: Vec<Value> = (0..5)
+        .map(|i| json!({"jsonrpc": "2.0", "id": i, "method": "ping"}))
+        .collect();
+    let (status, _, _) = post_raw(
+        &f.app,
+        Auth::None,
+        &[],
+        Some("application/json"),
+        Value::Array(batch).to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let big =
+        json!({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"pad": "x".repeat(20_000)}});
+    let (status, _, _) = post_raw(
+        &f.app,
+        Auth::None,
+        &[],
+        Some("application/json"),
+        big.to_string(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn mcp_without_public_still_wants_credentials() {
+    let f = guarded_fixture(unlimited()).await;
+    let (status, _) = rpc(&f.app, Auth::None, "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn mcp_public_calls_are_rate_limited_per_client() {
+    let mut config = public_config();
+    config.public.calls_per_minute = 2;
+    let f = guarded_fixture(config).await;
+    ok(&f.app, Auth::None, "alarm_summary", json!({})).await;
+    ok(&f.app, Auth::None, "alarm_summary", json!({})).await;
+    let e = tool_err(&f.app, Auth::None, "alarm_summary", json!({})).await;
+    assert!(e.contains("rate limit"), "{e}");
+}
+
+#[tokio::test]
+async fn mcp_public_refuses_answers_over_the_size_limit() {
+    let mut config = public_config();
+    config.public.max_response_bytes = 4096;
+    let f = guarded_fixture(config).await;
+    for i in 0..40 {
+        ok(
+            &f.app,
+            Auth::Bearer(&f.integration_key),
+            "create_tag",
+            json!({"key": format!("padding_tag_number_{i}"), "name": format!("A tag with a fairly long name {i}")}),
+        )
+        .await;
+    }
+    let e = tool_err(&f.app, Auth::None, "list_tags", json!({})).await;
+    assert!(e.contains("over the public endpoint"), "{e}");
+    ok(&f.app, Auth::None, "list_tags", json!({"limit": 2})).await;
+}
+
+#[tokio::test]
+async fn mcp_explain_stop_names_the_stop_its_code_and_the_machine_before_it() {
+    let f = guarded_fixture(public_config()).await;
+    for (key, name) in [
+        ("m1_run", "M1 Filler Running"),
+        ("m1_code", "M1 Filler Stop Code"),
+        ("m1_speed", "M1 Filler Speed"),
+    ] {
+        ok(
+            &f.app,
+            Auth::Bearer(&f.integration_key),
+            "create_tag",
+            json!({"key": key, "name": name, "source_type": "modbus", "device_id": "filler"}),
+        )
+        .await;
+    }
+    for (key, name) in [
+        ("m2_run", "M2 Capper Running"),
+        ("m2_code", "M2 Capper Stop Code"),
+    ] {
+        ok(
+            &f.app,
+            Auth::Bearer(&f.integration_key),
+            "create_tag",
+            json!({"key": key, "name": name, "source_type": "modbus", "device_id": "capper"}),
+        )
+        .await;
+    }
+    // Every 5 s for 10 min. The capper jams (code 31) at -300 s, the filler is
+    // blocked (code 20) from -280 s; both restart at -200 s.
+    let now = crate::timeutil::now_secs();
+    let mut rows = Vec::new();
+    for t in (now - 600..now).step_by(5) {
+        let capper_down = (now - 300..now - 200).contains(&t);
+        let filler_down = (now - 280..now - 200).contains(&t);
+        let b = |x: bool| if x { 1.0 } else { 0.0 };
+        rows.push((
+            "capper".to_string(),
+            t,
+            "m2_run".to_string(),
+            b(!capper_down),
+        ));
+        rows.push((
+            "capper".to_string(),
+            t,
+            "m2_code".to_string(),
+            if capper_down { 31.0 } else { 0.0 },
+        ));
+        rows.push((
+            "filler".to_string(),
+            t,
+            "m1_run".to_string(),
+            b(!filler_down),
+        ));
+        rows.push((
+            "filler".to_string(),
+            t,
+            "m1_code".to_string(),
+            if filler_down { 20.0 } else { 0.0 },
+        ));
+        rows.push((
+            "filler".to_string(),
+            t,
+            "m1_speed".to_string(),
+            if filler_down { 0.0 } else { 280.0 },
+        ));
+    }
+    f.storage.insert_batch(&rows).await.unwrap();
+
+    let out = ok(
+        &f.app,
+        Auth::None,
+        "explain_stop",
+        json!({"query": "filler", "hours": 1}),
+    )
+    .await;
+    assert_eq!(out["machine"]["running_tag"], "m1_run", "{out}");
+    assert_eq!(out["run_log"]["stops"], 1, "{out}");
+    let stop = &out["stops"][0];
+    assert_eq!(stop["duration_secs"], 80, "{stop}");
+    assert_eq!(stop["ongoing"], false);
+    let code = stop["reason_tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "m1_code")
+        .unwrap();
+    assert_eq!(code["before"], 0.0);
+    assert_eq!(code["during"], 20.0);
+    let capper = &stop["other_machines_stopped"][0];
+    assert_eq!(capper["name"], "M2 Capper Running", "{stop}");
+    assert_eq!(capper["stopped_secs_before"], 25, "{stop}");
+    assert_eq!(capper["code_at_stop"]["value"], 31.0, "{stop}");
+    let summary = out["summary"].as_str().unwrap();
+    assert!(
+        summary.contains("M2 Capper") && summary.contains("code 31"),
+        "{summary}"
+    );
+    assert!(out["plant_notes"].as_str().unwrap().contains("jam"));
+
+    let e = tool_err(
+        &f.app,
+        Auth::None,
+        "explain_stop",
+        json!({"query": "nothing-like-this"}),
+    )
+    .await;
+    assert!(e.contains("M1 Filler Running"), "{e}");
 }
