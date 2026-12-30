@@ -388,7 +388,7 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
                             .find(|p| p.value > 0.5)
                             .map(|p| p.timestamp);
                         let since_secs = since.map(|t| at - t);
-                        if since_secs.is_some_and(|s| s > LOOKBACK_SECS) {
+                        if since_secs.is_none_or(|s| s > LOOKBACK_SECS) {
                             continue;
                         }
                         let code = other_reasons.get(&o.key).and_then(|r| {
