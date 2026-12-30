@@ -2969,6 +2969,42 @@ async fn mcp_explain_stop_names_the_stop_its_code_and_the_machine_before_it() {
         )
         .await;
     }
+    // An unrelated pump in another area, with a trip tag, stopped at the same time.
+    for (key, name) in [("p9_run", "Pump P-9 Running"), ("p8_trip", "Pump P-8 Trip")] {
+        ok(
+            &f.app,
+            Auth::Bearer(&f.integration_key),
+            "create_tag",
+            json!({"key": key, "name": name, "source_type": "modbus", "device_id": "pumps"}),
+        )
+        .await;
+    }
+    // The line screen holds the two machines, not the pump.
+    ok(
+        &f.app,
+        Auth::Bearer(&f.integration_key),
+        "create_screen",
+        json!({"name": "Line"}),
+    )
+    .await;
+    let tags = ok(
+        &f.app,
+        Auth::Bearer(&f.integration_key),
+        "list_tags",
+        json!({}),
+    )
+    .await;
+    for t in tags["tags"].as_array().unwrap() {
+        if t["key"].as_str().unwrap().starts_with('m') {
+            ok(
+                &f.app,
+                Auth::Bearer(&f.integration_key),
+                "add_tag_to_screen",
+                json!({"screen_id": "line", "tag_id": t["id"]}),
+            )
+            .await;
+        }
+    }
     // Every 5 s for 10 min. The capper jams (code 31) at -300 s, the filler is
     // blocked (code 20) from -280 s; both restart at -200 s.
     let now = crate::timeutil::now_secs();
@@ -3002,6 +3038,13 @@ async fn mcp_explain_stop_names_the_stop_its_code_and_the_machine_before_it() {
             if filler_down { 20.0 } else { 0.0 },
         ));
         rows.push((
+            "pumps".to_string(),
+            t,
+            "p9_run".to_string(),
+            b(!capper_down),
+        ));
+        rows.push(("pumps".to_string(), t, "p8_trip".to_string(), 1.0));
+        rows.push((
             "filler".to_string(),
             t,
             "m1_speed".to_string(),
@@ -3031,7 +3074,14 @@ async fn mcp_explain_stop_names_the_stop_its_code_and_the_machine_before_it() {
     assert_eq!(code["before"], 0.0);
     assert_eq!(code["during"], 20.0);
     let capper = &stop["other_machines_stopped"][0];
-    assert_eq!(capper["name"], "M2 Capper Running", "{stop}");
+    assert_eq!(capper["name"], "M2 Capper", "{stop}");
+    // Only the line's machines: the pump on no shared screen is left out.
+    assert_eq!(
+        stop["other_machines_stopped"].as_array().unwrap().len(),
+        1,
+        "{stop}"
+    );
+    assert_eq!(out["machine"]["name"], "M1 Filler");
     assert_eq!(capper["stopped_secs_before"], 25, "{stop}");
     assert_eq!(capper["code_at_stop"]["value"], 31.0, "{stop}");
     let summary = out["summary"].as_str().unwrap();

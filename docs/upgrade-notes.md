@@ -4,6 +4,15 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.76.1
+
+Nothing to do. `explain_stop` names the machine without "Running", lists as
+"already stopped" only the machines on the same screens as the one asked
+about (its line or area; every machine when it is on no screen), reads
+another machine's stop code only from its own tags, says when a machine was
+stopped for the whole window, and keeps older stops' alarms to the machine's
+own, so answers stay small.
+
 ## v0.76.0
 
 Nothing to do when upgrading. New, all optional and off unless configured:

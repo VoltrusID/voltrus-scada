@@ -77,6 +77,33 @@ fn is_reason_tag(ds: &DataSource) -> bool {
     .any(|w| name.contains(w))
 }
 
+/// The machine's name: the running tag's name without "Running" / "Run".
+fn machine_name(ds: &DataSource) -> String {
+    machine_label(&ds.name)
+}
+
+fn machine_label(name: &str) -> String {
+    let name = name.trim();
+    for suffix in [" Running", " running", " Run", " run"] {
+        if let Some(base) = name.strip_suffix(suffix) {
+            return base.trim().to_string();
+        }
+    }
+    name.to_string()
+}
+
+/// Whether `reason` names the same machine as the running tag `run`: the
+/// machine name ("M2 Capper") starts the reason tag's name ("M2 Capper Stop
+/// Code"). Keeps a pump's trip tag from being read as another pump's code.
+fn same_machine(run: &DataSource, reason: &DataSource) -> bool {
+    names_same_machine(&run.name, &reason.name)
+}
+
+fn names_same_machine(run: &str, reason: &str) -> bool {
+    let machine = machine_label(run).to_lowercase();
+    !machine.is_empty() && reason.to_lowercase().starts_with(&machine)
+}
+
 fn matches(ds: &DataSource, query: &str) -> bool {
     ds.name.to_lowercase().contains(query) || ds.key.to_lowercase().contains(query)
 }
@@ -257,7 +284,7 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
         let newest: Vec<Stop> = all_stops.iter().rev().take(wanted_stops).copied().collect();
 
         let mut out = json!({
-            "machine": {"name": target.name, "running_tag": target.key, "device_id": target.device_id},
+            "machine": {"name": machine_name(target), "running_tag": target.key, "device_id": target.device_id},
             "window": {"hours": hours, "from": iso(start), "to": iso(now)},
             "running_now": run_points.last().is_some_and(|p| p.value > 0.5),
             "run_log": {
@@ -275,7 +302,7 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
         if newest.is_empty() {
             out["summary"] = json!(format!(
                 "{} did not stop in the last {hours} h.",
-                target.name
+                machine_name(target)
             ));
             out["stops"] = json!([]);
             return Ok(out);
@@ -306,9 +333,19 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
         )
         .await?;
 
+        // The other machines: those on the target's screens (its line or area)
+        // when it is on any, otherwise every machine with a running tag.
+        let mut area: Vec<i64> = Vec::new();
+        for screen in state.storage.list_devices().await? {
+            let on_screen = state.storage.list_data_sources(Some(&screen.id)).await?;
+            if on_screen.iter().any(|s| s.id == target.id) {
+                area.extend(on_screen.iter().map(|s| s.id));
+            }
+        }
         let others: Vec<DataSource> = running_tags
             .iter()
             .filter(|s| s.key != target.key && s.device_id != target.device_id)
+            .filter(|s| area.is_empty() || area.contains(&s.id))
             .take(MAX_OTHER_MACHINES)
             .map(|s| (*s).clone())
             .collect();
@@ -318,14 +355,14 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
             if let Some(r) = sources
                 .iter()
                 .find(|s| {
-                    !o.device_id.is_empty()
-                        && s.device_id == o.device_id
+                    s.device_id == o.device_id
+                        && same_machine(o, s)
                         && is_reason_tag(s)
                         && s.name.to_lowercase().contains("code")
                 })
                 .or_else(|| {
                     sources.iter().find(|s| {
-                        !o.device_id.is_empty() && s.device_id == o.device_id && is_reason_tag(s)
+                        s.device_id == o.device_id && same_machine(o, s) && is_reason_tag(s)
                     })
                 })
             {
@@ -396,7 +433,7 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
                                 .map(|v| json!({"tag": r.name, "value": v}))
                         });
                         stopped_others.push(json!({
-                            "name": o.name,
+                            "name": machine_name(o),
                             "running_tag": o.key,
                             "stopped_secs_before": since_secs,
                             "code_at_stop": code,
@@ -409,6 +446,8 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
             let related_alarms: Vec<Value> = alarms
                 .iter()
                 .filter(|a| a.triggered_at >= at - ALARM_LEAD_SECS && a.triggered_at <= end)
+                // Older stops keep the machine's own alarms only, to stay small.
+                .filter(|a| n == 0 || device_keys.contains(&a.source_key.as_str()))
                 .map(|a| {
                     json!({
                         "name": a.source_name,
@@ -446,17 +485,25 @@ fn explain_stop(ctx: &Ctx, args: Value) -> ToolFuture<'_> {
 
         // One sentence for the newest stop.
         let latest = &stops_out[0];
-        let mut summary = format!(
-            "{} last stopped at {} {} ({} s).",
-            target.name,
-            latest["stopped_at"].as_str().unwrap_or(""),
-            if latest["ongoing"] == json!(true) {
-                "and is still stopped"
+        let name = machine_name(target);
+        let mut summary =
+            if latest["started_before_window"] == json!(true) && latest["ongoing"] == json!(true) {
+                format!(
+                    "{name} was stopped for the whole window (since before {}).",
+                    latest["stopped_at"].as_str().unwrap_or("")
+                )
             } else {
-                "and restarted"
-            },
-            latest["duration_secs"]
-        );
+                format!(
+                    "{name} last stopped at {} {} ({} s).",
+                    latest["stopped_at"].as_str().unwrap_or(""),
+                    if latest["ongoing"] == json!(true) {
+                        "and is still stopped"
+                    } else {
+                        "and restarted"
+                    },
+                    latest["duration_secs"]
+                )
+            };
         let codes: Vec<String> = latest["reason_tags"]
             .as_array()
             .into_iter()
@@ -541,6 +588,20 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn machine_names_and_their_own_reason_tags() {
+        assert_eq!(machine_label("M2 Capper Running"), "M2 Capper");
+        assert_eq!(machine_label("Intake Pump P-101B"), "Intake Pump P-101B");
+        assert!(names_same_machine(
+            "M2 Capper Running",
+            "M2 Capper Stop Code"
+        ));
+        assert!(!names_same_machine(
+            "Sludge Pump P-204",
+            "Intake Pump P-101B Trip"
+        ));
     }
 
     #[test]
