@@ -135,8 +135,15 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
+      # Zig 0.15.2, pinned: zig links its own libc into musl targets, and from
+      # 0.16 its malloc is Zig's SmpAllocator, which keeps every freed block
+      # for reuse and never hands memory back. A server built with it grew from
+      # 30 to 140 MB of RSS in a day on the public demo; with 0.15.2 (musl's
+      # mallocng) it stays at about 22 MB. Check memory before moving this.
       - uses: mlugg/setup-zig@v2
         if: matrix.zigbuild
+        with:
+          version: 0.15.2
 
       - uses: taiki-e/install-action@v2
         if: matrix.zigbuild

@@ -85,15 +85,9 @@ pub async fn get_history(
     )
     .await?;
 
-    let mut data_source_summaries: Vec<DataSourceSummary> = Vec::new();
-    let mut data_map = serde_json::Map::new();
-
+    let mut data_source_summaries: Vec<DataSourceSummary> = Vec::with_capacity(data_sources.len());
+    let mut data = SeriesMap::new();
     for (data_source, tag) in data_sources.iter().zip(series) {
-        let history::TagSeries {
-            points,
-            band,
-            downsampled,
-        } = tag;
         let series_key = if keyed_by_id {
             data_source.id.to_string()
         } else {
@@ -110,55 +104,126 @@ pub async fn get_history(
             decimals: data_source.decimals,
             source_type: data_source.source_type.clone(),
         });
-
-        // Convert points to compact format
-        if points.is_empty() {
-            let mut sensor_data = serde_json::Map::new();
-            sensor_data.insert("values".into(), json!(Vec::<f64>::new()));
-            sensor_data.insert("times".into(), json!(Vec::<i64>::new()));
-            if agg == "minmax" {
-                sensor_data.insert("min".into(), json!(Vec::<f64>::new()));
-                sensor_data.insert("max".into(), json!(Vec::<f64>::new()));
-            }
-            sensor_data.insert("start".into(), json!(start * 1000));
-            sensor_data.insert("interval".into(), json!(interval_ms));
-            sensor_data.insert("count".into(), json!(0));
-            data_map.insert(series_key.clone(), json!(sensor_data));
-        } else {
-            let values: Vec<f64> = points.iter().map(|p| p.value).collect();
-            let first_ts = points[0].timestamp;
-            let last_ts = points[points.len() - 1].timestamp;
-            let calc_interval = if points.len() > 1 {
-                ((last_ts - first_ts) * 1000 / (points.len() as i64 - 1).max(1)) as u64
-            } else {
-                interval_ms
-            };
-            let mut sensor_data = serde_json::Map::new();
-            sensor_data.insert("values".into(), json!(values));
-            let times: Vec<i64> = points.iter().map(|p| p.timestamp * 1000).collect();
-            sensor_data.insert("times".into(), json!(times));
-            if let Some((lo, hi)) = &band {
-                sensor_data.insert("min".into(), json!(lo));
-                sensor_data.insert("max".into(), json!(hi));
-            }
-            sensor_data.insert("start".into(), json!(first_ts * 1000));
-            sensor_data.insert("interval".into(), json!(calc_interval));
-            sensor_data.insert("count".into(), json!(points.len()));
-            if downsampled {
-                // Some samples of the window are not in `values`: the answer was
-                // thinned to the point cap, evenly over the whole window.
-                sensor_data.insert("downsampled".into(), json!(true));
-            }
-            data_map.insert(series_key.clone(), json!(sensor_data));
-        }
+        data.insert(
+            series_key,
+            CompactSeries::new(tag, agg == "minmax", start, interval_ms),
+        );
     }
 
-    Ok(Json(HistoryResponse {
+    // Serialized straight from the points: building a `serde_json::Value` of
+    // every value first took about 30 bytes per number on top of the points and
+    // the JSON text, so one trend of every tag over a day (93 MB of JSON with
+    // `detail=full`) raised the process to 370 MB for a moment.
+    Ok(Json(HistoryBody {
         sensors: data_source_summaries,
-        data: serde_json::Value::Object(data_map),
+        data,
         range: range_str.to_string(),
         interval: interval_ms,
     }))
+}
+
+/// The body of `GET /api/v1/history`, the shape `HistoryResponse` documents.
+#[derive(serde::Serialize)]
+struct HistoryBody {
+    sensors: Vec<DataSourceSummary>,
+    data: SeriesMap,
+    range: String,
+    interval: u64,
+}
+
+/// The `data` object: series by key, sorted as a `serde_json::Map` sorts them.
+/// A key that comes again replaces the earlier series.
+type SeriesMap = std::collections::BTreeMap<String, CompactSeries>;
+
+/// One tag's series in the compact format: `values`, `times` (Unix ms), `min`
+/// and `max` with `agg=minmax`, `start`, `interval`, `count` and
+/// `downsampled` when samples were left out.
+struct CompactSeries {
+    tag: history::TagSeries,
+    /// `min` and `max` are answered (empty when the band is missing).
+    minmax: bool,
+    start_ms: i64,
+    interval_ms: u64,
+}
+
+impl CompactSeries {
+    fn new(tag: history::TagSeries, minmax: bool, start: i64, interval_ms: u64) -> Self {
+        let points = &tag.points;
+        let (start_ms, interval_ms) = match (points.first(), points.last()) {
+            (Some(first), Some(last)) => {
+                let interval = if points.len() > 1 {
+                    ((last.timestamp - first.timestamp) * 1000 / (points.len() as i64 - 1).max(1))
+                        as u64
+                } else {
+                    interval_ms
+                };
+                (first.timestamp * 1000, interval)
+            }
+            _ => (start * 1000, interval_ms),
+        };
+        Self {
+            tag,
+            minmax,
+            start_ms,
+            interval_ms,
+        }
+    }
+}
+
+/// A sequence serialized from an iterator, without collecting it first.
+struct SeqOf<F>(F);
+
+impl<F, I, T> serde::Serialize for SeqOf<F>
+where
+    F: Fn() -> I,
+    I: ExactSizeIterator<Item = T>,
+    T: serde::Serialize,
+{
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let items = (self.0)();
+        let mut seq = serializer.serialize_seq(Some(items.len()))?;
+        for item in items {
+            seq.serialize_element(&item)?;
+        }
+        seq.end()
+    }
+}
+
+impl serde::Serialize for CompactSeries {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let points = &self.tag.points;
+        // Keys in the order a `serde_json::Map` sorts them, as before 0.76.2.
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("count", &points.len())?;
+        if self.tag.downsampled && !points.is_empty() {
+            // Some samples of the window are not in `values`: the answer was
+            // thinned to the point cap, evenly over the whole window.
+            map.serialize_entry("downsampled", &true)?;
+        }
+        map.serialize_entry("interval", &self.interval_ms)?;
+        // An empty series has no band; `agg=minmax` still answers both arrays.
+        let empty: &[f64] = &[];
+        match &self.tag.band {
+            Some((lo, hi)) if !points.is_empty() => {
+                map.serialize_entry("max", hi)?;
+                map.serialize_entry("min", lo)?;
+            }
+            _ if points.is_empty() && self.minmax => {
+                map.serialize_entry("max", empty)?;
+                map.serialize_entry("min", empty)?;
+            }
+            _ => {}
+        }
+        map.serialize_entry("start", &self.start_ms)?;
+        map.serialize_entry(
+            "times",
+            &SeqOf(|| points.iter().map(|p| p.timestamp * 1000)),
+        )?;
+        map.serialize_entry("values", &SeqOf(|| points.iter().map(|p| p.value)))?;
+        map.end()
+    }
 }
 
 /// GET /api/v1/export/csv?sensor=X&range=30m — the history of one or more tags as CSV

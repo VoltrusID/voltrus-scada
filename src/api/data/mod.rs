@@ -11,7 +11,6 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
-use serde_json::json;
 
 use super::{AppError, AppState, generators};
 use crate::models::*;
