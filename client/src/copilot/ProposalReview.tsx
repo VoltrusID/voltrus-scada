@@ -7,7 +7,7 @@ const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
   pending: { bg: 'rgba(245,158,11,.15)', fg: '#f59e0b' },
   approved: { bg: 'rgba(59,130,246,.15)', fg: '#3b82f6' },
   rejected: { bg: 'rgba(239,68,68,.15)', fg: '#ef4444' },
-  applied: { bg: 'rgba(34,197,94,.15)', fg: '#22c55e' },
+  applied: { bg: 'color-mix(in srgb, var(--ok) 15%, transparent)', fg: '#22c55e' },
   applying: { bg: 'rgba(245,158,11,.15)', fg: '#f59e0b' },
   failed: { bg: 'rgba(239,68,68,.15)', fg: '#ef4444' },
 }

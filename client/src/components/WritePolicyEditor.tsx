@@ -218,7 +218,7 @@ export function WritePolicyEditor({ tagId, tagName, currentPolicy, isAdmin, onSa
 
           {/* Success */}
           {success && (
-            <div style={{ fontSize: 12, color: 'var(--ok)', padding: '6px 10px', background: 'rgba(34,197,94,.1)', borderRadius: 4 }}>
+            <div style={{ fontSize: 12, color: 'var(--ok)', padding: '6px 10px', background: 'color-mix(in srgb, var(--ok) 10%, transparent)', borderRadius: 4 }}>
               Write policy saved successfully.
             </div>
           )}

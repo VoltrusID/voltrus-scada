@@ -108,7 +108,7 @@ const SIDEBAR_ITEM: React.CSSProperties = {
 }
 const SIDEBAR_ITEM_ACTIVE: React.CSSProperties = {
   ...SIDEBAR_ITEM,
-  background: 'rgba(34,197,94,.08)',
+  background: 'color-mix(in srgb, var(--ok) 8%, transparent)',
   color: 'var(--cyan)',
   fontWeight: 600,
 }
@@ -205,7 +205,7 @@ export function DataManager({ sensors, onSave, onDelete, onAdd, onDuplicate, onC
     .filter(group => group.items.length > 0)
 
   return (
-    <div ref={modalRef} role="dialog" aria-label="Data Manager" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'var(--bg)', zIndex: 50, display: 'flex', flexDirection: 'column' }}>
+    <div ref={modalRef} role="dialog" aria-label="Data Manager" aria-modal="true" style={{ position: 'fixed', inset: 'var(--shell-top) 0 0', background: 'var(--bg)', zIndex: 50, display: 'flex', flexDirection: 'column' }}>
       {/* Top bar */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 12,

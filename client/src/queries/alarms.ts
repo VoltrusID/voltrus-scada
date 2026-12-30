@@ -40,6 +40,35 @@ export function useAlarms(
   })
 }
 
+/** Most open alarms read at once; past it counts are shown as "500+". */
+export const OPEN_ALARM_LIMIT = 500
+
+/** Every alarm that has not cleared, acknowledged ones too. Under ['alarms'], so acknowledging refreshes it. */
+export function useOpenAlarms(refetchInterval = 3_000) {
+  return useQuery({
+    queryKey: ['alarms', 'open'],
+    queryFn: () => fetchJson<Alarm[]>(`/api/v1/alarms?status=unresolved&limit=${OPEN_ALARM_LIMIT}`),
+    refetchInterval,
+  })
+}
+
+/** Acknowledge several alarms one after the other; stops at the first the server refuses or the user does not sign. */
+export function useAcknowledgeAlarms() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: readonly number[]) => {
+      for (const id of ids) await fetchOk(`/api/v1/alarms/${id}/acknowledge`, { method: 'POST' })
+    },
+    // Also after a failure: some of them may have gone through.
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['alarms'] })
+      qc.invalidateQueries({ queryKey: queryKeys.alarmSummary })
+      qc.invalidateQueries({ queryKey: queryKeys.alarmAnalytics })
+      qc.invalidateQueries({ queryKey: ['alarmJournal'] })
+    },
+  })
+}
+
 /* ── Alarm journal (ISA-18.2 lifecycle history) ────────────────── */
 
 export function useAcknowledgeAlarm() {
@@ -176,6 +205,27 @@ export function useShelfAlarm() {
       })
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['alarms'] })
+      qc.invalidateQueries({ queryKey: queryKeys.alarmSummary })
+      qc.invalidateQueries({ queryKey: ['alarmJournal'] })
+    },
+  })
+}
+
+/** Shelve several alarms (the repeats of one source) for the same time and reason. */
+export function useShelfAlarms() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ ids, duration_secs, reason }: { ids: readonly number[]; duration_secs: number; reason: string }) => {
+      for (const id of ids) {
+        await fetchOk(`/api/v1/alarms/${id}/shelf`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ duration_secs, reason }),
+        })
+      }
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['alarms'] })
       qc.invalidateQueries({ queryKey: queryKeys.alarmSummary })
       qc.invalidateQueries({ queryKey: ['alarmJournal'] })

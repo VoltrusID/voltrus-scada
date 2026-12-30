@@ -14,7 +14,7 @@ function TriggerBadge({ trigger }: { trigger: string }) {
       : '#3b82f6'
 
   const bg = trigger === 'manual'
-    ? 'rgba(34,197,94,.12)'
+    ? 'color-mix(in srgb, var(--ok) 12%, transparent)'
     : trigger === 'restore'
       ? 'rgba(249,115,22,.12)'
       : 'rgba(59,130,246,.12)'
@@ -116,7 +116,7 @@ function DiffLine({ type, content }: { type: 'added' | 'removed' | 'changed'; co
       : 'var(--warn)'
 
   const bg = type === 'added'
-    ? 'rgba(34,197,94,.06)'
+    ? 'color-mix(in srgb, var(--ok) 6%, transparent)'
     : type === 'removed'
       ? 'rgba(239,68,68,.06)'
       : 'rgba(234,179,8,.06)'

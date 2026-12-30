@@ -153,7 +153,7 @@ export function AnalyticsPanel() {
                 ...btnStyle,
                 padding: '4px 12px',
                 fontSize: 12,
-                background: rangeIdx === i ? 'rgba(34,197,94,.15)' : 'transparent',
+                background: rangeIdx === i ? 'color-mix(in srgb, var(--ok) 15%, transparent)' : 'transparent',
                 color: rangeIdx === i ? 'var(--cyan)' : 'var(--muted)',
                 border: rangeIdx === i ? '1px solid var(--cyan)' : '1px solid var(--border)',
               }}
@@ -170,7 +170,7 @@ export function AnalyticsPanel() {
               ...btnStyle,
               padding: '4px 12px',
               fontSize: 12,
-              background: mode === 'aggregate' ? 'rgba(34,197,94,.15)' : 'transparent',
+              background: mode === 'aggregate' ? 'color-mix(in srgb, var(--ok) 15%, transparent)' : 'transparent',
               color: mode === 'aggregate' ? 'var(--cyan)' : 'var(--muted)',
               border: mode === 'aggregate' ? '1px solid var(--cyan)' : '1px solid var(--border)',
             }}
@@ -183,7 +183,7 @@ export function AnalyticsPanel() {
               ...btnStyle,
               padding: '4px 12px',
               fontSize: 12,
-              background: mode === 'compare' ? 'rgba(34,197,94,.15)' : 'transparent',
+              background: mode === 'compare' ? 'color-mix(in srgb, var(--ok) 15%, transparent)' : 'transparent',
               color: mode === 'compare' ? 'var(--cyan)' : 'var(--muted)',
               border: mode === 'compare' ? '1px solid var(--cyan)' : '1px solid var(--border)',
             }}
@@ -275,7 +275,7 @@ export function AnalyticsPanel() {
               </div>
               <div style={{
                 marginTop: 16, padding: '8px 12px', borderRadius: 6,
-                background: compData.change_percent >= 0 ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)',
+                background: compData.change_percent >= 0 ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'rgba(239,68,68,.1)',
                 textAlign: 'center', fontSize: 14, fontWeight: 600,
                 color: compData.change_percent >= 0 ? 'var(--ok)' : 'var(--crit)',
               }}>

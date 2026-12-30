@@ -75,7 +75,7 @@ export function ToastContainer() {
             fontFamily: 'var(--font-ui)',
             boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
             border: `1px solid ${t.type === 'error' ? 'var(--crit)' : t.type === 'success' ? 'var(--ok)' : 'var(--cyan)'}`,
-            background: t.type === 'error' ? 'rgba(239,68,68,.15)' : t.type === 'success' ? 'rgba(34,197,94,.15)' : 'rgba(34,211,238,.1)',
+            background: t.type === 'error' ? 'rgba(239,68,68,.15)' : t.type === 'success' ? 'color-mix(in srgb, var(--ok) 15%, transparent)' : 'rgba(34,211,238,.1)',
             color: t.type === 'error' ? 'var(--crit)' : t.type === 'success' ? 'var(--ok)' : 'var(--cyan)',
             animation: 'toastIn 200ms ease-out',
             pointerEvents: 'auto',

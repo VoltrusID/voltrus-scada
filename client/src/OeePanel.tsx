@@ -177,7 +177,7 @@ export function OeePanel() {
                   <td style={{ padding: '8px 12px' }}>
                     <span style={{
                       padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-                      background: ev.state === 'faulted' ? 'rgba(239,68,68,.15)' : ev.state === 'idle' ? 'rgba(245,158,11,.15)' : 'rgba(34,197,94,.15)',
+                      background: ev.state === 'faulted' ? 'rgba(239,68,68,.15)' : ev.state === 'idle' ? 'rgba(245,158,11,.15)' : 'color-mix(in srgb, var(--ok) 15%, transparent)',
                       color: ev.state === 'faulted' ? '#ef4444' : ev.state === 'idle' ? '#f59e0b' : '#22c55e',
                     }}>
                       {ev.state}

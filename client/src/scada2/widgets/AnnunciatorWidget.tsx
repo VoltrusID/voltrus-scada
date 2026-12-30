@@ -53,7 +53,7 @@ const AnnunciatorWidget: React.FC<WidgetProps> = (props) => {
           <div key={i} className={item.severity === 'crit' ? 'hmi-blink' : undefined} style={{
             display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2, minHeight: 40,
             padding: '5px 8px', borderRadius: 3, border: `1px solid ${color}`,
-            background: item.isAlarm ? `color-mix(in srgb, ${color} 20%, transparent)` : 'var(--hmi-badge)',
+            background: item.isAlarm ? `color-mix(in srgb, ${color} 20%, transparent)` : 'var(--card)',
             transition: 'border-color 0.3s ease, background-color 0.3s ease',
           }}>
             <div style={{

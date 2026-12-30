@@ -41,22 +41,21 @@ export function displayShortcut(shortcut: string): string {
 }
 
 export const inputStyle: React.CSSProperties = {
-  background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 8px',
+  background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 10px',
   color: 'var(--fg)', fontSize: 13, fontFamily: 'inherit', width: '100%', boxSizing: 'border-box'
 };
 export const monoInputStyle: React.CSSProperties = { ...inputStyle, fontFamily: 'var(--font-mono)' };
 export const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4 };
-export const labelTextStyle: React.CSSProperties = { fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase' as const };
+export const labelTextStyle: React.CSSProperties = { fontSize: 12, color: 'var(--muted)' };
 export const tabStyle = (active: boolean): React.CSSProperties => ({
-  padding: '10px 18px', fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none',
+  padding: '10px 16px', fontSize: 13.5, fontWeight: 600, cursor: 'pointer', border: 'none',
   borderBottom: active ? '2px solid var(--cyan)' : '2px solid transparent',
-  color: active ? 'var(--cyan)' : 'var(--muted)', background: 'transparent', textTransform: 'uppercase' as const,
-  letterSpacing: '.05em',
+  color: active ? 'var(--fg)' : 'var(--text-dim)', background: 'transparent',
   transition: 'color 0.15s, border-color 0.15s',
 });
 export const btnStyle: React.CSSProperties = {
-  fontFamily: 'var(--font-ui)', fontSize: 12, fontWeight: 600, padding: '6px 12px', borderRadius: 6,
-  border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', cursor: 'pointer',
+  fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, padding: '6px 14px', borderRadius: 999,
+  border: '1px solid var(--border-light)', background: 'transparent', color: 'var(--fg)', cursor: 'pointer',
   display: 'flex', alignItems: 'center', gap: 5, transition: 'border-color 0.15s, color 0.15s',
 };
 

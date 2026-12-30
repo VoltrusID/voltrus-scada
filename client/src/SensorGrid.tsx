@@ -73,6 +73,7 @@ export function SensorGrid({ screenLayouts, screenSensors, editMode, activeScree
           cols={COLS}
           rowHeight={50}
           margin={[gap, gap] as [number, number]}
+          containerPadding={[0, 0]}
           compactor={verticalCompactor}
           onDragStop={editMode ? (handleInteractionEnd as any) : undefined}
           onResizeStop={editMode ? (handleInteractionEnd as any) : undefined}

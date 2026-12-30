@@ -286,7 +286,7 @@ function ExpandedEnipTags({ deviceId }: { deviceId: number }) {
     sint8:  { bg: 'rgba(251,191,36,.12)', fg: '#fbbf24' },
     int16:  { bg: 'rgba(59,130,246,.12)', fg: '#60a5fa' },
     dint32: { bg: 'rgba(0,200,200,.08)', fg: 'var(--cyan)' },
-    lint64: { bg: 'rgba(34,197,94,.12)', fg: '#4ade80' },
+    lint64: { bg: 'color-mix(in srgb, var(--ok) 12%, transparent)', fg: '#4ade80' },
     real32: { bg: 'rgba(239,68,68,.12)', fg: '#f87171' },
     string: { bg: 'rgba(139,92,246,.12)', fg: '#a78bfa' },
   }

@@ -198,7 +198,7 @@ export function AnnotationPanel({ onClose, embedded }: Props) {
       {showCreate && (
         <div style={{
           padding: '16px 24px', borderBottom: '1px solid var(--border)',
-          background: 'rgba(34,197,94,.04)', flexShrink: 0,
+          background: 'color-mix(in srgb, var(--ok) 4%, transparent)', flexShrink: 0,
         }}>
           <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>New Annotation</div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -284,7 +284,7 @@ export function AnnotationPanel({ onClose, embedded }: Props) {
                     <td style={tdStyle}>
                       <span style={{
                         display: 'inline-block', padding: '2px 8px', borderRadius: 4,
-                        fontSize: 11, fontWeight: 600, background: 'rgba(34,197,94,.12)',
+                        fontSize: 11, fontWeight: 600, background: 'color-mix(in srgb, var(--ok) 12%, transparent)',
                         color: 'var(--ok)', fontFamily: 'var(--font-mono)',
                       }}>{ann.tag_id}</span>
                     </td>

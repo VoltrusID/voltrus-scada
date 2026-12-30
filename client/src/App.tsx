@@ -11,7 +11,10 @@ import { useAlarmAudio } from './useAlarmAudio'
 import { AppHeader } from './components/AppHeader'
 import { ToastContainer } from './components/Toast'
 import { TrendPopup } from './trend/TrendPopup'
-import { ViewToolbar } from './components/ViewToolbar'
+import { defaultLayouts } from './defaultLayout'
+import { HistoryBar, ViewToolbar } from './components/ViewToolbar'
+import { ScreenTitle } from './components/ScreenTitle'
+import { useIsPhone } from './hooks/useIsPhone'
 import { LayoutBreakpointSelector } from './components/LayoutBreakpointSelector'
 import { Footer } from './components/Footer'
 import { MainContent } from './components/MainContent'
@@ -96,6 +99,7 @@ export function AppInner() {
   const sessionReady = authed && !mustChangePassword
 
   // ── UI state ─────────────────────────────────────────────────────
+  const isPhone = useIsPhone()
   const [editMode, setEditMode] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [dashSettings, setDashSettings] = useState({ gap: 12, refreshInterval: 1000, historyAutoAgg: 'sampling' as const })
@@ -264,19 +268,6 @@ export function AppInner() {
   }, [screens, navShortcuts])
 
   const DEFAULT_COLS: Record<string, number> = { lg: 24, md: 12, sm: 4, xs: 2 }
-  function generateDefaultLayout(sensorIds: number[], bp: string): LayoutItem[] {
-    const cols = DEFAULT_COLS[bp] || 24
-    const defaultW = bp === 'lg' ? 6 : bp === 'md' ? 6 : bp === 'xs' ? 2 : 4
-    const defaultH = 4
-    let x = 0, y = 0
-    return sensorIds.map(id => {
-      if (x + defaultW > cols) { x = 0; y += defaultH }
-      const item = { i: String(id), x, y, w: defaultW, h: defaultH }
-      x += defaultW
-      return item
-    })
-  }
-
   const CHART_SIZES: Record<string, { w: number; h: number }> = {
     gauge: { w: 4, h: 4 },
     sparkline: { w: 6, h: 3 },
@@ -318,14 +309,11 @@ export function AppInner() {
     return { lg: autoArrangeLayout(sensors, 'lg'), md: autoArrangeLayout(sensors, 'md'), sm: autoArrangeLayout(sensors, 'sm'), xs: autoArrangeLayout(sensors, 'xs') }
   }
 
-  const defaultLayouts = useMemo(() => {
-    if (screenLayouts.lg.length > 0) return null
-    const ids = screenSensors.map(s => s.id)
-    if (ids.length === 0) return null
-    return { lg: generateDefaultLayout(ids, 'lg'), md: generateDefaultLayout(ids, 'md'), sm: generateDefaultLayout(ids, 'sm'), xs: generateDefaultLayout(ids, 'xs') }
-  }, [screenSensors, screenLayouts])
+  const unarrangedLayouts = useMemo(() => (
+    screenLayouts.lg.length > 0 || screenSensors.length === 0 ? null : defaultLayouts(screenSensors)
+  ), [screenSensors, screenLayouts])
 
-  const effectiveLayouts = defaultLayouts ?? screenLayouts
+  const effectiveLayouts = unarrangedLayouts ?? screenLayouts
 
   // ── Auth ─────────────────────────────────────────────────────────
   // Every way in (password login, SSO, a reload) applies the same fields, so
@@ -579,6 +567,16 @@ export function AppInner() {
     return <ChangePasswordScreen onSubmit={handleChangePassword} expired={passwordExpired} />
   }
 
+  const onScreens = _routePage === '' || _routePage === 'sensor'
+  const viewControls = (
+    <ViewToolbar
+      viewMode={viewMode} onViewModeChange={setViewMode}
+      mode={mode} onModeChange={setMode}
+      turbo={turbo} onToggleTurbo={() => setTurbo(v => !v)}
+      scadaToolbarSlot={viewMode === 'scada' ? scadaToolbarSlot : null}
+    />
+  )
+
   return (
     <RoleContext.Provider value={abilities}>
     <LicenseContext.Provider value={licenseInfo}>
@@ -595,7 +593,7 @@ export function AppInner() {
         showShortcutsPanel={showShortcutsPanel}
         onToggleShortcutsPanel={() => setShowShortcutsPanel(v => !v)}
         shortcutsPanel={showShortcutsPanel ? <ShortcutsConfigPanel effectiveNavShortcuts={effectiveNavShortcuts} navShortcuts={navShortcuts} saveNavShortcutsMut={saveNavShortcutsMut} onClose={() => setShowShortcutsPanel(false)} /> : null}
-        mode={mode}
+        page={_routePage}
         onSettingsClick={() => setShowDashSettings(true)}
         onDataManagerClick={() => navigate({ to: '/data' })}
         onFlowsClick={() => setMode('flows')}
@@ -627,24 +625,21 @@ export function AppInner() {
         onAddSource={() => setShowAddDialog(true)}
         canAddSource={activeScreen !== 'all'}
         onAutoArrange={handleAutoArrange}
-        editLabel={editMode ? 'Done' : 'Edit'}
         onToggleEditMode={handleToggleEditMode}
+        onScreensClick={() => navigate({ to: '/', search: prev => ({ screen: prev.screen, view: prev.view }) })}
+        controls={isPhone ? null : viewControls}
+        editsScreenListOnly={viewMode === 'scada' || viewMode === 'twin'}
       />
       </header>
 
-      <ViewToolbar
-        viewMode={viewMode} onViewModeChange={setViewMode}
-        mode={mode} onModeChange={setMode}
-        turbo={turbo} onToggleTurbo={() => setTurbo(v => !v)}
-        historyRange={historyRange} onHistoryRangeChange={setHistoryRange}
-        historyDetail={historyDetail} onHistoryDetailChange={setHistoryDetail}
-        historyAutoAgg={dashSettings.historyAutoAgg}
-        scadaToolbarSlot={viewMode === 'scada' ? scadaToolbarSlot : null}
-      />
+      {isPhone && onScreens && viewControls}
+      {onScreens && selectedSensor == null && mode === 'history' && (viewMode === 'cards' || viewMode === 'canvas') && (
+        <HistoryBar range={historyRange} onRangeChange={setHistoryRange} detail={historyDetail} onDetailChange={setHistoryDetail} agg={dashSettings.historyAutoAgg} />
+      )}
 
       <main id="main-content" role="main" aria-label="Dashboard" style={{
         flex: 1, overflow: 'auto',
-        padding: (viewMode === 'scada' || viewMode === 'canvas' || viewMode === 'twin') ? '0 0 38px 0' : '0 24px 38px',
+        padding: (viewMode === 'scada' || viewMode === 'canvas' || viewMode === 'twin') ? '0 0 30px 0' : isPhone ? '0 12px 38px' : '0 28px 38px',
         display: 'flex', flexDirection: 'column', position: 'relative',
       }} className="main-content">
         <ErrorBoundary resetKey={routerLocation.href}>
@@ -688,6 +683,9 @@ export function AppInner() {
             <OverlayScreen title="Script Editor" onClose={() => setMode('live')}>
               <Suspense fallback={null}><ScriptEditor /></Suspense>
             </OverlayScreen>
+          )}
+          {onScreens && selectedSensor == null && viewMode === 'cards' && (
+            <ScreenTitle name={activeScreen === 'all' ? t('footer.overview') : screens.find(sc => sc.id === activeScreen)?.name ?? ''} sensors={screenSensors} history={mode === 'history'} />
           )}
           {mode !== 'system' && mode !== 'flows' && mode !== 'tags' && mode !== 'assets' && mode !== 'scripts' && selectedSensor == null && _routePage !== 'designer' && (
             <MainContent
@@ -749,7 +747,7 @@ export function AppInner() {
             zIndex: 2,
             display: 'flex',
             flexDirection: 'column',
-            padding: '0 20px 20px',
+            padding: isPhone ? '12px 12px 40px' : '18px 28px 40px',
             overflow: 'auto',
             background: 'var(--bg)',
           }}>

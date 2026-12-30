@@ -76,7 +76,7 @@ function ConfirmDialog({
               ...btnStyle,
               border: `1px solid ${confirmColor}`,
               background: confirmColor === 'var(--ok)'
-                ? 'rgba(34,197,94,.15)'
+                ? 'color-mix(in srgb, var(--ok) 15%, transparent)'
                 : confirmColor === 'var(--warn)'
                   ? 'rgba(234,179,8,.15)'
                   : confirmColor === 'var(--crit)'
@@ -510,7 +510,7 @@ export function SimControls({
                 style={{
                   ...btnStyle,
                   border: '1px solid var(--ok)',
-                  background: 'rgba(34,197,94,.15)',
+                  background: 'color-mix(in srgb, var(--ok) 15%, transparent)',
                   color: 'var(--ok)',
                   cursor: toggling ? 'not-allowed' : 'pointer',
                   opacity: toggling ? 0.5 : 1,
@@ -572,9 +572,9 @@ export function SimControls({
           padding: '10px 12px', borderRadius: 6,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
           background: goLiveStatus.state === 'failed' ? 'rgba(239,68,68,.1)'
-            : goLiveStatus.state === 'connected' ? 'rgba(34,197,94,.08)' : 'rgba(234,179,8,.08)',
+            : goLiveStatus.state === 'connected' ? 'color-mix(in srgb, var(--ok) 8%, transparent)' : 'rgba(234,179,8,.08)',
           border: `1px solid ${goLiveStatus.state === 'failed' ? 'rgba(239,68,68,.3)'
-            : goLiveStatus.state === 'connected' ? 'rgba(34,197,94,.25)' : 'rgba(234,179,8,.2)'}`,
+            : goLiveStatus.state === 'connected' ? 'color-mix(in srgb, var(--ok) 25%, transparent)' : 'rgba(234,179,8,.2)'}`,
         }}>
           <div>
             <div style={{

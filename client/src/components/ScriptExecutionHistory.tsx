@@ -19,7 +19,7 @@ function StatusBadge({ status }: { status: string }) {
       : 'var(--crit)'
 
   const bg = status === 'success'
-    ? 'rgba(34,197,94,.12)'
+    ? 'color-mix(in srgb, var(--ok) 12%, transparent)'
     : status === 'timeout'
       ? 'rgba(234,179,8,.12)'
       : 'rgba(239,68,68,.12)'

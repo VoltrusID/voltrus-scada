@@ -55,7 +55,7 @@ export function OverlayScreen({ title, onClose, children, tabs, ariaLabel }: Pro
       aria-modal="true"
       style={{
         position: 'fixed',
-        inset: 0,
+        inset: 'var(--shell-top) 0 0',
         background: 'var(--bg)',
         zIndex: 50,
         display: 'flex',

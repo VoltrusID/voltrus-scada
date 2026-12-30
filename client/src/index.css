@@ -1,3 +1,9 @@
+/* The site's typefaces, self-hosted (plants run without internet). Licences: public/fonts/OFL-*.txt. */
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Plus Jakarta Sans'; font-style: normal; font-display: swap; font-weight: 200 800; src: url(/fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-display: swap; font-weight: 100 800; src: url(/fonts/jetbrains-mono-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-display: swap; font-weight: 100 800; src: url(/fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -19,36 +25,43 @@
 /* ── Dark theme (default) ── */
 :root,
 [data-theme="dark"] {
-  --bg: #09090b;
-  --card: #111113;
-  --border: #27272a;
-  --border-light: #3f3f46;
-  --text: #e4e4e7;
-  --text-dim: #a1a1aa;
-  /* 5.2:1 on --card: secondary text must meet WCAG AA (4.5:1). */
-  --text-muted: #85858e;
-  --warn: #f59e0b;
-  --crit: #ef4444;
-  --ok: #22c55e;
-  --cyan: #22c55e;
+  color-scheme: dark;
+  --bg: #19191c;
+  --card: #232327;
+  --border: #34343a;
+  --border-light: #4c4c54;
+  --text: #f5f5f6;
+  --text-dim: #bdbdc4;
+  /* 5.8:1 on --card: secondary text must meet WCAG AA (4.5:1). */
+  --text-muted: #9d9da5;
+  --warn: #ffb340;
+  --crit: #ff6b6b;
+  --ok: #00e575;
+  --cyan: #00e575;
+  --accent: var(--cyan);
+  /* The bar at the very top, one step darker than the page; surfaces inside a card; a selected segment. */
+  --bar: #131315;
+  --surface: #2c2c31;
+  --segment-on: #3a3a40;
+  --warn-soft: #33291a;
+  --crit-soft: #3a1f22;
   /* Text on an accent or status fill (--cyan, --ok, --warn): black on the bright dark-theme fills. */
-  --on-accent: #000;
+  --on-accent: #03140b;
   --fg: var(--text);
-  --green: #22c55e;
+  --green: #00e575;
   --muted: var(--text-muted);
   --shadow: 0 1px 3px rgba(0,0,0,.4);
-  --input-bg: #09090b;
-  --code-bg: #09090b;
-  --hover-overlay: rgba(255,255,255,.04);
-  /* Typography — system stack, same spec as the native GPUI console:
-     SF Pro Text 13px UI sans, SF Mono 12px data mono. */
-  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
-  --font-mono: 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  --input-bg: #19191c;
+  --code-bg: #131315;
+  --hover-overlay: rgba(255,255,255,.06);
+  /* The voltrus.id typefaces: Plus Jakarta Sans for the UI and figures, JetBrains Mono for addresses and raw data. */
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
   --font-ui-size: 13px;
   --font-mono-size: 12px;
   /* HMI palette (ISA-101): grey equipment, colour reserved for state + alarms */
-  --hmi-stage: #15181d;
-  --hmi-area: rgba(255,255,255,.025);
+  --hmi-stage: #19191c;
+  --hmi-area: rgba(255,255,255,.02);
   --hmi-body-hi: #8b939e;
   --hmi-body-mid: #5b636e;
   --hmi-body-lo: #30363e;
@@ -56,9 +69,9 @@
   --hmi-detail: #1c2026;
   --hmi-pipe-hi: #9aa2ac;
   --hmi-pipe-lo: #3c424a;
-  --hmi-run: #34c47a;
-  --hmi-fault: #f04646;
-  --hmi-warn: #f5b21b;
+  --hmi-run: #00e575;
+  --hmi-fault: #ff5d5d;
+  --hmi-warn: #ffb340;
   --hmi-stale: #d65ce8;
   --hmi-liquid-hi: #6aa9e6;
   --hmi-liquid-lo: #1f5fa8;
@@ -83,28 +96,35 @@
 
 /* ── Light theme ── */
 [data-theme="light"] {
-  --bg: #ffffff;
-  --card: #f9fafb;
-  --border: #e5e7eb;
-  --border-light: #d1d5db;
-  --text: #111827;
-  --text-dim: #4b5563;
-  --text-muted: #6b7280;
+  color-scheme: light;
+  --bg: #f4f4f5;
+  --card: #ffffff;
+  --border: #dedee2;
+  --border-light: #c4c4ca;
+  --text: #121214;
+  --text-dim: #3f3f46;
+  --text-muted: #5c5c66;
   /* Status and accent colours are used as text: each is at least 4.5:1 on --bg and --card. */
-  --warn: #b45309;
-  --crit: #dc2626;
-  --ok: #15803d;
-  --cyan: #15803d;
-  /* White on the darker light-theme fills: 5.0:1 (black would be 4.2:1). */
+  --warn: #9a4a00;
+  --crit: #c81e1e;
+  --ok: #00733e;
+  --cyan: #00733e;
+  --accent: var(--cyan);
+  --bar: #ffffff;
+  --surface: #e9e9ec;
+  --segment-on: #ffffff;
+  --warn-soft: #fdf0dc;
+  --crit-soft: #fde8e8;
+  /* White on the darker light-theme fills: 6.0:1. */
   --on-accent: #fff;
   --fg: var(--text);
-  --green: #15803d;
+  --green: #00733e;
   --muted: var(--text-muted);
   --shadow: 0 1px 3px rgba(0,0,0,.1);
   --input-bg: #ffffff;
-  --code-bg: #f3f4f6;
+  --code-bg: #e9e9ec;
   --hover-overlay: rgba(0,0,0,.04);
-  --hmi-stage: #dfe2e6;
+  --hmi-stage: #ececef;
   --hmi-area: rgba(255,255,255,.45);
   --hmi-body-hi: #fbfbfc;
   --hmi-body-mid: #d5d9de;
@@ -114,7 +134,7 @@
   --hmi-pipe-hi: #e9ecef;
   --hmi-pipe-lo: #8d939b;
   /* State colours label symbols on the light stage: at least 4.5:1 on --hmi-stage. */
-  --hmi-run: #11713b;
+  --hmi-run: #00733e;
   --hmi-fault: #b91c1c;
   --hmi-warn: #875a00;
   --hmi-stale: #9b2aaa;
@@ -162,7 +182,7 @@ input, select {
   background: var(--input-bg);
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 10px;
   font-family: var(--font-mono);
   font-size: 13px;

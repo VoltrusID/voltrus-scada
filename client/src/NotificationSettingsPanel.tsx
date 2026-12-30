@@ -117,7 +117,7 @@ export function NotificationSettingsPanel({ onClose, embedded }: { onClose: () =
                     <td style={tdStyle}>
                       <span style={{
                         display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-                        background: channelPlugin ? channelPlugin.pill.background : s.channel_type === 'email' ? 'rgba(168,85,247,.15)' : 'rgba(34,197,94,.1)',
+                        background: channelPlugin ? channelPlugin.pill.background : s.channel_type === 'email' ? 'rgba(168,85,247,.15)' : 'color-mix(in srgb, var(--ok) 10%, transparent)',
                         color: channelPlugin ? channelPlugin.pill.color : s.channel_type === 'email' ? '#a855f7' : 'var(--ok)',
                       }}>
                         {s.channel_type}
@@ -134,7 +134,7 @@ export function NotificationSettingsPanel({ onClose, embedded }: { onClose: () =
                     <td style={tdStyle}>
                       <span style={{
                         display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-                        background: s.enabled ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)',
+                        background: s.enabled ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'rgba(239,68,68,.1)',
                         color: s.enabled ? 'var(--ok)' : 'var(--crit)',
                       }}>
                         {s.enabled ? 'ON' : 'OFF'}

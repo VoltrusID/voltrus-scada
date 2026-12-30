@@ -114,7 +114,7 @@ export function AiSettingsForm() {
       </div>
 
       {testResult && (
-        <div style={{ padding: '8px 12px', borderRadius: 6, background: testResult.ok ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', color: testResult.ok ? '#22c55e' : '#ef4444', fontSize: 13 }}>
+        <div style={{ padding: '8px 12px', borderRadius: 6, background: testResult.ok ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'rgba(239,68,68,.1)', color: testResult.ok ? '#22c55e' : '#ef4444', fontSize: 13 }}>
           {testResult.ok ? 'Connection successful' : `Failed: ${testResult.error}`}
         </div>
       )}

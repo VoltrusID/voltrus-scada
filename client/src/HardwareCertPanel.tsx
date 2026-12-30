@@ -224,7 +224,7 @@ export const HardwareCertPanel: React.FC<{ onClose: () => void }> = ({ onClose }
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               {/* Platform Info */}
               <div style={{
-                background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+                background: 'var(--card)',
                 border: '1px solid #22c55e', borderRadius: 10, padding: 20,
               }}>
                 <div style={{ fontSize: 11, color: '#22c55e', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12, fontWeight: 700 }}>
@@ -255,7 +255,7 @@ export const HardwareCertPanel: React.FC<{ onClose: () => void }> = ({ onClose }
               {/* Certification Status */}
               <div style={{
                 padding: 16, borderRadius: 8,
-                background: report.certified ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)',
+                background: report.certified ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'rgba(239,68,68,0.1)',
                 border: `1px solid ${report.certified ? '#22c55e' : '#ef4444'}`,
               }}>
                 <div style={{ fontSize: 16, fontWeight: 700, color: report.certified ? '#22c55e' : '#ef4444' }}>
@@ -378,7 +378,7 @@ export const HardwareCertPanel: React.FC<{ onClose: () => void }> = ({ onClose }
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {/* Summary */}
                   <div style={{
-                    background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+                    background: 'var(--card)',
                     border: '1px solid #22c55e', borderRadius: 10, padding: 20,
                   }}>
                     <div style={{ fontSize: 11, color: '#22c55e', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12, fontWeight: 700 }}>
@@ -513,8 +513,8 @@ export const HardwareCertPanel: React.FC<{ onClose: () => void }> = ({ onClose }
                         {entry.supported_tiers.map(t => (
                           <span key={t} style={{
                             padding: '2px 8px', borderRadius: 4, fontSize: 10,
-                            background: 'rgba(34,197,94,0.1)', color: '#22c55e',
-                            border: '1px solid rgba(34,197,94,0.3)',
+                            background: 'color-mix(in srgb, var(--ok) 10%, transparent)', color: '#22c55e',
+                            border: '1px solid color-mix(in srgb, var(--ok) 30%, transparent)',
                           }}>
                             {tierLabel(t)}
                           </span>

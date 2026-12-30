@@ -70,7 +70,7 @@ export function ApiKeyManager({ onClose, embedded }: { onClose: () => void; embe
       </div>
 
       {createdKey && (
-        <div style={{ background: 'rgba(34,197,94,.08)', border: '1px solid var(--cyan)', borderRadius: 10, padding: 20, marginBottom: 16, flexShrink: 0 }}>
+        <div style={{ background: 'color-mix(in srgb, var(--ok) 8%, transparent)', border: '1px solid var(--cyan)', borderRadius: 10, padding: 20, marginBottom: 16, flexShrink: 0 }}>
           <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 12, color: 'var(--ok)' }}>API Key Created</h3>
           <p style={{ fontSize: 12, color: 'var(--warn)', marginBottom: 12, fontWeight: 600 }}>
             This key will not be shown again. Copy it now.

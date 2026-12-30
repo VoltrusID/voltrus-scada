@@ -186,8 +186,8 @@ export const EdrCompatPanel: React.FC<{ onClose: () => void }> = ({ onClose }) =
             {/* Status banner */}
             <div style={{
               padding: '12px 16px', borderRadius: 8,
-              background: report.compatible ? 'rgba(34,197,94,.06)' : 'rgba(239,68,68,.06)',
-              border: `1px solid ${report.compatible ? 'rgba(34,197,94,.2)' : 'rgba(239,68,68,.2)'}`,
+              background: report.compatible ? 'color-mix(in srgb, var(--ok) 6%, transparent)' : 'rgba(239,68,68,.06)',
+              border: `1px solid ${report.compatible ? 'color-mix(in srgb, var(--ok) 20%, transparent)' : 'rgba(239,68,68,.2)'}`,
               display: 'flex', alignItems: 'center', gap: 10,
             }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={report.compatible ? 'var(--ok)' : 'var(--crit)'} strokeWidth="2">
@@ -237,9 +237,9 @@ export const EdrCompatPanel: React.FC<{ onClose: () => void }> = ({ onClose }) =
                       </div>
                       <span style={{
                         padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-                        background: p.active ? 'rgba(34,197,94,.08)' : 'var(--bg)',
+                        background: p.active ? 'color-mix(in srgb, var(--ok) 8%, transparent)' : 'var(--bg)',
                         color: p.active ? 'var(--ok)' : 'var(--muted)',
-                        border: `1px solid ${p.active ? 'rgba(34,197,94,.2)' : 'var(--border)'}`,
+                        border: `1px solid ${p.active ? 'color-mix(in srgb, var(--ok) 20%, transparent)' : 'var(--border)'}`,
                       }}>
                         {p.active ? 'Active' : 'Inactive'}
                       </span>

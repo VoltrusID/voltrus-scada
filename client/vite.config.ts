@@ -59,7 +59,9 @@ export default defineConfig({
       // API path (/api/v1, /api/license, /api/simulation, ...) must reach it
       // in dev too. ws: true forwards the /api/v1/ws live-data socket.
       '/api': {
-        target: 'http://localhost:3100',
+        // VOLTRUS_DEV_SERVER: another server to develop against (https://demo.voltrus.id).
+        target: process.env.VOLTRUS_DEV_SERVER ?? 'http://localhost:3100',
+        changeOrigin: process.env.VOLTRUS_DEV_SERVER !== undefined,
         ws: true,
       }
     }

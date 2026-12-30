@@ -75,7 +75,7 @@ export function WriteDialog({ tagId, tagName, currentValue, policy, onClose }: P
 
           {success ? (
             /* Success state */
-            <div style={{ padding: '16px 12px', borderRadius: 6, background: 'rgba(34,197,94,.1)', border: '1px solid var(--ok)', textAlign: 'center' }}>
+            <div style={{ padding: '16px 12px', borderRadius: 6, background: 'color-mix(in srgb, var(--ok) 10%, transparent)', border: '1px solid var(--ok)', textAlign: 'center' }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ok)', marginBottom: 8 }}>Command submitted</div>
               <div style={{ fontSize: 11, color: 'var(--muted)', fontFamily: "var(--font-mono)", wordBreak: 'break-all' }}>
                 {success.command_id}

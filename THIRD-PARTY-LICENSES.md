@@ -1022,3 +1022,12 @@ each release.
 | which | 2.0.2 | ISC |
 | zustand | 4.5.7 | MIT |
 | zustand | 5.0.13 | MIT |
+
+## Fonts
+
+Shipped with the web client; the licence texts are next to the files in `client/public/fonts/`.
+
+| Font | Version | Licence |
+|---|---|---|
+| JetBrains Mono (@fontsource-variable/jetbrains-mono) | 6.0.2 | OFL-1.1 |
+| Plus Jakarta Sans (@fontsource-variable/plus-jakarta-sans) | 6.0.2 | OFL-1.1 |

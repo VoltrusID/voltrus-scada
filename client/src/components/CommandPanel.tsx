@@ -18,7 +18,7 @@ const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
   pending:  { bg: 'rgba(245,158,11,.15)', fg: '#f59e0b' },
   queued:   { bg: 'rgba(59,130,246,.15)',  fg: '#3b82f6' },
   sent:     { bg: 'rgba(249,115,22,.15)',  fg: '#f97316' },
-  acked:    { bg: 'rgba(34,197,94,.15)',   fg: '#22c55e' },
+  acked:    { bg: 'color-mix(in srgb, var(--ok) 15%, transparent)',   fg: '#22c55e' },
   failed:   { bg: 'rgba(239,68,68,.15)',   fg: '#ef4444' },
   expired:  { bg: 'rgba(148,163,184,.15)', fg: '#94a3b8' },
   cancelled:{ bg: 'rgba(148,163,184,.15)', fg: '#94a3b8' },

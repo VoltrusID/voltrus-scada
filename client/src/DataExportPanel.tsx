@@ -159,7 +159,7 @@ export function DataExportPanel({ onClose }: Props) {
                   onClick={() => setFormat(f)}
                   style={{
                     flex: 1, padding: '8px 0', fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                    border: 'none', background: format === f ? 'rgba(34,197,94,.1)' : 'var(--card)',
+                    border: 'none', background: format === f ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'var(--card)',
                     color: format === f ? 'var(--cyan)' : 'var(--fg)',
                   }}
                 >

@@ -31,7 +31,7 @@ export function CustomRangePicker({ onApply, onClose }: { onApply: (range: strin
         </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <button onClick={onClose} style={{ padding: '7px 16px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--fg)', cursor: 'pointer', fontSize: 13 }}>Cancel</button>
-          <button onClick={apply} style={{ padding: '7px 16px', borderRadius: 6, border: '1px solid var(--warn)', background: 'transparent', color: 'var(--warn)', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Apply</button>
+          <button onClick={apply} style={{ padding: '7px 16px', borderRadius: 6, border: '1px solid var(--cyan)', background: 'transparent', color: 'var(--cyan)', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Apply</button>
         </div>
       </div>
     </div>
@@ -104,17 +104,17 @@ export function HistoryRangeBar({ range, onChange, detail, onDetailChange, agg }
   return (
     <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
       {presets.map(r => (
-        <button key={r} style={{ ...btnStyle, padding: '6px 10px', fontSize: 12, borderColor: range === r ? 'var(--warn)' : 'var(--border)', color: range === r ? 'var(--warn)' : 'var(--fg)' }} onClick={() => onChange(r)}>{r}</button>
+        <button key={r} style={{ ...btnStyle, padding: '6px 10px', fontSize: 12, borderColor: range === r ? 'var(--cyan)' : 'var(--border)', color: range === r ? 'var(--cyan)' : 'var(--fg)' }} onClick={() => onChange(r)}>{r}</button>
       ))}
-      <button style={{ ...btnStyle, padding: '6px 10px', fontSize: 12, borderColor: isCustom ? 'var(--warn)' : 'var(--border)', color: isCustom ? 'var(--warn)' : 'var(--fg)' }} onClick={() => setShowCustom(true)}>
+      <button style={{ ...btnStyle, padding: '6px 10px', fontSize: 12, borderColor: isCustom ? 'var(--cyan)' : 'var(--border)', color: isCustom ? 'var(--cyan)' : 'var(--fg)' }} onClick={() => setShowCustom(true)}>
         Custom
       </button>
       {isCustom && (
-        <span style={{ fontSize: 11, color: 'var(--warn)', fontFamily: "var(--font-mono)", whiteSpace: 'nowrap' }}>{formatCustomRange(range)}</span>
+        <span style={{ fontSize: 11, color: 'var(--cyan)', fontFamily: "var(--font-mono)", whiteSpace: 'nowrap' }}>{formatCustomRange(range)}</span>
       )}
       <div style={{ marginLeft: 4, borderLeft: '1px solid var(--border)', paddingLeft: 4, display: 'flex', gap: 2 }}>
-        <button title="Aggregated · ~300 points" style={{ ...btnStyle, padding: '6px 8px', fontSize: 11, borderColor: detail === 'auto' ? 'var(--warn)' : 'var(--border)', color: detail === 'auto' ? 'var(--warn)' : 'var(--fg-muted)' }} onClick={() => onDetailChange?.('auto')}>Auto</button>
-        <button title="Every second · no data loss" style={{ ...btnStyle, padding: '6px 8px', fontSize: 11, borderColor: detail === 'full' ? 'var(--warn)' : 'var(--border)', color: detail === 'full' ? 'var(--warn)' : 'var(--fg-muted)' }} onClick={() => onDetailChange?.('full')}>Full</button>
+        <button title="Aggregated · ~300 points" style={{ ...btnStyle, padding: '6px 8px', fontSize: 11, borderColor: detail === 'auto' ? 'var(--cyan)' : 'var(--border)', color: detail === 'auto' ? 'var(--cyan)' : 'var(--fg-muted)' }} onClick={() => onDetailChange?.('auto')}>Auto</button>
+        <button title="Every second · no data loss" style={{ ...btnStyle, padding: '6px 8px', fontSize: 11, borderColor: detail === 'full' ? 'var(--cyan)' : 'var(--border)', color: detail === 'full' ? 'var(--cyan)' : 'var(--fg-muted)' }} onClick={() => onDetailChange?.('full')}>Full</button>
       </div>
       {showCustom && <CustomRangePicker onApply={onChange} onClose={() => setShowCustom(false)} />}
     </div>

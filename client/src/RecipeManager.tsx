@@ -218,7 +218,7 @@ export function RecipeManager({ canConfigure = true }: { canConfigure?: boolean 
                       <td style={tdStyle}>{r.category || '--'}</td>
                       <td style={tdStyle}>
                         <span style={{
-                          background: 'rgba(34,197,94,.1)',
+                          background: 'color-mix(in srgb, var(--ok) 10%, transparent)',
                           color: 'var(--cyan)',
                           padding: '2px 8px',
                           borderRadius: 4,
