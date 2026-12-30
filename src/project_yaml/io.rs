@@ -157,7 +157,36 @@ fn canonicalize(sec: &Section, e: &mut Mapping) {
     if sec.name == super::templates::SECTION {
         super::templates::canonicalize(e);
     }
+    if sec.name == "screens" {
+        sort_screen_lists(e);
+    }
     super::equipment::canonicalize(sec.name, e);
+}
+
+/// A screen's symbol and connection lists in the order export writes them
+/// (by id), so a file listing them in another order is not reported as a
+/// change after it was imported (`voltrus project diff`). The order carries
+/// no meaning: drawing order is each symbol's `z`.
+fn sort_screen_lists(e: &mut Mapping) {
+    fn sort_by(list: Option<&mut Value>, keys: &[&str]) {
+        let Some(Value::Sequence(items)) = list else {
+            return;
+        };
+        let key = |v: &Value| -> Vec<String> {
+            keys.iter()
+                .map(|k| v.get(*k).map(display).unwrap_or_default())
+                .collect()
+        };
+        items.sort_by_key(key);
+    }
+    if let Some(Value::Mapping(scada)) = e.get_mut("scada") {
+        sort_by(scada.get_mut("equipment"), &["equipment_id"]);
+        sort_by(scada.get_mut("connections"), &["connection_id"]);
+    }
+    if let Some(Value::Mapping(twin)) = e.get_mut("twin") {
+        sort_by(twin.get_mut("layouts"), &["equipment_id"]);
+        sort_by(twin.get_mut("connections"), &["from_id", "to_id"]);
+    }
 }
 
 // ── Files ──

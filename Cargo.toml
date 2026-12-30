@@ -8,7 +8,7 @@ resolver = "2"
 # and the macOS bundle show the release a user downloaded. A release bumps it
 # here once; the release workflow checks the tag against it.
 [workspace.package]
-version = "0.76.2"
+version = "0.77.0"
 
 # GPUI rendering is perf-critical even in dev builds.
 [profile.dev.package.gpui]
@@ -89,7 +89,9 @@ axum = { version = "=0.8.9", features = ["ws", "multipart"] }
 csv = "1"
 utoipa = { version = "5", features = ["axum_extras"] }
 serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.157"
+# float_roundtrip: a float read back from stored JSON is the float written, so a
+# project exported after an import matches its files (`voltrus project diff`).
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 serde_yaml_neo = "0.11"
 rusqlite = { version = "=0.43.0", features = ["bundled", "backup", "fallible_uint"] }
 anyhow = "=1.0.104"
@@ -116,7 +118,7 @@ webpki-roots = "=1.0.12"
 rustls-pemfile = "=2.2.0"
 tar = "=0.4"
 sysinfo = "=0.34.2"
-time = { version = "=0.3.47", features = ["local-offset"] }
+time = { version = "=0.3.47", features = ["local-offset", "parsing", "formatting"] }
 reqwest = { version = "=0.12.15", default-features = false, features = ["json", "rustls-tls", "multipart", "stream"] }
 lettre = { version = "=0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
 tempfile = "=3.27.0"
@@ -149,13 +151,18 @@ voltrus-collab = { path = "collab" }
 voltrus-dissect = { path = "dissect" }
 # MessagePack `bin` for the collaboration frames (`ws_types`).
 serde_bytes = "0.11"
+# The command-line client of a running server (src/remote, docs/cli.md):
+# argument parsing, help and shell completions. The older local commands keep
+# their own parsing in src/cli.rs.
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "env", "wrap_help"] }
+clap_complete = "4.6"
 
 # Runs `voltrus service run` under the Windows Service Control Manager.
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
 # Who owns the station folder before `station init` takes it over; how long ago
 # the computer started (`service status`).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 # localtime_r for the server's UTC offset (flow schedule triggers); already in the tree.

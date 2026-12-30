@@ -285,7 +285,8 @@ fn create_sqlite_snapshot(db_path: &str) -> Result<String> {
 
     let backup = Backup::new(&src, &mut dst).context("Failed to initialize SQLite backup")?;
     backup
-        .run_to_completion(5, std::time::Duration::from_millis(250), None)
+        // 4 MB per step, as `voltrus backup` (backup/archive.rs).
+        .run_to_completion(1024, std::time::Duration::from_millis(5), None)
         .context("SQLite backup failed")?;
 
     Ok(temp_path)

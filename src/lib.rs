@@ -86,6 +86,8 @@ pub mod project_templates;
 pub mod project_yaml;
 pub mod quality;
 pub mod recipe;
+/// The command-line client of a running server (docs/cli.md).
+pub mod remote;
 pub mod retention;
 #[cfg(feature = "s7")]
 pub mod s7;

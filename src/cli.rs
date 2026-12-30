@@ -5,11 +5,12 @@ use crate::storage::Storage;
 use utoipa::OpenApi;
 
 const HELP_TEXT: &str = "\
-voltrus — Industrial Modbus monitoring dashboard
+voltrus — Voltrus SCADA: the server, its local tools, and a client for running servers
 
 USAGE:
     voltrus [CONFIG_PATH]              Start server (default: config.yaml)
     voltrus --help                     Show this help
+    voltrus --version                  Print the version
     voltrus --reset-admin-password [CONFIG]
                                             Reset admin password (prints new password)
     voltrus --dump-openapi [CONFIG]    Print OpenAPI 3.1 spec as JSON and exit
@@ -44,7 +45,9 @@ USAGE:
                                             with project import (docs/templates.md)
     voltrus config export|import|validate [PATH]
                                             Older spelling of the project commands
-    voltrus discover --range <CIDR>    Scan subnet for Modbus TCP devices
+    voltrus discover --range <CIDR> [--protocol modbus,s7,enip,opcua,dnp3,bacnet|all]
+                                            Scan a subnet for devices (default: Modbus TCP,
+                                            printed as JSON)
     voltrus egress list [CONFIG]         List scheduled data egress jobs
     voltrus egress run <ID> [CONFIG]     Manually trigger a data egress job
     voltrus export [OPTIONS]            Export project to .voltrus-scada archive
@@ -68,6 +71,40 @@ USAGE:
                                             3 stopped, 4 not installed
     voltrus service run [--dir DIR]     Run the station server (what the service manager starts);
                                             logs to DIR/logs/voltrus.log
+
+CLIENT COMMANDS (a running server, local or remote; docs/cli.md):
+    voltrus login [--server URL] [--user NAME] [--password-stdin | --token-stdin]
+                                            Sign in and save the server as a profile
+                                            (credentials in a file only you can read)
+    voltrus logout | whoami             Sign out / show who you are signed in as
+    voltrus remote list|add|remove|use|show
+                                            Saved servers (profiles)
+    voltrus status [--check]            Health, version, devices online, alarms
+    voltrus tags list|get|read|watch|write
+                                            Tags: list and search, current values, a live
+                                            stream, writes (asks first; --yes in scripts)
+    voltrus alarms list|active|ack|shelve|unshelve|journal|summary|watch
+    voltrus events [--follow]           Recorded protocol events
+    voltrus audit [--follow]            The audit log (admin)
+    voltrus history <TAG>... [--from T] [--to T | --last 1h] [--agg avg --interval 5m]
+                                            Trend data; -o csv|json, --wide, --file
+    voltrus devices list|get            Devices with status and value quality
+    voltrus users list|add|disable|enable|set-role|passwd|remove   (admin)
+    voltrus screens list|export         Screens; export one as a project file
+    voltrus project pull <PATH>         Download the server's project as files
+    voltrus project diff <PATH>         What apply would change; exit 3 when it differs
+    voltrus project apply <PATH> [--mode merge|replace] [--dry-run] [--yes]
+                                            Make the server match the files (admin)
+    voltrus api [-X METHOD] <PATH> [-d JSON]  Any REST API request
+    voltrus completions bash|zsh|fish|powershell
+                                            Shell completion script
+
+    Every client command has --help. Options for all of them:
+    --server URL (VOLTRUS_SERVER), --token KEY (VOLTRUS_TOKEN), --profile NAME,
+    -o table|json|csv, -q (quiet), --insecure, --ca-cert PEM, --timeout SECS.
+    VOLTRUS_USER + VOLTRUS_PASSWORD sign in for one command without saving anything.
+    Exit codes: 0 done, 1 failed, 2 usage or not confirmed, 3 differences or check failed,
+    4 not signed in, 5 permission denied, 6 not found, 7 server unreachable.
 
 STATION DIRECTORY:
     VOLTRUS_STATION_DIR if set, else
@@ -119,6 +156,12 @@ EXAMPLES:
     voltrus project import site.yaml --mode replace
     voltrus project validate ./site      # Validate project files
     voltrus discover --range 192.168.1.0/24 --port 502
+    voltrus discover --range 192.168.1.0/24 --protocol all -o table
+    voltrus login --server https://scada.plant.local:3000
+    voltrus tags read food/ac903_pt -o json
+    voltrus tags write tic304_sp 72.5 --reason \"new recipe\" --yes --wait
+    voltrus history food/ac903_pt --last 24h --agg avg --interval 15m -o csv --file trend.csv
+    voltrus project diff ./site && echo in sync   # exit 3 when the server differs
     voltrus export                           # Export project to archive
     voltrus export --output /tmp/project.voltrus-scada
     voltrus import project.voltrus-scada     # Import project from archive
@@ -142,12 +185,16 @@ pub async fn handle_cli(args: &[String], ext: &dyn crate::edition::Extension) ->
             print!("{}", ext.cli_help());
             std::process::exit(0);
         }
+        "--version" | "-V" => {
+            // The product version: an add-on edition reports its own.
+            println!("voltrus {}", ext.version());
+            std::process::exit(0);
+        }
         "--reset-admin-password" => handle_reset_admin_password(args).await,
         "config" => handle_project(args, true).await,
         "project" => handle_project(args, false).await,
         "edr" => handle_edr(args),
         "hw" => handle_hw(args),
-        "discover" => handle_discover(args).await,
         "backup" => handle_backup(args),
         "restore" => handle_restore(args),
         "factory-reset" => handle_factory_reset(args),
@@ -922,82 +969,6 @@ fn print_project_error(e: &anyhow::Error) {
             }
         }
         None => eprintln!("Error: {e:#}"),
-    }
-}
-
-async fn handle_discover(args: &[String]) -> bool {
-    let mut range = String::new();
-    let mut port: u16 = 502;
-    let mut config_path = "config.yaml".to_string();
-    let mut i = 2;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--range" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --range requires a CIDR argument (e.g., 192.168.1.0/24)");
-                    std::process::exit(1);
-                }
-                range = args[i + 1].clone();
-                i += 2;
-            }
-            "--port" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --port requires a port number");
-                    std::process::exit(1);
-                }
-                port = args[i + 1].parse().unwrap_or(502);
-                i += 2;
-            }
-            "--config" => {
-                if i + 1 >= args.len() {
-                    eprintln!("Error: --config requires a path argument");
-                    std::process::exit(1);
-                }
-                config_path = args[i + 1].clone();
-                i += 2;
-            }
-            flag if flag.starts_with('-') => {
-                eprintln!("Unknown discover option: {}", flag);
-                eprintln!("Usage: {} discover --range <CIDR> [--port PORT]", args[0]);
-                std::process::exit(1);
-            }
-            _ => {
-                eprintln!("Unexpected argument: {}", args[i]);
-                eprintln!("Usage: {} discover --range <CIDR> [--port PORT]", args[0]);
-                std::process::exit(1);
-            }
-        }
-    }
-    if range.is_empty() {
-        eprintln!("Usage: {} discover --range <CIDR> [--port PORT]", args[0]);
-        std::process::exit(1);
-    }
-    let app_config = config::load_config(&config_path).unwrap_or_else(|e| {
-        eprintln!("Config error: {e}");
-        std::process::exit(1);
-    });
-    let _storage =
-        Storage::new_with_key(&app_config.db_path, app_config.db_encryption_key.as_deref())
-            .unwrap_or_else(|e| {
-                eprintln!("DB error: {e}");
-                std::process::exit(1);
-            });
-    eprintln!("Scanning {} port {} for Modbus TCP devices...", range, port);
-    match crate::discovery::scan_network(&range, port, 500).await {
-        Ok(devices) => {
-            let json = serde_json::to_string_pretty(&devices).unwrap_or_default();
-            println!("{}", json);
-            if devices.is_empty() {
-                eprintln!("No Modbus devices found on {} port {}", range, port);
-            } else {
-                eprintln!("Found {} device(s)", devices.len());
-            }
-            true
-        }
-        Err(e) => {
-            eprintln!("Scan error: {e}");
-            std::process::exit(1);
-        }
     }
 }
 

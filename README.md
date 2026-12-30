@@ -424,6 +424,26 @@ detection and ESD). Each comes with a live 3D plant
 the same under System › Wizard › *Industry templates*. See
 [`docs/templates.md`](docs/templates.md).
 
+### Command line: run a site from a terminal or CI
+
+The same `voltrus` program is a client for running servers, local or remote:
+sign in once (`voltrus login --server URL`, or an API key in
+`VOLTRUS_TOKEN`), then read and write tags, stream live values, acknowledge
+and shelve alarms, export history as CSV or JSON, manage users, and keep a
+site in line with project files in git: `voltrus project diff ./site` exits 3
+when the server differs, `voltrus project apply ./site --yes` makes it match.
+Every command has `--help`, `-o table|json|csv`, and exit codes scripts can
+use; `voltrus completions bash|zsh|fish|powershell` writes completion scripts.
+
+```sh
+voltrus login --server https://scada.plant.local:3000
+voltrus tags watch food/ac903_pt
+voltrus alarms active --check || echo "alarms standing"
+voltrus history food/ac903_pt --last 24h --agg avg --interval 15m -o csv > trend.csv
+```
+
+Reference and CI examples: [`docs/cli.md`](docs/cli.md).
+
 ### Local station / run as a service
 
 One PC can run the server and the native console together, like a classic HMI

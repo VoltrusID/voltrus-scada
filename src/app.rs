@@ -110,6 +110,19 @@ pub async fn run(ext: Arc<dyn Extension>) -> anyhow::Result<()> {
         std::process::exit(0);
     }
 
+    // The client commands (docs/cli.md) talk to a running server: their
+    // output is for people and scripts, so only warnings are logged.
+    if crate::remote::handles(&args) {
+        let _ = tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_env_filter(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+            )
+            .try_init();
+        std::process::exit(crate::remote::run(&args).await);
+    }
+
     init_tracing(None)?;
 
     if args.contains(&"--watchdog".to_string()) {
