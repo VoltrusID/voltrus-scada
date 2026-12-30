@@ -504,9 +504,29 @@ pub async fn logout(
     tag = "Auth",
     security(("api_key" = []), ("cookie_auth" = []))
 )]
-pub async fn auth_me(State(state): State<AppState>, jar: CookieJar) -> impl IntoResponse {
+pub async fn auth_me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> impl IntoResponse {
     let token = jar.get("voltrus_token").map(|c| c.value()).unwrap_or("");
     if token.is_empty() {
+        // An API key (the command-line client's `voltrus whoami`): its
+        // effective role, and `api_key:<id>` as the name.
+        if let Some(key) = headers
+            .get("X-API-Key")
+            .and_then(|h| h.to_str().ok())
+            .filter(|k| !k.is_empty())
+            && let Some((user, _)) =
+                crate::api::auth_middleware::authenticate_api_key(&state, key).await
+        {
+            return Json(json!({
+                "authenticated": true,
+                "username": user.username,
+                "role": user.role,
+                "api_key": true,
+            }));
+        }
         return Json(json!({"authenticated": false}));
     }
     match crate::api::auth_middleware::verify_session_user(&state, token).await {

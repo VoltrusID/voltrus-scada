@@ -4,6 +4,37 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.77.0
+
+Nothing to do; every existing command and option works as before (tests pin
+them: `tests/cli_legacy.rs`). New:
+
+- **A command-line client for running servers** ([cli.md](cli.md)):
+  `voltrus login`, `status`, `tags list|get|read|watch|write`,
+  `alarms list|active|ack|shelve|unshelve|journal|summary|watch`, `events`,
+  `audit`, `history` (CSV/JSON export, aggregates), `devices`, `users`,
+  `screens`, `project pull|diff|apply` (infrastructure as code with exit
+  codes for CI), `api`, `completions`. Saved credentials go to
+  `~/.config/voltrus/cli.toml` (`%APPDATA%\Voltrus SCADA\cli.toml` on
+  Windows), readable by the user only.
+- `voltrus discover --protocol` adds S7, EtherNet/IP, OPC UA, DNP3 and BACnet
+  to the Modbus TCP scan. Without `--protocol` it prints the same JSON as
+  before.
+- `voltrus --version`.
+- `GET /api/v1/auth/me` answers for an API key too (`api_key: true`, its
+  role), so a client can tell which role a key has.
+
+Fixes:
+
+- `voltrus backup` and the archive `export` copied the database at about
+  80 KB/s (5 pages per 250 ms): 40 seconds for a 3 MB database, hours for a
+  large one. They copy 4 MB per step now.
+- Applying a project file and then comparing it with the server reported
+  changes that were not there: screen symbols and connections listed in
+  another order than export writes them, and floats that came back one digit
+  off from stored JSON. Both compare equal now, so `voltrus project diff`
+  right after `project apply` (or `project import`) is clean.
+
 ## v0.76.2
 
 Nothing to do. The Linux (musl) release binaries are built with Zig 0.15.2

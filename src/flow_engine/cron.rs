@@ -210,7 +210,7 @@ fn parse_field(field: &str, min: u32, max: u32, names: &[&str], what: &str) -> R
 
 /// The server's UTC offset in seconds at `unix_secs`.
 #[cfg(unix)]
-fn local_offset_secs(unix_secs: i64) -> i64 {
+pub(crate) fn local_offset_secs(unix_secs: i64) -> i64 {
     // `time` refuses to read the local offset once the process has threads;
     // localtime_r is thread-safe and reads the same zone data.
     let t = unix_secs as libc::time_t;
@@ -226,7 +226,7 @@ fn local_offset_secs(unix_secs: i64) -> i64 {
 }
 
 #[cfg(not(unix))]
-fn local_offset_secs(_unix_secs: i64) -> i64 {
+pub(crate) fn local_offset_secs(_unix_secs: i64) -> i64 {
     time::UtcOffset::current_local_offset()
         .map(|o| o.whole_seconds() as i64)
         .unwrap_or(0)

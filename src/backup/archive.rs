@@ -65,8 +65,12 @@ pub(crate) fn create_sqlite_backup(db_path: &str) -> Result<String> {
         .with_context(|| format!("Failed to create temp database: {}", temp_path))?;
 
     let backup = Backup::new(&src, &mut dst).context("Failed to initialize SQLite backup")?;
+    // 1024 pages (4 MB) per step with a short pause between steps: a running
+    // server keeps writing meanwhile (WAL), and the copy no longer crawls.
+    // It used to copy 5 pages per 250 ms, about 80 KB/s: 40 s for a 3 MB
+    // database, hours for a large one.
     backup
-        .run_to_completion(5, std::time::Duration::from_millis(250), None)
+        .run_to_completion(1024, std::time::Duration::from_millis(5), None)
         .context("SQLite backup failed")?;
 
     Ok(temp_path)
