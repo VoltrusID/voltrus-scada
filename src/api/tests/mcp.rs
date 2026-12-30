@@ -2923,7 +2923,7 @@ async fn mcp_public_calls_are_rate_limited_per_client() {
 }
 
 #[tokio::test]
-async fn mcp_public_refuses_answers_over_the_size_limit() {
+async fn mcp_public_cuts_long_lists_to_the_size_limit() {
     let mut config = public_config();
     config.public.max_response_bytes = 4096;
     let f = guarded_fixture(config).await;
@@ -2936,9 +2936,169 @@ async fn mcp_public_refuses_answers_over_the_size_limit() {
         )
         .await;
     }
-    let e = tool_err(&f.app, Auth::None, "list_tags", json!({})).await;
+    let resp = call(&f.app, Auth::None, "list_tags", json!({})).await;
+    let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.len() <= 4096, "{}", text.len());
+    let out = &resp["result"]["structuredContent"];
+    let cut = &out["cut_to_fit"];
+    assert_eq!(cut["field"], "tags", "{out}");
+    assert_eq!(cut["total"], 40, "{out}");
+    let shown = cut["shown"].as_u64().unwrap();
+    assert!(shown > 0 && shown < 40, "{cut}");
+    assert_eq!(out["tags"].as_array().unwrap().len() as u64, shown);
+    assert_eq!(out["count"].as_u64().unwrap(), shown);
+    assert!(cut["note"].as_str().unwrap().contains("more are available"));
+    // An answer that fits is not touched.
+    let small = ok(&f.app, Auth::None, "list_tags", json!({"limit": 2})).await;
+    assert!(small.get("cut_to_fit").is_none(), "{small}");
+    assert_eq!(out["truncated"], true);
+}
+
+#[tokio::test]
+async fn mcp_public_refuses_an_answer_it_cannot_cut() {
+    let mut config = public_config();
+    config.public.max_response_bytes = 40;
+    let f = guarded_fixture(config).await;
+    let e = tool_err(&f.app, Auth::None, "alarm_summary", json!({})).await;
     assert!(e.contains("over the public endpoint"), "{e}");
-    ok(&f.app, Auth::None, "list_tags", json!({"limit": 2})).await;
+}
+
+/// A day of samples every ~5 s (jittered, so not evenly spaced) with full
+/// precision values for `tags` tags of one device: what a busy plant stores.
+async fn store_busy_day(f: &Fixture, tags: usize) -> Vec<String> {
+    let mut keys = Vec::new();
+    for i in 0..tags {
+        let key = format!("line_2_machine_{i}_speed");
+        ok(
+            &f.app,
+            Auth::Bearer(&f.integration_key),
+            "create_tag",
+            json!({"key": key, "name": format!("Line 2 machine {i} speed"), "unit": "bpm",
+                   "source_type": "modbus", "device_id": "line2"}),
+        )
+        .await;
+        keys.push(key);
+    }
+    let now = crate::timeutil::now_secs();
+    let mut rows = Vec::new();
+    let mut t = now - 24 * 3600;
+    let mut n = 0i64;
+    while t < now {
+        for (i, key) in keys.iter().enumerate() {
+            let v = 280.0 + (n as f64 * 0.013 + i as f64).sin() * 17.123_456_789 + 1.0 / 3.0;
+            rows.push(("line2".to_string(), t, key.clone(), v));
+        }
+        n += 1;
+        t += 4 + n % 3;
+    }
+    f.storage.insert_batch(&rows).await.unwrap();
+    keys
+}
+
+#[tokio::test]
+async fn mcp_public_history_is_downsampled_to_fit_the_size_limit() {
+    let mut config = public_config();
+    config.public.max_response_bytes = 96 * 1024;
+    config.public.max_history_keys = 10;
+    let f = guarded_fixture(config).await;
+    let keys = store_busy_day(&f, 10).await;
+
+    let mut buckets = Vec::new();
+    for n in [2usize, 10] {
+        for agg in ["sampling", "avg", "minmax"] {
+            let resp = call(
+                &f.app,
+                Auth::None,
+                "read_history",
+                json!({"keys": &keys[..n], "range": "24h", "agg": agg}),
+            )
+            .await;
+            assert_eq!(resp["result"]["isError"], false, "{n} {agg}: {resp}");
+            let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.len() <= 96 * 1024, "{n} {agg}: {} bytes", text.len());
+            let out = &resp["result"]["structuredContent"];
+            for key in &keys[..n] {
+                let count = out["data"][key]["count"].as_u64().unwrap();
+                assert!(count >= 24, "{n} {agg} {key}: {count}");
+            }
+            if agg == "sampling" {
+                // A day at ~5 s is far more than fits: thinned, and said so.
+                assert_eq!(out["downsampled"], true, "{n} {agg}");
+                assert!(out["bucket_ms"].as_u64().unwrap() > 1000, "{n} {agg}");
+                let note = out["note"].as_str().unwrap();
+                assert!(note.contains("96 KB answer limit"), "{note}");
+            }
+            if agg == "sampling" {
+                buckets.push(out["bucket_ms"].as_u64().unwrap());
+            }
+        }
+    }
+
+    // More tags share the same bytes: sparser samples.
+    assert!(buckets[1] > buckets[0], "{buckets:?}");
+
+    // The default (avg, 8 min buckets) of 2 tags fits as it is.
+    let out = ok(
+        &f.app,
+        Auth::None,
+        "read_history",
+        json!({"keys": &keys[..2], "range": "24h"}),
+    )
+    .await;
+    assert!(out.get("downsampled").is_none(), "{}", out["note"]);
+    assert_eq!(out["bucket_ms"], 480_000);
+
+    // A signed-in caller has the larger limit: more detail for the same call.
+    let signed_in = ok(
+        &f.app,
+        Auth::Bearer(&f.api_key),
+        "read_history",
+        json!({"keys": &keys[..2], "range": "24h", "agg": "sampling"}),
+    )
+    .await;
+    let public = ok(
+        &f.app,
+        Auth::None,
+        "read_history",
+        json!({"keys": &keys[..2], "range": "24h", "agg": "sampling"}),
+    )
+    .await;
+    let count = |o: &Value| o["data"][&keys[0]]["count"].as_u64().unwrap();
+    assert!(
+        count(&signed_in) > count(&public),
+        "{} vs {}",
+        count(&signed_in),
+        count(&public)
+    );
+}
+
+#[tokio::test]
+async fn mcp_public_history_refuses_only_when_a_minimal_answer_cannot_fit() {
+    let mut config = public_config();
+    config.public.max_response_bytes = 4096;
+    config.public.max_history_keys = 10;
+    let f = guarded_fixture(config).await;
+    let keys = store_busy_day(&f, 10).await;
+    let e = tool_err(
+        &f.app,
+        Auth::None,
+        "read_history",
+        json!({"keys": keys, "range": "24h", "agg": "minmax"}),
+    )
+    .await;
+    assert!(
+        e.contains("4 KB answer limit") && e.contains("fewer keys"),
+        "{e}"
+    );
+    // One tag still fits, thinned.
+    let out = ok(
+        &f.app,
+        Auth::None,
+        "read_history",
+        json!({"keys": &keys[..1], "range": "24h", "agg": "sampling"}),
+    )
+    .await;
+    assert_eq!(out["downsampled"], true);
 }
 
 #[tokio::test]

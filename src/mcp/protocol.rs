@@ -400,7 +400,7 @@ async fn tools_call(state: &AppState, user: &AuthUser, id: Value, params: Value)
     if let Some(limited) = rate_limited(state, user, id.clone(), !read_only) {
         return limited;
     }
-    execute(state, user, id, tool, arguments).await
+    execute(state, user, id, tool, arguments, None).await
 }
 
 /// `confirm_action`: carry out a proposed call.
@@ -437,7 +437,7 @@ async fn confirm(
     if let Some(limited) = rate_limited(state, user, id.clone(), true) {
         return limited;
     }
-    execute(state, user, id, tool, pending.arguments).await
+    execute(state, user, id, tool, pending.arguments, None).await
 }
 
 /// One line per argument, values as JSON, long values cut.
@@ -513,11 +513,13 @@ pub(super) async fn execute(
     id: Value,
     tool: &tools::Tool,
     arguments: Value,
+    max_answer_bytes: Option<usize>,
 ) -> Value {
     let name = tool.name;
     let ctx = Ctx {
         state: state.clone(),
         user: user.clone(),
+        max_answer_bytes,
     };
     let audit_keys: Vec<String> = arguments
         .as_object()

@@ -4,8 +4,10 @@
 //! (see `auth_or_public_middleware`). On top of what a viewer may do, a public
 //! call is limited to the tools of `mcp.public.tools` that only read, counted
 //! per client address, run in a fixed number of slots, has its history window,
-//! tag count and list length capped, and its answer is cut off at
-//! `mcp.public.max_response_bytes`. Fields that tell how the server reaches the
+//! tag count and list length capped, and its answer fits
+//! `mcp.public.max_response_bytes`: `read_history` thins its series to fit, and
+//! a list answer too long is cut, with a `truncated` note saying more are
+//! available. Fields that tell how the server reaches the
 //! plant or who did what (addresses, ports, host names, URLs, usernames) are
 //! removed from every answer, whatever the tool.
 
@@ -18,6 +20,9 @@ use super::protocol::{
 use super::tools;
 use crate::api::{AppState, AuthUser};
 use crate::models::McpPublicConfig;
+
+/// Key of the note on a list answer cut to fit the size limit.
+const CUT_KEY: &str = "cut_to_fit";
 
 /// Keys removed from public answers, at any depth.
 const PRIVATE_KEYS: &[&str] = &[
@@ -81,7 +86,15 @@ pub(super) async fn tools_call(
             "the public endpoint is busy with other callers; retry in a few seconds.",
         );
     };
-    let reply = execute(state, user, id.clone(), tool, arguments).await;
+    let reply = execute(
+        state,
+        user,
+        id.clone(),
+        tool,
+        arguments,
+        Some(config.max_response_bytes),
+    )
+    .await;
     finish(id, reply, config.max_response_bytes)
 }
 
@@ -158,7 +171,9 @@ fn strip_private(value: &mut Value) {
     }
 }
 
-/// Strip private fields from a tool result and refuse one over the size limit.
+/// Strip private fields from a tool result and fit it to the size limit: a
+/// list answer too long is cut (see [`truncate_to_fit`]); one that cannot be
+/// cut is refused.
 fn finish(id: Value, mut reply: Value, max_bytes: usize) -> Value {
     let Some(result) = reply.get_mut("result") else {
         return reply;
@@ -170,17 +185,22 @@ fn finish(id: Value, mut reply: Value, max_bytes: usize) -> Value {
         return reply;
     };
     strip_private(&mut content);
-    let text = serde_json::to_string(&content).unwrap_or_else(|_| "null".to_string());
+    let mut text = serde_json::to_string(&content).unwrap_or_else(|_| "null".to_string());
     if text.len() > max_bytes {
-        return tool_error(
-            id,
-            format!(
-                "the answer is {} KB, over the public endpoint's {} KB limit. Narrow it: fewer \
-                 tags (keys), one screen, a lower limit or a shorter window.",
-                text.len() / 1024,
-                max_bytes / 1024
-            ),
-        );
+        match truncate_to_fit(&mut content, max_bytes) {
+            Some(cut) => text = cut,
+            None => {
+                return tool_error(
+                    id,
+                    format!(
+                        "the answer is {} KB, over the public endpoint's {} KB limit. Narrow \
+                         it: fewer tags (keys), one screen, a lower limit or a shorter window.",
+                        text.len() / 1024,
+                        max_bytes / 1024
+                    ),
+                );
+            }
+        }
     }
     result_response(
         id,
@@ -190,6 +210,64 @@ fn finish(id: Value, mut reply: Value, max_bytes: usize) -> Value {
             "isError": false,
         }),
     )
+}
+
+/// Cut the longest top-level list of `content` (tags, alarms, values, ...) to
+/// as many leading entries as fit `max_bytes`, and say so in [`CUT_KEY`]
+/// (which list, how many shown of how many, how to see the rest). The JSON
+/// text when it fits; `None` when the answer has no list to cut, or even one
+/// entry is too large. History series are sized by `read_history` itself.
+fn truncate_to_fit(content: &mut Value, max_bytes: usize) -> Option<String> {
+    let obj = content.as_object_mut()?;
+    let (field, total) = obj
+        .iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_array()?.len())))
+        .filter(|(_, len)| *len > 1)
+        .max_by_key(|(k, _)| obj[k].to_string().len())?;
+    let full = obj.get(&field)?.as_array()?.clone();
+    let render = |obj: &mut serde_json::Map<String, Value>, shown: usize| {
+        obj.insert(field.clone(), Value::Array(full[..shown].to_vec()));
+        obj.insert(
+            CUT_KEY.into(),
+            json!({
+                "field": field,
+                "shown": shown,
+                "total": total,
+                "note": format!(
+                    "Only the first {shown} of {total} {field} fit the public endpoint's {} KB \
+                     answer limit; more are available. Narrow the request (fewer keys, one \
+                     screen, a lower limit or a shorter window) to see the rest.",
+                    max_bytes / 1024
+                ),
+            }),
+        );
+        serde_json::to_string(&*obj).unwrap_or_default()
+    };
+    // The most leading entries that fit: fewer entries are never longer.
+    let (mut lo, mut hi) = (0usize, total - 1);
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if render(obj, mid).len() <= max_bytes {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo == 0 {
+        obj.insert(field, Value::Array(full));
+        obj.remove(CUT_KEY);
+        return None;
+    }
+    // A count next to the list would now disagree with it: say what is shown.
+    if obj.get("count").and_then(Value::as_u64) == Some(total as u64) {
+        obj.insert("count".into(), json!(lo));
+    }
+    // `list_tags` says itself whether it left tags out.
+    if obj.get("truncated").is_some_and(Value::is_boolean) {
+        obj.insert("truncated".into(), json!(true));
+    }
+    let text = render(obj, lo);
+    (text.len() <= max_bytes).then_some(text)
 }
 
 #[cfg(test)]
@@ -244,5 +322,34 @@ mod tests {
         assert_eq!(out["result"]["structuredContent"]["devices"][0]["id"], "d");
         let small = finish(json!(1), reply, 10);
         assert_eq!(small["result"]["isError"], true);
+    }
+
+    #[test]
+    fn long_lists_are_cut_to_fit_with_a_note() {
+        let rows: Vec<Value> = (0..200)
+            .map(|i| json!({"id": i, "message": format!("alarm number {i} with some words")}))
+            .collect();
+        let reply = json!({"jsonrpc": "2.0", "id": 1, "result": {
+            "content": [], "isError": false,
+            "structuredContent": {"alarms": rows, "count": 200, "tiny": [1, 2]}
+        }});
+        let out = finish(json!(1), reply, 4096);
+        assert_eq!(out["result"]["isError"], false, "{out}");
+        let text = out["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.len() <= 4096, "{}", text.len());
+        let content = &out["result"]["structuredContent"];
+        let shown = content["cut_to_fit"]["shown"].as_u64().unwrap();
+        assert!(shown > 10 && shown < 200, "{shown}");
+        assert_eq!(content["cut_to_fit"]["field"], "alarms");
+        assert_eq!(content["cut_to_fit"]["total"], 200);
+        assert_eq!(content["count"].as_u64(), Some(shown));
+        assert_eq!(content["alarms"][0]["id"], 0);
+        // Not one more would have fit.
+        let mut more = content.clone();
+        more["alarms"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": shown, "message": format!("alarm number {shown} with some words")}));
+        assert!(serde_json::to_string(&more).unwrap().len() > 4096);
     }
 }
