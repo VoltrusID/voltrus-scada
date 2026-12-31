@@ -52,6 +52,9 @@ pub struct ServerError {
     /// The current revision a refused revision-checked save names (409
     /// `{"error", "code": "conflict", "revision"}`).
     pub revision: Option<String>,
+    /// The password was right and the account asks for a two-step code (or
+    /// the code sent was refused).
+    pub two_step: bool,
 }
 
 impl ServerError {
@@ -67,6 +70,9 @@ impl ServerError {
         let code = field("code");
         let node_id = field("node_id");
         let revision = field("revision");
+        let two_step = value
+            .as_ref()
+            .is_some_and(|value| value["two_step_required"] == true);
         let signature_required = value
             .as_ref()
             .and_then(|value| value.get("signature_required"))
@@ -78,6 +84,7 @@ impl ServerError {
             signature_required,
             node_id,
             revision,
+            two_step,
         }
     }
 
@@ -108,6 +115,13 @@ pub fn refused(error: &anyhow::Error) -> bool {
         .is_some_and(ServerError::refuses_credentials)
 }
 
+/// Whether a sign-in failed for want of a (right) two-step code.
+pub fn wants_code(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<ServerError>()
+        .is_some_and(|error| error.two_step)
+}
+
 pub const TOKEN_COOKIE: &str = "voltrus_token";
 pub const REFRESH_COOKIE: &str = "voltrus_refresh";
 
@@ -115,6 +129,8 @@ pub const REFRESH_COOKIE: &str = "voltrus_refresh";
 struct LoginBody<'a> {
     username: &'a str,
     password: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -753,10 +769,25 @@ impl VoltrusApi {
     /// POST /api/v1/auth/login — captures the `voltrus_token` and
     /// `voltrus_refresh` cookies.
     pub async fn login(&mut self, username: &str, password: &str) -> Result<LoginOk> {
+        self.login_with(username, password, None).await
+    }
+
+    /// [`login`](Self::login) with the code of two-step sign-in: from the
+    /// authenticator app, or a recovery code.
+    pub async fn login_with(
+        &mut self,
+        username: &str,
+        password: &str,
+        code: Option<&str>,
+    ) -> Result<LoginOk> {
         let resp = self
             .http
             .post(format!("{}/api/v1/auth/login", self.base))
-            .json(&LoginBody { username, password })
+            .json(&LoginBody {
+                username,
+                password,
+                code,
+            })
             .send()
             .await
             .map_err(|e| anyhow!("connect failed: {e}"))?;
@@ -1428,6 +1459,26 @@ mod request_tests {
         let signed = with_signature(None, &signature()).unwrap();
         assert_eq!(signed["signature"]["password"], "secret");
         assert!(with_signature(Some(serde_json::json!([1])), &signature()).is_none());
+    }
+
+    #[test]
+    fn a_sign_in_that_wants_a_code_is_told_from_a_wrong_password() {
+        let error = |body: &str| {
+            anyhow::Error::from(ServerError::new(reqwest::StatusCode::UNAUTHORIZED, body))
+        };
+        let asked = error(r#"{"error": "Enter the code", "two_step_required": true}"#);
+        assert!(wants_code(&asked) && refused(&asked));
+        assert!(!wants_code(&error(r#"{"error": "Invalid credentials"}"#)));
+        let body = |code| {
+            serde_json::to_value(LoginBody {
+                username: "ana",
+                password: "secret",
+                code,
+            })
+            .unwrap()
+        };
+        assert!(body(None).get("code").is_none());
+        assert_eq!(body(Some("123456"))["code"], "123456");
     }
 
     #[test]

@@ -444,6 +444,7 @@ fn a_locked_station_account_is_tried_again_once_the_lock_runs_out(cx: &mut TestA
     h.event(Event::SignInFailed {
         message: "Account locked. Please try again later.".into(),
         refused: true,
+        two_step: false,
     });
     assert!(matches!(station_status(&mut h), Some(Status::Refused(_))));
     h.cx.executor().advance_clock(Duration::from_secs(10 * 60));
@@ -463,6 +464,7 @@ fn a_refusal_that_may_be_a_lock_is_tried_again_once_a_lock_would_run_out(cx: &mu
     h.event(Event::SignInFailed {
         message: "Invalid credentials, or too many attempts: try again later".into(),
         refused: true,
+        two_step: false,
     });
     assert!(matches!(station_status(&mut h), Some(Status::Refused(_))));
     h.cx.executor().advance_clock(Duration::from_secs(10 * 60));
@@ -522,6 +524,7 @@ fn a_local_station_shows_its_state_and_signs_in_by_itself(cx: &mut TestAppContex
             url,
             username,
             password,
+            ..
         } => Some((url, username, password)),
         _ => None,
     });
@@ -550,6 +553,7 @@ fn a_local_station_shows_its_state_and_signs_in_by_itself(cx: &mut TestAppContex
     h.event(Event::SignInFailed {
         message: "Invalid credentials".into(),
         refused: true,
+        two_step: false,
     });
     assert!(matches!(station_status(&mut h), Some(Status::Refused(_))));
     h.cx.executor().advance_clock(Duration::from_secs(60));
@@ -587,6 +591,7 @@ fn an_unreachable_station_waits_and_asks_again(cx: &mut TestAppContext) {
     h.event(Event::SignInFailed {
         message: "error sending request".into(),
         refused: false,
+        two_step: false,
     });
     h.draw();
     h.update(|console, _, _| {
@@ -609,6 +614,7 @@ fn an_unreachable_station_waits_and_asks_again(cx: &mut TestAppContext) {
     h.event(Event::SignInFailed {
         message: "Invalid credentials".into(),
         refused: true,
+        two_step: false,
     });
     h.draw();
     assert!(matches!(
@@ -965,6 +971,65 @@ fn assert_sign_in_fits(h: &mut Harness, height: f32) {
         card.bottom() <= fields.bottom() + px(80.0),
         "{height}: the card {card:?} runs on past its content {fields:?}"
     );
+}
+
+#[gpui::test]
+fn an_account_with_two_step_sign_in_is_asked_for_its_code(cx: &mut TestAppContext) {
+    let mut h = Harness::new(cx);
+    let fill = |h: &mut Harness| {
+        h.update(|console, window, cx| {
+            let inputs = &console.inputs;
+            for (field, text) in [
+                (&inputs.url, crate::console::testing::SERVER),
+                (&inputs.username, "ana"),
+                (&inputs.password, "secret"),
+            ] {
+                field.update(cx, |field, cx| field.set_text(text, cx));
+            }
+            console.sign_in(window, cx);
+        });
+        h.commands().into_iter().find_map(|command| match command {
+            Command::SignIn { code, .. } => Some(code),
+            _ => None,
+        })
+    };
+    let refuse = |h: &mut Harness| {
+        h.event(Event::SignInFailed {
+            message: "The code is not right".into(),
+            refused: true,
+            two_step: true,
+        });
+        h.draw();
+    };
+    h.draw();
+    assert!(h.cx.debug_bounds("sign-in-code").is_none());
+    assert_eq!(fill(&mut h), Some(None));
+    // The first ask shows the field and no error.
+    refuse(&mut h);
+    assert!(h.cx.debug_bounds("sign-in-code").is_some());
+    assert!(h.update(|console, _, _| console.error.is_none() && !console.busy));
+    // Without a code nothing is sent; with one it goes along.
+    h.update(|console, window, cx| console.sign_in(window, cx));
+    assert!(h.commands().is_empty());
+    h.update(|console, window, cx| {
+        console
+            .inputs
+            .code
+            .update(cx, |field, cx| field.set_text(" 123456 ", cx));
+        console.sign_in(window, cx);
+    });
+    assert!(h.commands().iter().any(
+        |command| matches!(command, Command::SignIn { code: Some(code), .. } if code == "123456")
+    ));
+    // A wrong one says so and empties the field.
+    refuse(&mut h);
+    h.update(|console, _, cx| {
+        assert_eq!(console.error.as_deref(), Some("The code is not right"));
+        assert_eq!(console.inputs.code.read(cx).value(), "");
+    });
+    // Signed in: the next sign-in starts without it.
+    h.sign_in("admin");
+    assert!(!h.update(|console, _, _| console.needs_code));
 }
 
 #[gpui::test]

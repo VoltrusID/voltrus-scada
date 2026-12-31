@@ -7,9 +7,10 @@ page is where such changes are written down. Newest release first.
 ## v0.83.0
 
 - **Two-step sign-in.** Each user can turn on a code from an authenticator app
-  for their own account; nobody has to. The native console and the pairing of
-  the phone app do not ask for a code: an account that has it on cannot sign in
-  to the native console yet. See [Two-step sign-in](two-step.md).
+  for their own account; nobody has to. The web client, the native console and
+  the command line ask for it. An older native console cannot sign in to an
+  account that has it on; update it first. Pairing the phone app and Studio's
+  Deploy do not ask for a code. See [Two-step sign-in](two-step.md).
 - **The server keeps its secret.** Without `auth_secret` in the config the server
   used to make a new one at every start, which signed everyone out. It now keeps
   it in `auth-secret` beside the database: back that file up with the database.

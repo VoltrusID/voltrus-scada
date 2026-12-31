@@ -178,6 +178,8 @@ pub enum Command {
         url: String,
         username: String,
         password: String,
+        /// Of two-step sign-in, once the server asked for it.
+        code: Option<String>,
     },
     /// End the session: the server is told (`POST /auth/logout`, which
     /// revokes the refresh token) and the socket closes.
@@ -374,6 +376,8 @@ pub enum Event {
         /// disabled account), as opposed to being unreachable or busy:
         /// trying them again only counts towards locking the account.
         refused: bool,
+        /// The account asks for a two-step code, or refused the one sent.
+        two_step: bool,
     },
     PasswordChanged(Result<(), String>),
     Tags(Vec<DataSource>),
@@ -1001,11 +1005,12 @@ impl Actor {
                 url,
                 username,
                 password,
+                code,
             } => {
                 self.end_session();
                 self.out.send(Event::Link(Link::SigningIn));
                 let mut api = VoltrusApi::new(&url);
-                match api.login(&username, &password).await {
+                match api.login_with(&username, &password, code.as_deref()).await {
                     Ok(login) => {
                         let must_change = login.must_change_password;
                         self.out.send(Event::SignedIn {
@@ -1021,6 +1026,7 @@ impl Actor {
                         self.out.send(Event::SignInFailed {
                             message: error.to_string(),
                             refused: api::refused(&error),
+                            two_step: api::wants_code(&error),
                         });
                         self.out.send(Event::Link(Link::SignedOut));
                     }
@@ -3123,6 +3129,7 @@ mod tests {
             url: "http://plant".into(),
             username: "admin".into(),
             password: "hunter22".into(),
+            code: Some("hunter44".into()),
         };
         let change = Command::ChangePassword {
             current: "hunter22".into(),

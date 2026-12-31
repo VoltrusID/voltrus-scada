@@ -123,6 +123,7 @@ async fn live_login_sensors_ws_stream() {
         url: url.clone(),
         username: "no-such-user-probe".into(),
         password: "wrong".into(),
+        code: None,
     });
     let mut refused = false;
     for _ in 0..30 {
@@ -137,6 +138,7 @@ async fn live_login_sensors_ws_stream() {
         url: url.clone(),
         username: user.clone(),
         password: pass.clone(),
+        code: None,
     });
     let mut signed_in = false;
     let mut tags: Option<Vec<String>> = None;
@@ -291,6 +293,7 @@ async fn live_login_sensors_ws_stream() {
         url: url.clone(),
         username: user.clone(),
         password: pass.clone(),
+        code: None,
     });
     let signed_in = wait_for(&events, 20, |event| match event {
         Event::SignedIn { .. } => Some(Ok(())),
@@ -357,6 +360,7 @@ async fn data_manager_sources_round_trip(url: &str, user: &str, pass: &str) {
         url: url.to_owned(),
         username: user.to_owned(),
         password: pass.to_owned(),
+        code: None,
     });
     let signed_in = wait_for(&events, 30, |event| match event {
         Event::SignInFailed { message, .. } => panic!("sign-in failed: {message}"),
@@ -1846,6 +1850,7 @@ async fn admin_users_roles_keys_and_notification_rules(url: &str, user: &str, pa
         url: url.to_owned(),
         username: user.to_owned(),
         password: pass.to_owned(),
+        code: None,
     });
     wait_for(&events, 30, |event| match event {
         Event::SignInFailed { message, .. } => panic!("sign-in failed: {message}"),
@@ -1900,6 +1905,7 @@ async fn admin_users_roles_keys_and_notification_rules(url: &str, user: &str, pa
         url: url.to_owned(),
         username: self_name.clone(),
         password: self_pass.clone(),
+        code: None,
     });
     // A password an admin sets must be changed at the first sign-in; the
     // console asks before it loads anything.
@@ -2598,6 +2604,7 @@ async fn live_mimic_command() {
         url: url.clone(),
         username: user.clone(),
         password: pass.clone(),
+        code: None,
     });
     let live_link = wait_for(&events, 30, |event| match event {
         Event::Link(Link::Live) => Some(()),

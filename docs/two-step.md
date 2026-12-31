@@ -24,7 +24,8 @@ code is taken for that account for 15 minutes; the security log shows each one, 
 it means someone knows the password.
 
 `POST /api/v1/auth/login` takes the code as `code`. Without one it answers `401`
-with `"two_step_required": true`. The `voltrus` command line asks for it.
+with `"two_step_required": true`. The `voltrus` command line and the
+native console ask for it.
 
 ## The phone is gone
 
@@ -48,8 +49,8 @@ pair need the same `auth_secret` in both configs.
 
 - It cannot be required for everyone or for a role yet; the user list shows who
   has it on.
-- The native console has no field for the code yet: an account that has two-step
-  sign-in on cannot sign in there.
+- Studio's **Deploy to a server** has no field for the code: deploy with an
+  account that does not have two-step sign-in on.
 - The station account of a local station signs in by itself, without a code.
 - Electronic signatures ask for the password, not for a code.
 - The phone apps are paired with a QR code of their own and do not ask for one.
