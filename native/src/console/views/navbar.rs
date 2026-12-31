@@ -3,9 +3,8 @@
 //! tabs get one, the rest sit in the More menu at the end.
 //!
 //! It fits the window at every width: `navfit` picks how much it shows from
-//! the window's width and the measured widths of its labels (icon-only
-//! tabs, no names, a search button, the secondary controls folded into one
-//! menu, no host), so the avatar and sign-out are never clipped.
+//! the window's width and the measured widths of its labels (no wordmark,
+//! icon-only tabs, the secondary controls folded into one menu), so the avatar and sign-out are never clipped.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,13 +14,13 @@ use gpui::{
     Action, AnyElement, Context, FontWeight, Pixels, SharedString, TextRun, Window, canvas, div, px,
 };
 use vt_ui::Icon;
-use vt_ui::components::{IconButton, Tooltip, kbd, monogram};
+use vt_ui::components::{IconButton, Tooltip, kbd};
 use vt_ui::theme::*;
 
 use super::{ListKeys, capitalized, focus_ring, host, keyboard_list, window_controls};
 use crate::console::keys::{
     AlarmsToggleMute, ShellOpenSettings, ShellToggleNotifications, ShowMore, ShowNavMenu,
-    ToggleAppearance, TogglePalette, TogglePerfHud, display, hint, page_keys,
+    ToggleAppearance, TogglePalette, display, hint, page_keys,
 };
 use crate::console::navfit::{self, Fit, Parts, Tab};
 use crate::console::pages::{PAGES, PageSpec, Placement};
@@ -39,15 +38,13 @@ enum Control {
     Notifications,
     Settings,
     Sound,
-    Hud,
     Appearance,
 }
 
-const CONTROLS: [Control; 5] = [
+const CONTROLS: [Control; 4] = [
     Control::Notifications,
     Control::Settings,
     Control::Sound,
-    Control::Hud,
     Control::Appearance,
 ];
 
@@ -57,7 +54,6 @@ impl Control {
             Self::Notifications => Box::new(ShellToggleNotifications),
             Self::Settings => Box::new(ShellOpenSettings),
             Self::Sound => Box::new(AlarmsToggleMute),
-            Self::Hud => Box::new(TogglePerfHud),
             Self::Appearance => Box::new(ToggleAppearance),
         }
     }
@@ -74,7 +70,7 @@ thread_local! {
 
 /// The width of `text` in `family` at `size` and `weight`, as the text
 /// system lays it out.
-fn measure(
+pub(crate) fn measure(
     window: &Window,
     text: &str,
     size: Pixels,
@@ -126,7 +122,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     let theme = theme(cx).clone();
     let accent = theme.accent;
     let left = if cfg!(target_os = "macos") {
-        TRAFFIC_LIGHT_WIDTH
+        TRAFFIC_LIGHT_WIDTH + SPACE_4
     } else {
         SPACE_6
     };
@@ -178,7 +174,6 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             SANS,
             FontWeight::SEMIBOLD,
         ),
-        host: measure(window, &server, FONT_CAPTION, MONO, FontWeight::NORMAL),
         edition: edition
             .map(|label| measure(window, label, FONT_CAPTION, SANS, FontWeight::SEMIBOLD)),
         tabs: specs
@@ -187,13 +182,13 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             .map(|(spec, badge)| Tab {
                 label: measure(
                     window,
-                    spec.title,
+                    spec.nav_title(),
                     FONT_BODY,
                     SANS,
-                    if console.page == spec.page {
-                        FontWeight::MEDIUM
+                    if spec.lit(console.page) {
+                        FontWeight::SEMIBOLD
                     } else {
-                        FontWeight::NORMAL
+                        FontWeight::MEDIUM
                     },
                 ),
                 badge: (*badge > 0).then(|| {
@@ -208,23 +203,8 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             })
             .collect(),
         more: (!more.is_empty())
-            .then(|| measure(window, &more_label, FONT_BODY, SANS, FontWeight::NORMAL)),
-        search_label: measure(window, "Search", FONT_SMALL, SANS, FontWeight::NORMAL),
-        search_keys: measure(
-            window,
-            &palette_keys,
-            FONT_CAPTION,
-            MONO,
-            FontWeight::NORMAL,
-        ),
+            .then(|| measure(window, &more_label, FONT_BODY, SANS, FontWeight::SEMIBOLD)),
         controls: CONTROLS.len(),
-        name: measure(window, &username, FONT_SMALL, SANS, FontWeight::MEDIUM).max(measure(
-            window,
-            &role,
-            FONT_CAPTION,
-            SANS,
-            FontWeight::NORMAL,
-        )),
         sign_out: !kiosk,
     };
     let fit = navfit::choose(&parts, f32::from(window.viewport_size().width));
@@ -253,8 +233,8 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                     .items_center()
                     .gap(SPACE_3)
                     .h(CONTROL_MD)
-                    .px(SPACE_5)
-                    .rounded(RADIUS_MD)
+                    .px(px(navfit::tab_padding(fit)))
+                    .rounded_full()
                     .cursor_pointer()
                     .tab_index(0)
                     .border_1()
@@ -265,7 +245,12 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                     } else {
                         theme.fg_muted
                     })
-                    .when(more_active || more_open, |this| this.bg(theme.selected))
+                    .font_weight(if more_active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .when(more_open, |this| this.bg(theme.hover))
                     .when(!more_active, |this| {
                         this.hover(move |style| style.bg(hover).text_color(hover_fg))
                     })
@@ -273,16 +258,13 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                     .on_click(cx.listener(|_, _, window, cx| {
                         window.dispatch_action(Box::new(ShowMore), cx);
                     }))
-                    .child(vt_ui::icon(
-                        Icon::Ellipsis,
-                        ICON_MD,
-                        if more_active {
-                            theme.accent
+                    .map(|this| {
+                        if fit.tab_labels() {
+                            this.child(more_label)
                         } else {
-                            theme.fg_dim
-                        },
-                    ))
-                    .when(fit.tab_labels(), |this| this.child(more_label))
+                            this.child(vt_ui::icon(Icon::Ellipsis, ICON_MD, theme.fg_dim))
+                        }
+                    })
                     .child(vt_ui::icon(Icon::ChevronDown, ICON_SM, theme.fg_dim)),
             )
             // Where the menu opens: under this button.
@@ -296,74 +278,20 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             )
     });
 
-    let separator = || div().flex_none().w(px(1.0)).h(px(18.0)).bg(theme.border);
-    let search_tip = SharedString::from(format!("Search  {palette_keys}"));
-    let search = if fit.search_box() {
-        div()
-            .id("nav-palette")
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(SPACE_3)
-            .h(CONTROL_SM)
-            .px(SPACE_4)
-            .rounded(RADIUS_MD)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.surface)
-            .cursor_pointer()
-            .tab_index(0)
-            .focus(move |style| style.border_color(accent))
-            .hover(move |style| style.border_color(theme.border_strong))
-            .text_size(FONT_SMALL)
-            .text_color(theme.fg_dim)
-            .on_click(cx.listener(|_, _, window, cx| {
-                window.dispatch_action(Box::new(TogglePalette), cx);
-            }))
-            .child(vt_ui::icon(Icon::Search, ICON_SM, theme.fg_dim))
-            .child("Search")
-            .child(kbd(palette_keys, cx))
-            .into_any_element()
-    } else {
-        IconButton::new("nav-palette", Icon::Search)
-            .tooltip(search_tip)
-            .on_click(cx.listener(|_, _, window, cx| {
-                window.dispatch_action(Box::new(TogglePalette), cx);
-            }))
-            .into_any_element()
-    };
+    let search = IconButton::new("nav-palette", Icon::Search)
+        .tooltip(SharedString::from(format!("Search  {palette_keys}")))
+        .on_click(cx.listener(|_, _, window, cx| {
+            window.dispatch_action(Box::new(TogglePalette), cx);
+        }));
 
-    let user_tip = SharedString::from(format!("{username} · {role}"));
-    let names = fit.names();
+    let user_tip = SharedString::from(format!("{username} · {role} · {server}"));
     let user = div()
         .id("nav-user")
         .flex()
         .flex_none()
         .items_center()
-        .gap(SPACE_4)
-        .child(monogram(initials, theme.accent, px(navfit::LOGO)))
-        .when(names, |this| {
-            this.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(FONT_SMALL)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(username),
-                    )
-                    .child(
-                        div()
-                            .text_size(FONT_CAPTION)
-                            .text_color(theme.fg_dim)
-                            .child(role),
-                    ),
-            )
-        })
-        .when(!names, |this| {
-            this.tooltip(move |_, cx| Tooltip::view(user_tip.clone(), cx))
-        });
+        .child(avatar(initials, &theme))
+        .tooltip(move |_, cx| Tooltip::view(user_tip.clone(), cx));
 
     let controls: Vec<AnyElement> = if fit.folds_controls() {
         vec![menu_button(console, cx)]
@@ -400,30 +328,18 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .gap(SPACE_4)
                 .debug_selector(|| "nav-brand".into())
                 .child(super::brand::scada_mark(px(navfit::LOGO)))
-                .when(names, |this| {
+                .when(fit.wordmark(), |this| {
                     this.child(
                         div()
                             .text_size(FONT_EMPHASIS)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::BOLD)
                             .child(crate::console::shell::product_name(console)),
                     )
                 }),
         )
-        .when(fit.host(), |this| {
-            this.child(
-                div()
-                    .min_w(px(navfit::HOST_MIN))
-                    .max_w(px(navfit::HOST_MAX))
-                    .truncate()
-                    .debug_selector(|| "nav-host".into())
-                    .font_family(MONO)
-                    .text_size(FONT_CAPTION)
-                    .text_color(theme.fg_dim)
-                    .child(server),
-            )
-            .children(super::edition::badge(console, cx))
+        .when(fit.edition(), |this| {
+            this.children(super::edition::badge(console, cx))
         })
-        .child(separator())
         // Tabs give way before the controls and the avatar if a label
         // measured short: they clip, the avatar stays whole.
         .child(
@@ -462,7 +378,6 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .child(search),
         )
         .children(controls)
-        .child(separator())
         .child(user.debug_selector(|| "nav-avatar".into()))
         // The kiosk lock keeps the operator signed in.
         .when(!kiosk, |this| {
@@ -502,16 +417,6 @@ fn control_button(
             }))
             .into_any_element(),
         Control::Sound => super::alarms::mute_button(console, cx),
-        Control::Hud => IconButton::new("perf-hud", Icon::Activity)
-            .active(console.hud)
-            .tooltip(format!(
-                "Performance HUD  {}",
-                hint(&TogglePerfHud).unwrap_or_default()
-            ))
-            .on_click(cx.listener(|console, _, _, cx| {
-                console.set_hud(!console.hud, cx);
-            }))
-            .into_any_element(),
         Control::Appearance => {
             IconButton::new("appearance", if dark { Icon::Sun } else { Icon::Moon })
                 .tooltip(format!(
@@ -593,7 +498,6 @@ pub fn menu(console: &mut Console, window: &mut Window, cx: &mut Context<Console
     let theme = theme(cx).clone();
     let unread = console.unread_notifications();
     let muted = super::alarms::muted(console);
-    let hud = console.hud;
     let dark = theme.dark;
     let list = keyboard_list(
         ListKeys {
@@ -632,11 +536,6 @@ pub fn menu(console: &mut Console, window: &mut Window, cx: &mut Context<Console
                         "Alarm sound on"
                     },
                     !muted,
-                ),
-                Control::Hud => (
-                    vt_ui::icon(Icon::Activity, ICON_MD, theme.fg_muted).into_any_element(),
-                    "Performance HUD",
-                    hud,
                 ),
                 Control::Appearance => (
                     vt_ui::icon(
@@ -708,8 +607,7 @@ fn tab(
     cx: &mut Context<Console>,
 ) -> AnyElement {
     let theme = theme(cx).clone();
-    let page = spec.page;
-    let active = console.page == page;
+    let active = spec.lit(console.page);
     let hover = theme.hover;
     let hover_fg = theme.fg;
     let accent = theme.accent;
@@ -725,7 +623,7 @@ fn tab(
         .gap(SPACE_3)
         .h(CONTROL_MD)
         .px(px(navfit::tab_padding(fit)))
-        .rounded(RADIUS_MD)
+        .rounded_full()
         .cursor_pointer()
         .tab_index(0)
         .border_1()
@@ -733,22 +631,30 @@ fn tab(
         .focus(move |style| style.border_color(accent))
         .text_color(if active { theme.fg } else { theme.fg_muted })
         .font_weight(if active {
-            FontWeight::MEDIUM
+            FontWeight::SEMIBOLD
         } else {
-            FontWeight::NORMAL
+            FontWeight::MEDIUM
         })
-        .when(active, |this| this.bg(theme.selected))
+        .when(active && !fit.tab_labels(), |this| this.bg(theme.selected))
         .when(!active, |this| {
             this.hover(move |style| style.bg(hover).text_color(hover_fg))
         })
         .tooltip(move |_, cx| Tooltip::view(hint.clone(), cx))
-        .on_click(cx.listener(move |console, _, window, cx| console.show(page, window, cx)))
-        .child(vt_ui::icon(
-            spec.icon,
-            ICON_MD,
-            if active { theme.accent } else { theme.fg_dim },
-        ))
-        .when(fit.tab_labels(), |this| this.child(spec.title))
+        .on_click(cx.listener(move |console, _, window, cx| {
+            let page = spec.target(console);
+            console.show(page, window, cx);
+        }))
+        .map(|this| {
+            if fit.tab_labels() {
+                this.child(spec.nav_title())
+            } else {
+                this.child(vt_ui::icon(
+                    spec.icon,
+                    ICON_MD,
+                    if active { theme.accent } else { theme.fg_dim },
+                ))
+            }
+        })
         .when(badge > 0, |this| {
             this.child(
                 div()
@@ -756,17 +662,32 @@ fn tab(
                     .items_center()
                     .justify_center()
                     .min_w(px(18.0))
-                    .h(px(16.0))
+                    .h(px(19.0))
                     .px(SPACE_2)
                     .rounded_full()
-                    .bg(theme.danger)
-                    .text_color(super::text_on(theme.danger, &theme))
+                    .bg(theme.warning.opacity(0.18))
+                    .text_color(theme.warning)
                     .text_size(FONT_CAPTION)
                     .font_weight(FontWeight::BOLD)
                     .child(badge_text(badge)),
             )
         })
         .into_any_element()
+}
+
+/// The signed-in user's initials in a circle.
+fn avatar(initials: String, theme: &Theme) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(navfit::AVATAR))
+        .rounded_full()
+        .bg(theme.elevated)
+        .text_size(FONT_CAPTION)
+        .font_weight(FontWeight::BOLD)
+        .child(initials)
 }
 
 fn role_label(role: &str) -> String {

@@ -1787,7 +1787,7 @@ pub(crate) fn render(
                         .cursor_pointer()
                         .when(sorted.is_some(), |this| this.text_color(theme.fg))
                         .hover(|style| style.text_color(theme.fg))
-                        .child(column.title.to_uppercase())
+                        .child(crate::console::views::capitalized(column.title))
                         .children(sorted)
                         .on_click(cx.listener(move |console, _, _, cx| {
                             set_sort(protocol, console, index, cx)
@@ -2368,7 +2368,7 @@ fn draw_row(
                                 name
                             }))
                             .truncate()
-                            .child(column.title.to_uppercase())
+                            .child(crate::console::views::capitalized(column.title))
                     }),
             )
             .on_click(cx.listener(move |console, _, window, cx| select(console, window, cx)))
@@ -4047,7 +4047,7 @@ fn render_menu(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
                 .truncate()
-                .child(title.to_uppercase()),
+                .child(crate::console::views::capitalized(&title)),
         )
         // A long menu scrolls in a short window, the cursor's row in view.
         .child(

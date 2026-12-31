@@ -1039,8 +1039,8 @@ fn sheet_view(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.fg_dim)
                         .child(div().flex_1().child(format!("VALUES · {count}")))
-                        .child(div().w(px(110.0)).text_right().child("SAVED"))
-                        .child(div().w(px(130.0)).text_right().child("NOW")),
+                        .child(div().w(px(110.0)).text_right().child("Saved"))
+                        .child(div().w(px(130.0)).text_right().child("Now")),
                 )
                 .children(value_rows)
                 .when(count == 0, |this| {
@@ -1404,7 +1404,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child("DEVICE"),
+                .child("Device"),
         )
         .child(chips(
             "recipe-device",
@@ -1422,7 +1422,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                     .text_size(FONT_CAPTION)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.fg_dim)
-                    .child("CATEGORY"),
+                    .child("Category"),
             )
             .child(chips(
                 "recipe-category",
@@ -1463,21 +1463,21 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(div().flex_1().min_w_0().child("NAME"))
-        .child(div().w(px(DEVICE_W)).flex_none().child("DEVICE"))
-        .child(div().w(px(CATEGORY_W)).flex_none().child("CATEGORY"))
-        .child(div().w(px(VERSION_W)).flex_none().child("VER"))
+        .child(div().flex_1().min_w_0().child("Name"))
+        .child(div().w(px(DEVICE_W)).flex_none().child("Device"))
+        .child(div().w(px(CATEGORY_W)).flex_none().child("Category"))
+        .child(div().w(px(VERSION_W)).flex_none().child("Version"))
         .child(
             div()
                 .w(px(VALUES_W))
                 .flex_none()
                 .text_right()
-                .child("VALUES"),
+                .child("Values"),
         )
         .when(wide, |this| {
-            this.child(div().flex_1().min_w_0().child("DESCRIPTION"))
+            this.child(div().flex_1().min_w_0().child("Description"))
         })
-        .child(div().w(px(UPDATED_W)).flex_none().child("UPDATED"))
+        .child(div().w(px(UPDATED_W)).flex_none().child("Updated"))
         .child(div().w(px(ACTIONS_W)).flex_none());
     let body = match &list {
         None => notice("Fetching the recipes…", false, &theme),

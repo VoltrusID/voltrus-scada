@@ -9,6 +9,7 @@ use gpui::SharedString;
 use voltrus_scada_native::mimic::{Level, Live, Reading, Resolved, Values, Widget};
 
 use crate::console::store::{Status, Store, Tag};
+use voltrus_scada_native::scale::Limits;
 
 /// A tag as a widget draws it.
 #[derive(Debug, Clone)]
@@ -24,9 +25,12 @@ pub(crate) struct TagView {
     pub level: Level,
     pub min: f64,
     pub max: f64,
-    pub warn: f64,
-    pub crit: f64,
-    /// `source_type` is `digital`.
+    /// The limits that raise its alarms, low ones included.
+    pub limits: Limits,
+    /// Offline or never read: its value is not to be trusted.
+    pub silent: bool,
+    /// An on/off tag: `source_type` is `digital`, or 0 to 1 in whole
+    /// numbers without a unit.
     pub digital: bool,
     /// The latest samples, oldest first (`(Unix ms, value)`), for the
     /// widgets that draw a line; empty for the others.
@@ -53,9 +57,9 @@ impl TagView {
             level: level(tag.status),
             min: info.min_val,
             max: info.max_val,
-            warn: info.warn_val,
-            crit: info.crit_val,
-            digital: info.source_type == "digital",
+            limits: Limits::of(info.warn_val, info.crit_val, &info.source_config),
+            silent: matches!(tag.status, Status::Offline | Status::Unknown),
+            digital: info.source_type == "digital" || voltrus_scada_native::onoff::is_on_off(info),
             samples: kept,
         }
     }

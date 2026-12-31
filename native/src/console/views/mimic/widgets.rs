@@ -11,9 +11,8 @@
 use std::fmt::Write as _;
 
 use gpui::Hsla;
-use voltrus_scada_native::mimic::{
-    Level, Light, Reading, WidgetKind, fraction, is_on, status_light, zone,
-};
+use voltrus_scada_native::mimic::{Level, WidgetKind, fraction, is_on};
+use voltrus_scada_native::scale::{self, Band, Out, nice_ticks};
 
 use super::paint::{Align, Canvas, Hmi, Line, Paint, Shape, Text, Xf, fade};
 use super::scene::{Item, TagView, motion};
@@ -62,16 +61,17 @@ fn size(item: &Item) -> (f32, f32) {
     (item.widget.width as f32, item.widget.height as f32)
 }
 
-/// The bound tag's scale with the web's fallbacks (`sensor?.min_val ?? 0`…).
+/// The bound tag's scale; 0 to 100 without one.
 struct Scale<'a> {
     min: f64,
     max: f64,
-    warn: f64,
-    crit: f64,
     decimals: usize,
     unit: &'a str,
     name: &'a str,
     value: Option<f64>,
+    level: Level,
+    silent: bool,
+    bands: Vec<Band>,
 }
 
 impl<'a> Scale<'a> {
@@ -80,22 +80,24 @@ impl<'a> Scale<'a> {
             Some(tag) => Self {
                 min: tag.min,
                 max: tag.max,
-                warn: tag.warn,
-                crit: tag.crit,
                 decimals: tag.decimals,
                 unit: tag.unit.as_str(),
                 name: tag.name.as_str(),
-                value: tag.value,
+                value: tag.value.filter(|value| value.is_finite()),
+                level: tag.level,
+                silent: tag.silent,
+                bands: tag.limits.bands(tag.min, tag.max),
             },
             None => Self {
                 min: 0.0,
                 max: 100.0,
-                warn: 75.0,
-                crit: 90.0,
                 decimals: 1,
                 unit: "",
                 name: "",
                 value: None,
+                level: Level::Normal,
+                silent: false,
+                bands: Vec::new(),
             },
         }
     }
@@ -105,29 +107,205 @@ impl<'a> Scale<'a> {
         self.value.unwrap_or(self.min)
     }
 
-    /// `max - min || 1`.
-    fn range(&self) -> f64 {
-        let range = self.max - self.min;
-        if range == 0.0 { 1.0 } else { range }
-    }
-
     fn at(&self, value: f64) -> f32 {
         fraction(value, self.min, self.max) as f32
     }
 
+    /// Where the value lies, 0 to 1; 0 without one.
     fn pct(&self) -> f32 {
-        self.at(self.shown())
+        self.value.map_or(0.0, |value| self.at(value))
     }
 
-    fn zone(&self) -> Level {
-        zone(self.shown(), self.min, self.max, self.warn, self.crit)
+    /// The colour of the tag's alarm state, never a guess from the limits;
+    /// `normal` when it has none.
+    fn color(&self, hmi: &Hmi, normal: Hsla) -> Hsla {
+        match self.level {
+            _ if self.silent => hmi.fg_dim,
+            Level::Normal => normal,
+            level => level_color(hmi, level),
+        }
     }
 
-    /// The value with the tag's decimals, `--` without one.
+    /// The value with the tag's decimals, a dash without one.
     fn text(&self) -> String {
         self.value
-            .map_or_else(|| "--".to_owned(), |v| format!("{v:.*}", self.decimals))
+            .map_or_else(|| "—".to_owned(), |v| format!("{v:.*}", self.decimals))
     }
+}
+
+/// A round gauge: a quiet track, the value as an arc in its state colour,
+/// and outside it a thin line where the tag is out of limits. The figure
+/// stands free in the middle, so nothing crosses it.
+struct Dial {
+    cx: f32,
+    cy: f32,
+    r: f32,
+    width: f32,
+    /// Degrees, clockwise on screen from 3 o'clock.
+    start: f32,
+    sweep: f32,
+    ticks: bool,
+}
+
+impl Dial {
+    fn paint(&self, c: &mut Canvas<'_>, v: &Xf, s: &Scale<'_>, color: Hsla) {
+        let hmi = c.hmi;
+        let (cx, cy, r, width) = (self.cx, self.cy, self.r, self.width);
+        let at = |p: f32| self.start + self.sweep * p;
+        let arc = |from: f32, to: f32, r: f32| Shape::arc(cx, cy, r, at(from), at(to));
+        let round = Line::scaled(width).round();
+        c.stroke(v, &arc(0.0, 1.0, r), hmi.track, round);
+        let pct = s.pct();
+        if s.value.is_some() {
+            if pct > 0.002 {
+                c.stroke(v, &arc(0.0, pct, r), color, round);
+            }
+            let (x, y) = polar(cx, cy, r, -at(pct));
+            c.fill(
+                v,
+                &Shape::circle(x, y, (width / 2.0 - 3.0).max(2.0)),
+                hmi.surface,
+            );
+        }
+        for band in &s.bands {
+            let rim = r + width / 2.0 + 4.5;
+            c.stroke(
+                v,
+                &arc(band.from as f32, band.to as f32, rim),
+                out_color(hmi, band.out),
+                Line::scaled(3.0),
+            );
+        }
+        if self.ticks {
+            for (place, _) in nice_ticks(s.min, s.max, 5.0) {
+                let angle = -at(place as f32);
+                segment(
+                    c,
+                    v,
+                    polar(cx, cy, r - width / 2.0 - 4.0, angle),
+                    polar(cx, cy, r - width / 2.0 - 8.0, angle),
+                    fade(hmi.fg_dim, 0.7),
+                    Line::scaled(1.2).round(),
+                );
+            }
+        }
+    }
+}
+
+fn out_color(hmi: &Hmi, out: Out) -> Hsla {
+    match out {
+        Out::Warning => hmi.warning,
+        Out::Critical => hmi.danger,
+    }
+}
+
+/// A gauge's figure on the baseline `y`, as large as `size` and the room
+/// between the arcs allow, with its unit under it.
+fn figure(
+    c: &mut Canvas<'_>,
+    v: &Xf,
+    s: &Scale<'_>,
+    (x, y): (f32, f32),
+    size: f32,
+    room: f32,
+    unit: (f32, f32),
+) {
+    let hmi = c.hmi;
+    let text = s.text();
+    let size = size.min(room / (text.chars().count().max(1) as f32 * 0.58));
+    c.text(v, (x, base(y, size)), &text, Text::new(size, hmi.fg).bold());
+    if !s.unit.is_empty() {
+        c.text(
+            v,
+            (x, base(unit.0, unit.1)),
+            s.unit,
+            Text::new(unit.1, hmi.fg_dim),
+        );
+    }
+}
+
+/// The two ends of a gauge's scale.
+fn ends(c: &mut Canvas<'_>, v: &Xf, s: &Scale<'_>, x1: f32, x2: f32, y: f32) {
+    let style = Text::new(11.0, c.hmi.fg_dim);
+    c.text(v, (x1, base(y, 11.0)), &scale::figure(s.min, None), style);
+    c.text(v, (x2, base(y, 11.0)), &scale::figure(s.max, None), style);
+}
+
+/// A straight scale in the local box `(x, y, w, h)`, along its longer way:
+/// the value as a filled bar, and a thin line beside it where the tag is
+/// out of limits.
+fn scale_bar(
+    c: &mut Canvas<'_>,
+    xf: &Xf,
+    s: &Scale<'_>,
+    (x, y, w, h): (f32, f32, f32, f32),
+    (vertical, inverted): (bool, bool),
+    color: Hsla,
+) {
+    let hmi = c.hmi;
+    let thick = if vertical { w } else { h };
+    // Along the scale: from the left, or from the bottom when upright.
+    let along = |from: f32, to: f32, across: f32, size: f32| {
+        let (from, to) = if inverted {
+            (1.0 - to, 1.0 - from)
+        } else {
+            (from, to)
+        };
+        if vertical {
+            (x + across, y + h * (1.0 - to), size, h * (to - from))
+        } else {
+            (x + w * from, y + across, w * (to - from), size)
+        }
+    };
+    let radius = thick / 2.0;
+    let track = Shape::round_rect(x, y, w, h, radius);
+    c.fill(xf, &track, hmi.track);
+    let pct = s.pct();
+    if pct > 0.0 {
+        let (fx, fy, fw, fh) = along(0.0, pct, 0.0, thick);
+        let shape = Shape::round_rect(fx, fy, fw, fh, radius.min(fw / 2.0).min(fh / 2.0));
+        c.fill(xf, &shape.within(&track), color);
+    }
+    for band in &s.bands {
+        let place = along(band.from as f32, band.to as f32, thick + 3.0, 3.0);
+        c.rect(xf, place, 1.5, out_color(hmi, band.out), None);
+    }
+}
+
+/// A figure and its unit on one line, centred on `mid`: at `x`, or in the
+/// middle when `centred` on it.
+fn reading(
+    c: &mut Canvas<'_>,
+    xf: &Xf,
+    s: &Scale<'_>,
+    (x, mid): (f32, f32),
+    (size, unit_size): (f32, f32),
+    align: Align,
+) -> f32 {
+    let hmi = c.hmi;
+    let text = s.text();
+    let big = Text::new(size, if s.silent { hmi.fg_dim } else { hmi.fg })
+        .bold()
+        .align(Align::Start);
+    let small = Text::new(unit_size, hmi.fg_dim).align(Align::Start);
+    let vw = c.text_width(xf, &text, big);
+    let uw = if s.unit.is_empty() {
+        0.0
+    } else {
+        4.0 + c.text_width(xf, s.unit, small)
+    };
+    let left = match align {
+        Align::Start => x,
+        Align::Middle => x - (vw + uw) / 2.0,
+        Align::End => x - vw - uw,
+    };
+    c.text(xf, (left, mid), &text, big);
+    if uw > 0.0 {
+        // On the figure's baseline.
+        let at = mid + (size - unit_size) * 0.35;
+        c.text(xf, (left + vw + 4.0, at), s.unit, small);
+    }
+    vw + uw
 }
 
 /// `--ok` / `--warn` / `--crit` for a band or a status.
@@ -233,17 +411,6 @@ fn polar(cx: f32, cy: f32, r: f32, degrees: f32) -> (f32, f32) {
     (cx + r * cos, cy - r * sin)
 }
 
-/// A gauge needle: a triangle from a tail behind the hub to the tip.
-fn needle(cx: f32, cy: f32, degrees: f32, length: f32, tail: f32, half: f32) -> Shape {
-    let rad = degrees.to_radians();
-    let tip = (cx + length * rad.cos(), cy - length * rad.sin());
-    let back = (cx - tail * rad.cos(), cy + tail * rad.sin());
-    let perp = rad + std::f32::consts::FRAC_PI_2;
-    let b1 = (back.0 + half * perp.cos(), back.1 - half * perp.sin());
-    let b2 = (back.0 - half * perp.cos(), back.1 + half * perp.sin());
-    Shape::polyline(&[tip, b1, b2], true)
-}
-
 /// A drop shadow under `shape`: the shape a unit lower, translucent black.
 fn shadow(c: &mut Canvas<'_>, xf: &Xf, shape: &Shape, alpha: f32) {
     let black = c.hmi.black;
@@ -260,42 +427,23 @@ fn area(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let widget = &item.widget;
-    c.rect(
-        xf,
-        (0.0, 0.0, w, h),
-        4.0,
-        hmi.area,
-        Some((hmi.area_edge, 1.0)),
-    );
-    let title = widget
-        .text("title")
-        .unwrap_or("Process Area")
-        .to_uppercase();
+    let edge = Some((hmi.border, 1.0));
+    c.rect(xf, (0.0, 0.0, w, h), 12.0, hmi.area, edge);
+    let title = widget.text("title").unwrap_or("Process Area");
     let subtitle = widget.text("subtitle").unwrap_or("");
-    let title_style = Text::new(12.0, hmi.fg_dim).bold().align(Align::Start);
-    let sub_style = Text::new(11.0, hmi.fg_muted).mono().align(Align::Start);
-    // `letter-spacing: .08em` widens the title.
-    let title_w =
-        c.text_width(xf, &title, title_style) + 12.0 * 0.08 * title.chars().count() as f32;
-    let sub_w = if subtitle.is_empty() {
-        0.0
-    } else {
-        8.0 + c.text_width(xf, subtitle, sub_style)
-    };
-    let (tw, th) = (10.0 + title_w + sub_w + 10.0, 5.0 + 14.4 + 4.0);
-    let tab = format!("M0 0 H{tw} V{} A4 4 0 0 1 {} {th} H0 Z", th - 4.0, tw - 4.0);
-    c.fill(xf, &Shape::svg_owned(&tab), fade(hmi.stroke, 0.1));
-    let edge = format!("M{tw} 0 V{} A4 4 0 0 1 {} {th} H0", th - 4.0, tw - 4.0);
-    c.stroke(
-        xf,
-        &Shape::svg_owned(&edge),
-        hmi.area_edge,
-        Line::scaled(1.0),
-    );
-    let mid = 5.0 + 7.2;
-    c.text(xf, (10.0, mid), &title, title_style);
-    if !subtitle.is_empty() {
-        c.text(xf, (10.0 + title_w + 8.0, mid + 0.5), subtitle, sub_style);
+    let room = (w - 28.0).max(0.0);
+    let title_style = Text::new(16.0, hmi.fg)
+        .bold()
+        .align(Align::Start)
+        .max_width(room);
+    let title_w = c.text_width(xf, title, title_style);
+    c.text(xf, (14.0, 17.5), title, title_style);
+    let left = room - title_w - 8.0;
+    if !subtitle.is_empty() && left > 20.0 {
+        let style = Text::new(13.0, hmi.fg_dim)
+            .align(Align::Start)
+            .max_width(left);
+        c.text(xf, (14.0 + title_w + 8.0, 18.5), subtitle, style);
     }
 }
 
@@ -307,109 +455,30 @@ fn gauge(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let s = Scale::of(item.primary.as_ref());
     let labels = item.widget.flag("showLabels") != Some(false);
     let named = labels && !s.name.is_empty();
-    let content = h * 0.9 + if named { 2.0 + 13.2 } else { 0.0 };
-    let top = (h - content) / 2.0;
-    let v = view_box(xf, (0.0, top, w, h * 0.9), (200.0, 165.0));
-    let (cx, cy, r, arc_w) = (100.0, 100.0, 75.0, 10.0);
-    let pct = s.pct();
-    let (warn, crit) = (s.at(s.warn), s.at(s.crit));
-    let color = level_color(hmi, s.zone());
-    // The 270° dial, clockwise on screen from 135° (the web's 225° to -45°).
-    let arc =
-        |from: f32, to: f32| Shape::arc(cx, cy, r, -225.0 + 270.0 * from, -225.0 + 270.0 * to);
-    c.stroke(
-        &v,
-        &arc(0.0, 1.0),
-        fade(hmi.border, 0.375),
-        Line::scaled(arc_w).round(),
-    );
-    let zone_line = Line::scaled(arc_w);
-    if warn > 0.0 {
-        c.stroke(&v, &arc(0.0, warn), fade(hmi.ok, 0.5), zone_line);
+    let dial_h = if named { h - 18.0 } else { h };
+    let v = view_box(xf, (0.0, 0.0, w, dial_h), (200.0, 176.0));
+    let color = s.color(hmi, token(hmi, item.widget.text("arcColor"), hmi.ok));
+    // 270 degrees, from the lower left over the top to the lower right.
+    Dial {
+        cx: 100.0,
+        cy: 96.0,
+        r: 80.0,
+        width: 13.0,
+        start: 135.0,
+        sweep: 270.0,
+        ticks: labels,
     }
-    if crit > warn {
-        c.stroke(&v, &arc(warn, crit), fade(hmi.warning, 0.5), zone_line);
-    }
-    if crit < 1.0 {
-        c.stroke(&v, &arc(crit, 1.0), fade(hmi.danger, 0.5), zone_line);
-    }
-    if pct > 0.0 {
-        c.stroke(
-            &v,
-            &arc(0.0, pct),
-            fade(color, 0.95),
-            Line::scaled(arc_w).round(),
-        );
-    }
-    // Ticks: 10 majors of 5.
-    let (mut major, mut minor) = (String::new(), String::new());
-    for i in 0..=50u8 {
-        let angle = 225.0 - 270.0 * f32::from(i) / 50.0;
-        let is_major = i % 5 == 0;
-        let outer = r + arc_w / 2.0 + 2.0;
-        let inner = if is_major {
-            r - arc_w / 2.0 - 6.0
-        } else {
-            r - arc_w / 2.0 - 2.0
-        };
-        let (x1, y1) = polar(cx, cy, inner, angle);
-        let (x2, y2) = polar(cx, cy, outer, angle);
-        let path = if is_major { &mut major } else { &mut minor };
-        let _ = write!(path, "M{x1} {y1} L{x2} {y2} ");
-    }
-    c.stroke(
-        &v,
-        &Shape::svg_owned(&minor),
-        fade(hmi.fg_muted, 0.4),
-        Line::scaled(0.6),
-    );
-    c.stroke(
-        &v,
-        &Shape::svg_owned(&major),
-        fade(hmi.fg_muted, 0.8),
-        Line::scaled(1.5),
-    );
+    .paint(c, &v, &s, color);
+    figure(c, &v, &s, (100.0, 107.0), 42.0, 118.0, (129.0, 15.0));
     if labels {
-        let style = Text::new(7.0, fade(hmi.fg_muted, 0.7)).mono();
-        for i in 0..=10u8 {
-            let p = f64::from(i) / 10.0;
-            let angle = 225.0 - 270.0 * f32::from(i) / 10.0;
-            let (x, y) = polar(cx, cy, r + arc_w / 2.0 + 14.0, angle);
-            let value = s.min + s.range() * p;
-            c.text(&v, (x, base(y + 3.0, 7.0)), &auto_fixed(value), style);
-        }
-    }
-    let hand = needle(cx, cy, 225.0 - 270.0 * pct, r - 14.0, 12.0, 3.0);
-    shadow(c, &v, &hand, 0.3);
-    c.fill(&v, &hand, color);
-    c.fill(&v, &Shape::circle(cx, cy, 7.0), hmi.surface);
-    c.stroke(
-        &v,
-        &Shape::circle(cx, cy, 7.0),
-        hmi.border,
-        Line::scaled(1.0),
-    );
-    c.fill(&v, &Shape::circle(cx, cy, 3.0), hmi.fg);
-    c.text(
-        &v,
-        (cx, base(cy + 30.0, 18.0)),
-        &s.text(),
-        Text::new(18.0, hmi.fg).mono().bold(),
-    );
-    if !s.unit.is_empty() {
-        c.text(
-            &v,
-            (cx, base(cy + 43.0, 10.0)),
-            s.unit,
-            Text::new(10.0, hmi.fg_muted),
-        );
+        ends(c, &v, &s, 43.0, 157.0, 172.0);
     }
     if named {
         c.text(
             xf,
-            (w / 2.0, top + h * 0.9 + 2.0 + 6.6),
+            (w / 2.0, h - 9.0),
             s.name,
-            Text::new(11.0, hmi.fg_muted).max_width(w),
+            Text::new(13.0, hmi.fg_muted).semibold().max_width(w),
         );
     }
 }
@@ -419,100 +488,22 @@ fn semicircle(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let hmi = c.hmi;
     let widget = &item.widget;
     let s = Scale::of(item.primary.as_ref());
-    let thick = widget.number("thickness").unwrap_or(12.0) as f32;
-    let v = view_box(xf, (0.0, 0.0, w, h), (200.0, 130.0));
-    let (cx, cy, r) = (100.0, 85.0, 65.0);
-    let pct = s.pct();
-    let (warn, crit) = (s.at(s.warn), s.at(s.crit));
-    let color = level_color(hmi, s.zone());
-    // Left to right over the top.
-    let arc =
-        |from: f32, to: f32| Shape::arc(cx, cy, r, -180.0 + 180.0 * from, -180.0 + 180.0 * to);
-    c.stroke(
-        &v,
-        &arc(0.0, 1.0),
-        fade(hmi.border, 0.3),
-        Line::scaled(thick).round(),
-    );
-    let zone_line = Line::scaled(thick);
-    if warn > 0.0 {
-        c.stroke(&v, &arc(0.0, warn), fade(hmi.ok, 0.45), zone_line);
+    let width = widget.number("thickness").unwrap_or(14.0).clamp(4.0, 30.0) as f32;
+    let v = view_box(xf, (0.0, 0.0, w, h), (200.0, 118.0));
+    let (r, y) = (87.0 - width / 2.0, 94.0);
+    Dial {
+        cx: 100.0,
+        cy: y,
+        r,
+        width,
+        start: 180.0,
+        sweep: 180.0,
+        ticks: widget.flag("showTicks") != Some(false),
     }
-    if crit > warn {
-        c.stroke(&v, &arc(warn, crit), fade(hmi.warning, 0.45), zone_line);
-    }
-    if crit < 1.0 {
-        c.stroke(&v, &arc(crit, 1.0), fade(hmi.danger, 0.45), zone_line);
-    }
-    if pct > 0.0 {
-        c.stroke(
-            &v,
-            &arc(0.0, pct),
-            fade(color, 0.95),
-            Line::scaled(thick).round(),
-        );
-    }
-    if widget.flag("showTicks") != Some(false) {
-        let (mut major, mut minor) = (String::new(), String::new());
-        let label = Text::new(6.5, fade(hmi.fg_muted, 0.7)).mono();
-        for i in 0..=50u8 {
-            let p = f32::from(i) / 50.0;
-            let angle = 180.0 * (1.0 - p);
-            let is_major = i % 5 == 0;
-            let outer = r + thick / 2.0 + 2.0;
-            let inner = if is_major {
-                r - thick / 2.0 - 5.0
-            } else {
-                r - thick / 2.0 - 1.0
-            };
-            let (x1, y1) = polar(cx, cy, outer, angle);
-            let (x2, y2) = polar(cx, cy, inner, angle);
-            let path = if is_major { &mut major } else { &mut minor };
-            let _ = write!(path, "M{x1} {y1} L{x2} {y2} ");
-            if i % 10 == 0 {
-                let (lx, ly) = polar(cx, cy, r + thick / 2.0 + 12.0, angle);
-                let value = s.min + s.range() * f64::from(i) / 50.0;
-                c.text(&v, (lx, base(ly + 3.0, 6.5)), &format!("{value:.0}"), label);
-            }
-        }
-        c.stroke(
-            &v,
-            &Shape::svg_owned(&minor),
-            fade(hmi.fg_muted, 0.35),
-            Line::scaled(0.5),
-        );
-        c.stroke(
-            &v,
-            &Shape::svg_owned(&major),
-            fade(hmi.fg_muted, 0.7),
-            Line::scaled(1.2),
-        );
-    }
-    let hand = needle(cx, cy, 180.0 * (1.0 - pct), r - 16.0, 8.0, 2.5);
-    shadow(c, &v, &hand, 0.25);
-    c.fill(&v, &hand, color);
-    c.fill(&v, &Shape::circle(cx, cy, 5.0), hmi.surface);
-    c.stroke(
-        &v,
-        &Shape::circle(cx, cy, 5.0),
-        hmi.border,
-        Line::scaled(0.8),
-    );
-    c.fill(&v, &Shape::circle(cx, cy, 2.0), hmi.fg);
-    c.text(
-        &v,
-        (cx, base(cy + 18.0, 20.0)),
-        &s.text(),
-        Text::new(20.0, hmi.fg).mono().bold(),
-    );
-    if !s.unit.is_empty() {
-        c.text(
-            &v,
-            (cx, base(cy + 30.0, 9.0)),
-            s.unit,
-            Text::new(9.0, hmi.fg_muted),
-        );
-    }
+    .paint(c, &v, &s, s.color(hmi, hmi.ok));
+    let room = 2.0 * (r - width / 2.0) - 30.0;
+    figure(c, &v, &s, (100.0, y - 6.0), 38.0, room, (y + 13.0, 13.0));
+    ends(c, &v, &s, 100.0 - r, 100.0 + r, y + width / 2.0 + 13.0);
 }
 
 fn donut(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
@@ -520,79 +511,52 @@ fn donut(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let hmi = c.hmi;
     let widget = &item.widget;
     let s = Scale::of(item.primary.as_ref());
-    let fill = token(hmi, widget.text("fillColor"), hmi.accent);
-    let thick = widget.number("thickness").unwrap_or(14.0) as f32;
+    let width = widget.number("thickness").unwrap_or(14.0).clamp(4.0, 30.0) as f32;
     // Only an explicit `true` shows the name.
     let named = widget.get("showName").and_then(|value| value.as_bool()) == Some(true)
         && !s.name.is_empty();
-    let content = h * 0.9 + if named { 12.0 } else { 0.0 };
-    let top = (h - content) / 2.0;
-    let v = view_box(xf, (0.0, top, w, h * 0.9), (200.0, 200.0));
-    let (cx, cy, r) = (100.0, 100.0, 75.0);
-    let pct = s.pct();
-    let color = match s.zone() {
-        Level::Normal => fill,
-        level => level_color(hmi, level),
-    };
-    let ring = Shape::circle(cx, cy, r);
-    c.stroke(&v, &ring, fade(hmi.border, 0.1), Line::scaled(thick + 4.0));
-    c.stroke(&v, &ring, fade(hmi.border, 0.2), Line::scaled(thick));
-    let edge = fade(hmi.border, 0.3);
-    c.stroke(
-        &v,
-        &Shape::circle(cx, cy, r + thick / 2.0),
-        edge,
-        Line::scaled(0.5),
-    );
-    c.stroke(
-        &v,
-        &Shape::circle(cx, cy, r - thick / 2.0),
-        edge,
-        Line::scaled(0.5),
-    );
-    if pct >= 1.0 {
-        c.stroke(&v, &ring, color, Line::scaled(thick));
-    } else if pct > 0.0 {
-        let arc = Shape::arc(cx, cy, r, -90.0, -90.0 + 360.0 * pct);
-        c.stroke(&v, &arc, color, Line::scaled(thick).round());
+    let ring_h = if named { h - 18.0 } else { h };
+    let v = view_box(xf, (0.0, 0.0, w, ring_h), (200.0, 200.0));
+    let r = 88.0 - width / 2.0;
+    Dial {
+        cx: 100.0,
+        cy: 100.0,
+        r,
+        width,
+        start: -90.0,
+        sweep: 360.0,
+        ticks: false,
     }
-    c.stroke(
+    .paint(
+        c,
         &v,
-        &Shape::circle(cx, cy, r - thick / 2.0 - 2.0),
-        fade(hmi.fg, 0.08),
-        Line::scaled(0.3),
+        &s,
+        s.color(hmi, token(hmi, widget.text("fillColor"), hmi.accent)),
     );
-    c.text(
-        &v,
-        (cx, base(cy - 6.0, 28.0)),
-        &s.text(),
-        Text::new(28.0, hmi.fg).mono().bold(),
-    );
-    c.text(
-        &v,
-        (cx, base(cy + 12.0, 11.0)),
-        s.unit,
-        Text::new(11.0, hmi.fg_muted),
-    );
-    if widget.flag("showPercentage") != Some(false) {
-        let text = if s.value.is_some() {
-            format!("{:.0}%", pct * 100.0)
-        } else {
-            "--%".to_owned()
-        };
+    // A tag already in percent does not say it twice.
+    let percent =
+        widget.flag("showPercentage") != Some(false) && s.value.is_some() && s.unit.trim() != "%";
+    let (y, unit) = if percent {
+        (106.0, 127.0)
+    } else {
+        (112.0, 134.0)
+    };
+    let room = 2.0 * (r - width / 2.0) - 34.0;
+    figure(c, &v, &s, (100.0, y), 42.0, room, (unit, 15.0));
+    if percent {
         c.text(
             &v,
-            (cx, base(cy + 27.0, 10.0)),
-            &text,
-            Text::new(10.0, fade(hmi.fg_muted, 0.7)).mono(),
+            (100.0, base(146.0, 13.0)),
+            &format!("{:.0}%", s.pct() * 100.0),
+            Text::new(13.0, hmi.fg_dim),
         );
     }
     if named {
         c.text(
             xf,
-            (w / 2.0, top + h * 0.9 + 6.0),
+            (w / 2.0, h - 9.0),
             s.name,
-            Text::new(10.0, hmi.fg_muted).max_width(w),
+            Text::new(13.0, hmi.fg_muted).semibold().max_width(w),
         );
     }
 }
@@ -602,67 +566,36 @@ fn meter(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let hmi = c.hmi;
     let widget = &item.widget;
     let s = Scale::of(item.primary.as_ref());
-    let fill = token(hmi, widget.text("fillColor"), hmi.ok);
-    let color = match s.zone() {
-        Level::Normal => fill,
-        level => level_color(hmi, level),
-    };
-    let v = view_box(xf, (0.0, 0.0, w, h), (200.0, 100.0));
-    let (bx, by, bw, bh) = (10.0, 30.0, 180.0, 24.0);
-    let pct = s.pct();
-    let track = Paint::gradient(180.0, (hmi.border, 0.0), (fade(hmi.border, 0.6), 1.0));
-    c.fill(&v, &Shape::round_rect(bx, by, bw, bh, bh / 2.0), track);
-    if pct > 0.0 {
-        let paint = Paint::gradient(90.0, (fade(color, 0.8), 0.0), (color, 1.0));
-        c.fill(
-            &v,
-            &Shape::round_rect(bx, by, (bw * pct).max(bh), bh, bh / 2.0),
-            paint,
-        );
-    }
-    if widget.flag("showTicks") != Some(false) {
-        let label = Text::new(7.0, hmi.fg_muted).mono();
-        for i in 0..=10u8 {
-            let x = bx + bw * f32::from(i) / 10.0;
-            let major = i % 5 == 0;
-            let (y2, width) = if major { (by, 1.5) } else { (by - 1.0, 0.5) };
-            segment(
-                c,
-                &v,
-                (x, by - 3.0),
-                (x, y2),
-                hmi.fg_muted,
-                Line::scaled(width),
-            );
-            if major {
-                let value = s.min + s.range() * f64::from(i) / 10.0;
-                c.text(&v, (x, base(by - 7.0, 7.0)), &format!("{value:.0}"), label);
-            }
-        }
-    }
-    let knob = bx + bw * pct;
-    c.fill(
-        &v,
-        &Shape::circle(knob, by + bh / 2.0, bh / 2.0 - 2.0),
-        hmi.fg,
+    let color = s.color(hmi, token(hmi, widget.text("fillColor"), hmi.ok));
+    let ticks = widget.flag("showTicks") != Some(false);
+    let size = (h * 0.34).clamp(16.0, 40.0);
+    let (x, width) = (8.0, (w - 16.0).max(0.0));
+    let total = size * 1.1 + 6.0 + 18.0 + if ticks { 6.0 + 12.0 } else { 0.0 };
+    let mut y = (h - total) / 2.0;
+    reading(
+        c,
+        xf,
+        &s,
+        (x, y + size * 0.55),
+        (size, (size * 0.42).max(12.0)),
+        Align::Start,
     );
-    c.fill(
-        &v,
-        &Shape::circle(knob, by + bh / 2.0, bh / 2.0 - 5.0),
-        color,
-    );
-    c.text(
-        &v,
-        (bx + bw / 2.0, base(by + bh + 16.0, 14.0)),
-        &s.text(),
-        Text::new(14.0, hmi.fg).mono().bold(),
-    );
-    if !s.unit.is_empty() {
+    y += size * 1.1 + 6.0;
+    scale_bar(c, xf, &s, (x, y, width, 12.0), (false, false), color);
+    if ticks {
+        let mid = y + 18.0 + 6.0 + 6.0;
+        let style = Text::new(12.0, hmi.fg_dim);
         c.text(
-            &v,
-            (bx + bw / 2.0, base(by + bh + 28.0, 9.0)),
-            s.unit,
-            Text::new(9.0, hmi.fg_muted),
+            xf,
+            (x, mid),
+            &scale::figure(s.min, None),
+            style.align(Align::Start),
+        );
+        c.text(
+            xf,
+            (x + width, mid),
+            &scale::figure(s.max, None),
+            style.align(Align::End),
         );
     }
 }
@@ -672,114 +605,47 @@ fn progress_bar(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let hmi = c.hmi;
     let widget = &item.widget;
     let s = Scale::of(item.primary.as_ref());
-    let fill = token(hmi, widget.text("fillColor"), hmi.ok);
-    let color = match s.zone() {
-        Level::Normal => fill,
-        level => level_color(hmi, level),
-    };
+    let color = s.color(hmi, token(hmi, widget.text("fillColor"), hmi.ok));
     let direction = widget.text("direction").unwrap_or("up");
     let vertical = matches!(direction, "up" | "down");
     let inverted = matches!(direction, "down" | "left");
-    let ticks = widget.flag("showTicks") != Some(false);
-    let pct = s.pct();
-    let tick_style = Text::new(7.0, hmi.fg_muted).mono();
-    let marks = [0.0f32, 0.25, 0.5, 0.75, 1.0];
-    let mark_text = |mark: f32| format!("{:.0}", s.min + s.range() * f64::from(mark));
+    let ticks = if widget.flag("showTicks") == Some(false) {
+        Vec::new()
+    } else {
+        nice_ticks(s.min, s.max, 4.0)
+    };
+    let style = Text::new(12.0, hmi.fg_dim);
+    let place = |at: f64| if inverted { 1.0 - at as f32 } else { at as f32 };
     if vertical {
-        let v = view_box(xf, (0.0, 0.0, w, h), (100.0, 170.0));
-        let (bx, by, bw, bh) = (35.0, 10.0, 40.0, 140.0);
-        let outline = Shape::round_rect(bx, by, bw, bh, 3.0);
-        c.fill(&v, &outline, fade(hmi.border, 0.3));
-        if pct > 0.0 {
-            let fh = bh * pct;
-            let fy = if inverted { by } else { by + bh - fh };
-            let shape = Shape::rect(bx, fy, bw, fh).within(&outline);
-            c.fill(&v, &shape, fade(color, 0.85));
-        }
-        c.stroke(&v, &outline, hmi.border, Line::scaled(1.5));
-        if ticks {
-            for mark in marks {
-                let y = if inverted {
-                    by + bh * mark
-                } else {
-                    by + bh * (1.0 - mark)
-                };
-                segment(
-                    c,
-                    &v,
-                    (bx + bw, y),
-                    (bx + bw + 4.0, y),
-                    hmi.fg_muted,
-                    Line::scaled(0.7),
-                );
-                c.text(
-                    &v,
-                    (bx + bw + 6.0, base(y + 3.0, 7.0)),
-                    &mark_text(mark),
-                    tick_style.align(Align::Start),
-                );
-            }
-        }
-        c.text(
-            &v,
-            (bx + bw / 2.0, base(by + bh + 16.0, 12.0)),
-            &s.text(),
-            Text::new(12.0, hmi.fg).mono().bold(),
-        );
-        if !s.unit.is_empty() {
+        let thick = (w * 0.24).clamp(12.0, 32.0);
+        let labels = ticks
+            .iter()
+            .map(|(_, text)| c.text_width(xf, text, style))
+            .fold(0.0, f32::max);
+        let beside = if ticks.is_empty() { 0.0 } else { 8.0 + labels };
+        let x = (w - thick - 6.0 - beside) / 2.0;
+        let (y, bar_h) = (8.0, (h - 8.0 - 8.0 - 23.0 - 4.0).max(10.0));
+        scale_bar(c, xf, &s, (x, y, thick, bar_h), (true, inverted), color);
+        for (at, text) in &ticks {
             c.text(
-                &v,
-                (bx + bw / 2.0, base(by + bh + 28.0, 9.0)),
-                s.unit,
-                Text::new(9.0, hmi.fg_muted),
+                xf,
+                (x + thick + 14.0, y + bar_h * (1.0 - place(*at))),
+                text,
+                style.align(Align::Start),
             );
         }
+        reading(c, xf, &s, (w / 2.0, h - 15.5), (20.0, 12.0), Align::Middle);
         return;
     }
-    let v = view_box(xf, (0.0, 0.0, w, h), (200.0, 80.0));
-    let (bx, by, bw, bh) = (10.0, 20.0, 180.0, 30.0);
-    let outline = Shape::round_rect(bx, by, bw, bh, 3.0);
-    c.fill(&v, &outline, fade(hmi.border, 0.3));
-    if pct > 0.0 {
-        let fw = bw * pct;
-        let fx = if inverted { bx + bw - fw } else { bx };
-        let shape = Shape::rect(fx, by, fw, bh).within(&outline);
-        c.fill(&v, &shape, fade(color, 0.85));
+    let (x, width) = (14.0, (w - 28.0).max(0.0));
+    let total = 23.0 + 5.0 + 20.0 + if ticks.is_empty() { 0.0 } else { 5.0 + 12.0 };
+    let y = (h - total) / 2.0;
+    reading(c, xf, &s, (w / 2.0, y + 11.5), (20.0, 12.0), Align::Middle);
+    let bar_y = y + 28.0;
+    scale_bar(c, xf, &s, (x, bar_y, width, 14.0), (false, inverted), color);
+    for (at, text) in &ticks {
+        c.text(xf, (x + width * place(*at), bar_y + 31.0), text, style);
     }
-    c.stroke(&v, &outline, hmi.border, Line::scaled(1.5));
-    if ticks {
-        for mark in marks {
-            let x = if inverted {
-                bx + bw * (1.0 - mark)
-            } else {
-                bx + bw * mark
-            };
-            segment(
-                c,
-                &v,
-                (x, by + bh),
-                (x, by + bh + 4.0),
-                hmi.fg_muted,
-                Line::scaled(0.7),
-            );
-            c.text(
-                &v,
-                (x, base(by + bh + 12.0, 7.0)),
-                &mark_text(mark),
-                tick_style,
-            );
-        }
-    }
-    let text = match s.value {
-        Some(value) => format!("{value:.*} {}", s.decimals, s.unit),
-        None => "--".to_owned(),
-    };
-    c.text(
-        &v,
-        (bx + bw / 2.0, base(by + bh / 2.0 + 4.0, 12.0)),
-        &text,
-        Text::new(12.0, hmi.fg).mono().bold(),
-    );
 }
 
 // ── Values ────────────────────────────────────────────────────────────────
@@ -788,26 +654,24 @@ fn indicator(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let widget = &item.widget;
-    let tag = item.primary.as_ref();
-    let s = Scale::of(tag);
+    let s = Scale::of(item.primary.as_ref());
     let font = widget.number("fontSize").unwrap_or(28.0) as f32;
-    let unit_size = (font * 0.4).max(10.0);
+    let unit_size = (font * 0.4).max(12.0);
     let show_unit = widget.flag("showUnit") != Some(false) && !s.unit.is_empty();
     let show_status = widget.flag("showStatus") != Some(false) && s.value.is_some();
-    let value_h = font * 1.2;
+    let value_h = font * 1.15;
     let unit_h = if show_unit {
         2.0 + unit_size * 1.2
     } else {
         0.0
     };
-    let badge_h = if show_status { 4.0 + 16.0 } else { 0.0 };
+    let badge_h = if show_status { 4.0 + 20.0 } else { 0.0 };
     let mut y = (h - value_h - unit_h - badge_h) / 2.0;
     c.text(
         xf,
         (w / 2.0, y + value_h / 2.0),
         &s.text(),
-        Text::new(font, hmi.fg)
-            .mono()
+        Text::new(font, s.color(hmi, hmi.fg))
             .bold()
             .max_width((w - 16.0).max(0.0)),
     );
@@ -817,131 +681,141 @@ fn indicator(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             xf,
             (w / 2.0, y + 2.0 + unit_size * 0.6),
             s.unit,
-            Text::new(unit_size, hmi.fg_muted),
+            Text::new(unit_size, hmi.fg_dim),
         );
         y += unit_h;
     }
     if show_status {
-        let level = tag.map_or(Level::Normal, |tag| tag.level);
-        let text = match level {
-            Level::Critical => "CRIT",
-            Level::Warning => "WARN",
-            Level::Normal => "OK",
-        };
-        let style = Text::new(10.0, hmi.bg).bold();
-        let bw = c.text_width(xf, text, style) + 16.0;
-        let top = y + 4.0;
-        c.rect(
-            xf,
-            ((w - bw) / 2.0, top, bw, 16.0),
-            8.0,
-            level_color(hmi, level),
-            None,
-        );
-        c.text(xf, (w / 2.0, top + 8.0), text, style);
+        badge(c, xf, (w / 2.0, y + 14.0), &s);
     }
+}
+
+/// The tag's state in words on its tint, centred on `(x, mid)`.
+fn badge(c: &mut Canvas<'_>, xf: &Xf, (x, mid): (f32, f32), s: &Scale<'_>) {
+    let color = s.color(c.hmi, c.hmi.ok);
+    let word = match s.level {
+        _ if s.silent => "No data",
+        Level::Critical => "Critical",
+        Level::Warning => "Warning",
+        Level::Normal => "OK",
+    };
+    let style = Text::new(12.0, color).semibold();
+    let width = c.text_width(xf, word, style) + 20.0;
+    c.rect(
+        xf,
+        (x - width / 2.0, mid - 10.0, width, 20.0),
+        10.0,
+        fade(color, 0.14),
+        None,
+    );
+    c.text(xf, (x, mid), word, style);
 }
 
 fn bar(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let s = Scale::of(item.primary.as_ref());
-    let (tw, th) = ((w - 20.0).max(0.0), (h - 12.0).max(20.0));
-    let (tx, ty) = (10.0, (h - th) / 2.0);
-    c.fill(xf, &Shape::round_rect(tx, ty, tw, th, 6.0), hmi.border);
-    let pct = s.pct();
-    if pct > 0.0 {
-        let fw = (tw * pct).max(2.0);
-        c.fill(
-            xf,
-            &Shape::round_rect(tx, ty, fw, th, 6.0),
-            level_color(hmi, s.zone()),
-        );
-    }
-    if item.widget.flag("showValue") != Some(false) {
-        let text = match s.value {
-            Some(value) => format!("{value:.*} {}", s.decimals, s.unit)
-                .trim()
-                .to_owned(),
-            None => "--".to_owned(),
+    let color = s.color(hmi, token(hmi, item.widget.text("fillColor"), hmi.ok));
+    let thick = (h * 0.22).clamp(6.0, 14.0);
+    let valued = item.widget.flag("showValue") != Some(false);
+    let (x, width) = (8.0, (w - 16.0).max(0.0));
+    // Beside the bar when the widget is a strip, above it when there is
+    // room.
+    if h < 44.0 {
+        let taken = if valued {
+            reading(c, xf, &s, (x + width, h / 2.0), (14.0, 12.0), Align::End) + 10.0
+        } else {
+            0.0
         };
-        c.text(
-            xf,
-            (w / 2.0, ty + th / 2.0),
-            &text,
-            Text::new(13.0, hmi.fg).mono().semibold().halo(hmi.bg),
-        );
+        let y = (h - thick - 6.0) / 2.0;
+        let bar_w = (width - taken).max(0.0);
+        scale_bar(c, xf, &s, (x, y, bar_w, thick), (false, false), color);
+        return;
     }
+    let size = (h * 0.38).min(26.0);
+    let head = if valued { size * 1.1 + 6.0 } else { 0.0 };
+    let y = (h - head - thick - 6.0) / 2.0;
+    if valued {
+        reading(c, xf, &s, (x, y + size * 0.55), (size, 12.0), Align::Start);
+    }
+    scale_bar(
+        c,
+        xf,
+        &s,
+        (x, y + head, width, thick),
+        (false, false),
+        color,
+    );
 }
 
 fn light(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let tag = item.primary.as_ref();
-    let reading = tag.map(|tag| Reading {
-        value: tag.value,
-        level: tag.level,
-        min: tag.min,
-        max: tag.max,
-    });
-    let digital = tag.is_some_and(|tag| tag.digital);
+    let s = Scale::of(tag);
     let threshold = item.widget.number("onThreshold").unwrap_or(0.5);
-    let state = status_light(reading, digital, threshold);
-    let color = match state {
-        Light::Dark | Light::Off => hmi.fg_muted,
-        Light::On => hmi.ok,
-        Light::Warning => hmi.warning,
-        Light::Critical => hmi.danger,
-    };
+    let lit = lit(&s, tag.is_some_and(|tag| tag.digital), threshold);
+    let color = s.color(hmi, if lit { hmi.ok } else { hmi.fg_dim });
     let d = w.min(h) * 0.6;
     let (cx, cy, r) = (w / 2.0, h / 2.0, d / 2.0);
-    if state != Light::Dark {
-        // `box-shadow: 0 0 .4d .15d`: a solid spread fading out over the blur.
-        let spread = r + d * 0.15;
-        let blur = d * 0.4;
-        for (reach, alpha) in [(0.45, 0.12), (0.25, 0.18), (0.05, 0.3)] {
-            c.fill(
-                xf,
-                &Shape::circle(cx, cy, spread + blur * reach),
-                fade(color, alpha),
-            );
-        }
+    let rim = (d * 0.1).max(2.0);
+    // Lit is filled with a soft rim, unlit is hollow: told apart without
+    // colour.
+    if lit {
+        c.fill(xf, &Shape::circle(cx, cy, r), fade(color, 0.35));
+        c.fill(xf, &Shape::circle(cx, cy, r - rim), color);
+    } else {
+        c.stroke(
+            xf,
+            &Shape::circle(cx, cy, r - rim / 2.0),
+            color,
+            Line::scaled(rim),
+        );
     }
-    c.fill(xf, &Shape::circle(cx, cy, r), color);
 }
 
+/// Whether a status light is lit: in alarm, or for an on/off tag while it
+/// is on, or for any other while it reads normally.
+fn lit(s: &Scale<'_>, digital: bool, threshold: f64) -> bool {
+    match s.value {
+        None => false,
+        Some(_) if s.silent || s.level != Level::Normal || !digital => true,
+        Some(value) => value > threshold,
+    }
+}
+
+/// A state, not a control: a lamp and its word, so nobody tries to flip it.
 fn on_off(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let widget = &item.widget;
     let value = item.primary.as_ref().and_then(|tag| tag.value);
     let on = is_on(value, widget.number("onThreshold").unwrap_or(0.5));
-    let top = (h - (26.0 + 6.0 + 14.4)) / 2.0;
-    let left = (w - 48.0) / 2.0;
-    c.rect(
-        xf,
-        (left, top, 48.0, 26.0),
-        13.0,
-        if on { hmi.ok } else { hmi.border },
-        None,
-    );
-    let knob = if on { 25.0 } else { 3.0 };
-    c.fill(
-        xf,
-        &Shape::circle(left + knob + 10.0, top + 13.0, 10.0),
-        hmi.fg,
-    );
     let text = match value {
-        Some(_) if on => widget.text("onLabel").unwrap_or("ON").to_uppercase(),
-        Some(_) => widget.text("offLabel").unwrap_or("OFF").to_uppercase(),
-        None => "--".to_owned(),
+        Some(_) if on => widget.text("onLabel").unwrap_or("ON"),
+        Some(_) => widget.text("offLabel").unwrap_or("Off"),
+        None => "—",
     };
-    c.text(
-        xf,
-        (w / 2.0, top + 32.0 + 7.2),
-        &text,
-        Text::new(12.0, if on { hmi.ok } else { hmi.fg_muted }).semibold(),
-    );
+    let style = Text::new(14.0, if on { hmi.ok } else { hmi.fg_muted })
+        .semibold()
+        .align(Align::Start)
+        .max_width((w - 46.0).max(0.0));
+    let text_w = c.text_width(xf, text, style).min((w - 46.0).max(0.0));
+    let width = 14.0 + 10.0 + 8.0 + text_w + 14.0;
+    let (x, mid) = ((w - width) / 2.0, h / 2.0);
+    let fill = if on { fade(hmi.ok, 0.14) } else { hmi.track };
+    c.rect(xf, (x, mid - 15.0, width, 30.0), 15.0, fill, None);
+    if on {
+        c.fill(xf, &Shape::circle(x + 19.0, mid, 5.0), hmi.ok);
+    } else {
+        c.stroke(
+            xf,
+            &Shape::circle(x + 19.0, mid, 4.0),
+            hmi.fg_dim,
+            Line::scaled(2.0),
+        );
+    }
+    c.text(xf, (x + 32.0, mid), text, style);
 }
 
 fn label(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
@@ -976,73 +850,40 @@ fn big_number(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let (w, h) = size(item);
     let hmi = c.hmi;
     let widget = &item.widget;
-    let tag = item.primary.as_ref();
-    let s = Scale::of(tag);
+    let mut s = Scale::of(item.primary.as_ref());
+    if let Some(decimals) = widget.number("decimals") {
+        s.decimals = decimals.clamp(0.0, 20.0) as usize;
+    }
+    if widget.flag("showUnit") == Some(false) {
+        s.unit = "";
+    }
     let font = widget.number("fontSize").unwrap_or(48.0) as f32;
-    let decimals = widget
-        .number("decimals")
-        .map_or(s.decimals, |d| d.clamp(0.0, 20.0) as usize);
     let named = widget.flag("showName") != Some(false) && !s.name.is_empty();
-    let unit = widget.flag("showUnit") != Some(false) && !s.unit.is_empty();
-    let level = tag.map_or(Level::Normal, |tag| tag.level);
-    let status = level != Level::Normal;
-    let name_h = if named { 13.2 + 2.0 } else { 0.0 };
-    let status_h = if status { 4.0 + 16.0 } else { 0.0 };
+    let status = s.level != Level::Normal && !s.silent;
+    let name_h = if named { 17.0 + 2.0 } else { 0.0 };
+    let status_h = if status { 4.0 + 20.0 } else { 0.0 };
     let mut y = (h - name_h - font - status_h) / 2.0;
     if named {
         c.text(
             xf,
-            (w / 2.0, y + 6.6),
-            &s.name.to_uppercase(),
-            Text::new(11.0, hmi.fg_muted).max_width((w - 16.0).max(0.0)),
+            (w / 2.0, y + 8.5),
+            s.name,
+            Text::new(13.0, hmi.fg_muted)
+                .semibold()
+                .max_width((w - 16.0).max(0.0)),
         );
         y += name_h;
     }
-    let text = s
-        .value
-        .map_or_else(|| "--".to_owned(), |v| format!("{v:.decimals$}"));
-    let value_style = Text::new(font, hmi.fg).mono().bold().align(Align::Start);
-    let unit_size = font * 0.35;
-    let unit_style = Text::new(unit_size, hmi.fg_muted)
-        .mono()
-        .align(Align::Start);
-    let vw = c.text_width(xf, &text, value_style);
-    let uw = if unit {
-        4.0 + c.text_width(xf, s.unit, unit_style)
-    } else {
-        0.0
-    };
-    let x = (w - vw - uw) / 2.0;
-    let mid = y + font / 2.0;
-    c.text(xf, (x, mid), &text, value_style);
-    if unit {
-        // Baseline-aligned with the value.
-        let baseline = mid + font * 0.32;
-        c.text(
-            xf,
-            (x + vw + 4.0, baseline - unit_size * 0.32),
-            s.unit,
-            unit_style,
-        );
-    }
-    y += font;
+    reading(
+        c,
+        xf,
+        &s,
+        (w / 2.0, y + font / 2.0),
+        (font, (font * 0.35).max(12.0)),
+        Align::Middle,
+    );
     if status {
-        let color = level_color(hmi, level);
-        let word = if level == Level::Critical {
-            "CRIT"
-        } else {
-            "WARN"
-        };
-        let style = Text::new(10.0, color).semibold();
-        let bw = c.text_width(xf, word, style) + 16.0;
-        c.rect(
-            xf,
-            ((w - bw) / 2.0, y + 4.0, bw, 16.0),
-            4.0,
-            fade(color, 0.12),
-            None,
-        );
-        c.text(xf, (w / 2.0, y + 12.0), word, style);
+        badge(c, xf, (w / 2.0, y + font + 14.0), &s);
     }
 }
 
@@ -1052,77 +893,101 @@ fn led(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let widget = &item.widget;
     let s = Scale::of(item.primary.as_ref());
     let color = token(hmi, widget.text("color"), hmi.accent);
-    c.rect(xf, (0.0, 0.0, w, h), 4.0, fade(hmi.black, 0.15), None);
+    c.rect(xf, (0.0, 0.0, w, h), 10.0, hmi.bg, None);
     let named = widget.flag("showName") != Some(false) && !s.name.is_empty();
-    let content = h * 0.7 + if named { 2.0 + 10.8 } else { 0.0 };
-    let top = (h - content) / 2.0;
-    let text = s.text();
-    let chars: Vec<char> = text.chars().collect();
-    let digits_w = chars.len() as f32 * 28.0;
-    let total = digits_w + s.unit.chars().count() as f32 * 8.0;
-    let view_w = (total + 16.0).max(80.0);
-    let v = view_box(xf, (w * 0.05, top, w * 0.9, h * 0.7), (view_w, 52.0))
-        .then(&Xf::translate(8.0, 6.0));
-    let (dw, dh) = (22.0, 38.0);
+    let text = s.value.map_or_else(|| "--".to_owned(), |_| s.text());
+    let (places, digits_w) = led_layout(&text);
+    let unit_w = if s.unit.is_empty() {
+        0.0
+    } else {
+        s.unit.chars().count() as f32 * 8.0 + 6.0
+    };
+    let view = (digits_w + unit_w, LED_H + 6.0);
+    let room = h - 12.0 - if named { 18.0 } else { 0.0 };
+    let v = view_box(xf, (10.0, 6.0, w - 20.0, room), view).then(&Xf::translate(4.0, 3.0));
     let line = Line::scaled(3.0).round();
-    for (index, ch) in chars.iter().enumerate() {
-        let ox = index as f32 * 28.0;
-        let lit = segments(*ch);
-        let lines = [
-            ((ox + 3.0, 1.0), (ox + dw - 3.0, 1.0)),
-            ((ox + dw + 1.0, 3.0), (ox + dw + 1.0, dh / 2.0 - 1.0)),
-            ((ox + dw + 1.0, dh / 2.0 + 1.0), (ox + dw + 1.0, dh - 3.0)),
-            ((ox + 3.0, dh / 2.0), (ox + dw - 3.0, dh / 2.0)),
-            ((ox - 1.0, dh / 2.0 + 1.0), (ox - 1.0, dh - 3.0)),
-            ((ox - 1.0, 3.0), (ox - 1.0, dh / 2.0 - 1.0)),
-            ((ox + 3.0, dh - 1.0), (ox + dw - 3.0, dh - 1.0)),
-        ];
-        let paint_of = |on: bool| {
-            if on {
-                fade(color, 0.9)
-            } else {
-                fade(hmi.border, 0.15)
-            }
-        };
-        for (seg, on) in lines.iter().zip(lit) {
-            segment(c, &v, seg.0, seg.1, paint_of(on), line);
+    for (ch, ox) in text.chars().zip(places) {
+        if ch == '.' {
+            c.fill(&v, &Shape::circle(ox + 2.0, LED_H - 1.0, 2.4), color);
+            continue;
+        }
+        for ((from, to), on) in led_lines(ox).into_iter().zip(segments(ch)) {
+            let paint = if on { color } else { fade(hmi.track, 0.55) };
+            segment(c, &v, from, to, paint, line);
         }
     }
     if !s.unit.is_empty() {
         c.text(
             &v,
-            (digits_w + 4.0, base(30.0, 10.0)),
+            (digits_w, base(LED_H, 12.0)),
             s.unit,
-            Text::new(10.0, hmi.fg_muted).align(Align::Start),
+            Text::new(12.0, hmi.fg_dim).align(Align::Start),
         );
     }
     if named {
         c.text(
             xf,
-            (w / 2.0, top + h * 0.7 + 2.0 + 5.4),
+            (w / 2.0, h - 13.0),
             s.name,
-            Text::new(9.0, hmi.fg_muted).max_width(w),
+            Text::new(12.5, hmi.fg_muted).max_width((w - 20.0).max(0.0)),
         );
     }
 }
 
-/// The seven segments (a, b, c, d, e, f, g as the web orders them) lit for
-/// a character; anything else is blank.
+const LED_W: f32 = 22.0;
+const LED_H: f32 = 38.0;
+
+/// The seven lines of a digit whose left edge is `ox`: top, upper left,
+/// upper right, middle, lower left, lower right, bottom.
+fn led_lines(ox: f32) -> [((f32, f32), (f32, f32)); 7] {
+    let (left, right, mid) = (ox - 1.0, ox + LED_W + 1.0, LED_H / 2.0);
+    let across = |y: f32| ((ox + 3.0, y), (ox + LED_W - 3.0, y));
+    let upper = |x: f32| ((x, 3.0), (x, mid - 1.0));
+    let lower = |x: f32| ((x, mid + 1.0), (x, LED_H - 3.0));
+    [
+        across(1.0),
+        upper(left),
+        upper(right),
+        across(mid),
+        lower(left),
+        lower(right),
+        across(LED_H - 1.0),
+    ]
+}
+
+/// The left edge of every character and the width of them all; a decimal
+/// point is narrow.
+fn led_layout(text: &str) -> (Vec<f32>, f32) {
+    let mut x = 0.0;
+    let places = text
+        .chars()
+        .map(|ch| {
+            let here = x;
+            x += if ch == '.' { 9.0 } else { LED_W + 9.0 };
+            here
+        })
+        .collect();
+    (places, x)
+}
+
+/// The lines lit for a character, in the order of [`led_lines`]; anything
+/// but a digit or a minus is blank.
 fn segments(ch: char) -> [bool; 7] {
-    match ch {
-        '0' => [true, true, true, false, true, true, true],
-        '1' => [false, false, true, false, false, true, false],
-        '2' => [true, false, true, true, true, false, true],
-        '3' => [true, false, true, true, false, true, true],
-        '4' => [false, true, true, true, false, true, false],
-        '5' => [true, true, false, true, false, true, true],
-        '6' => [true, true, false, true, true, true, true],
-        '7' => [true, false, true, false, false, true, false],
-        '8' => [true; 7],
-        '9' => [true, true, true, true, false, true, true],
-        '-' => [false, false, false, true, false, false, false],
-        _ => [false; 7],
-    }
+    let lit = match ch {
+        '0' => 0b111_0111,
+        '1' => 0b001_0010,
+        '2' => 0b101_1101,
+        '3' => 0b101_1011,
+        '4' => 0b011_1010,
+        '5' => 0b110_1011,
+        '6' => 0b110_1111,
+        '7' => 0b101_0010,
+        '8' => 0b111_1111,
+        '9' => 0b111_1011,
+        '-' => 0b000_1000,
+        _ => 0u8,
+    };
+    std::array::from_fn(|at| lit >> (6 - at) & 1 == 1)
 }
 
 // ── Controls ──────────────────────────────────────────────────────────────
@@ -1141,7 +1006,7 @@ fn slider(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         xf,
         (left, head),
         s.name,
-        Text::new(10.0, hmi.fg_muted)
+        Text::new(12.5, hmi.fg_muted)
             .align(Align::Start)
             .max_width(width * 0.6),
     );
@@ -1154,7 +1019,7 @@ fn slider(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             xf,
             (left + width, head),
             &text,
-            Text::new(13.0, hmi.fg).mono().bold().align(Align::End),
+            Text::new(13.0, hmi.fg).bold().align(Align::End),
         );
     }
     let mid = top + 15.6 + 2.0 + 11.0;
@@ -1167,7 +1032,7 @@ fn slider(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     shadow(c, xf, &knob, 0.25);
     c.fill(xf, &knob, color);
     let foot = top + 15.6 + 2.0 + 22.0 + 2.0 + 5.4;
-    let small = Text::new(9.0, hmi.fg_muted).mono();
+    let small = Text::new(12.0, hmi.fg_muted);
     c.text(xf, (left, foot), &js_num(s.min), small.align(Align::Start));
     c.text(
         xf,
@@ -1192,7 +1057,7 @@ fn number_input(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             xf,
             (w / 2.0, y + 6.0),
             s.name,
-            Text::new(10.0, hmi.fg_muted).max_width((w - 12.0).max(0.0)),
+            Text::new(12.5, hmi.fg_muted).max_width((w - 12.0).max(0.0)),
         );
         y += name_h + 4.0;
     }
@@ -1204,7 +1069,6 @@ fn number_input(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             hmi.fg_muted
         },
     )
-    .mono()
     .bold()
     .align(Align::Start);
     let unit_style = Text::new(12.0, hmi.fg_muted).align(Align::Start);
@@ -1273,7 +1137,7 @@ fn toggle(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             xf,
             (w / 2.0, y + 6.0),
             name,
-            Text::new(10.0, hmi.fg_muted).max_width(w),
+            Text::new(12.5, hmi.fg_muted).max_width(w),
         );
         y += name_h;
     }
@@ -1290,9 +1154,9 @@ fn toggle(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     shadow(c, xf, &knob, 0.3);
     c.fill(xf, &knob, hmi.white);
     let text = match value {
-        Some(_) if on => widget.text("onLabel").unwrap_or("ON").to_uppercase(),
-        Some(_) => widget.text("offLabel").unwrap_or("OFF").to_uppercase(),
-        None => "--".to_owned(),
+        Some(_) if on => widget.text("onLabel").unwrap_or("ON").to_owned(),
+        Some(_) => widget.text("offLabel").unwrap_or("Off").to_owned(),
+        None => "—".to_owned(),
     };
     c.text(
         xf,
@@ -1335,9 +1199,9 @@ fn push_button(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         Line::scaled(3.0),
     );
     let text = if active {
-        widget.text("onLabel").unwrap_or("START")
+        widget.text("onLabel").unwrap_or("Start")
     } else {
-        widget.text("offLabel").unwrap_or("STOP")
+        widget.text("offLabel").unwrap_or("Stop")
     };
     c.text(
         xf,
@@ -1350,7 +1214,7 @@ fn push_button(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             xf,
             (w / 2.0, top + d + 6.0 + 5.4),
             name,
-            Text::new(9.0, hmi.fg_muted).max_width(w),
+            Text::new(12.0, hmi.fg_muted).max_width(w),
         );
     }
 }
@@ -1373,12 +1237,12 @@ fn data_table(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     }
     let status = widget.flag("showStatus") != Some(false);
     let compact = widget.flag("compact") == Some(true);
-    let font = if compact { 11.0 } else { 12.0 };
+    let font = if compact { 12.0 } else { 13.5 };
     let (px, py) = if compact { (6.0, 3.0) } else { (8.0, 5.0) };
     let status_w = if status { 16.0 + 2.0 * px } else { 0.0 };
-    let value_style = Text::new(font, hmi.fg).mono().align(Align::End);
-    let unit_style = Text::new(font - 1.0, hmi.fg_muted).mono().align(Align::End);
-    let mut value_w: f32 = c.text_width(xf, "VALUE", unit_style);
+    let value_style = Text::new(font, hmi.fg).align(Align::End);
+    let unit_style = Text::new(font - 1.0, hmi.fg_muted).align(Align::End);
+    let mut value_w: f32 = c.text_width(xf, "Value", unit_style);
     let cells: Vec<(String, f32)> = item
         .tags
         .iter()
@@ -1394,11 +1258,11 @@ fn data_table(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         })
         .collect();
     let name_x = status_w + px;
-    let name_max = (w - status_w - 4.0 * px - value_w).clamp(0.0, 120.0);
+    let name_max = (w - status_w - 4.0 * px - value_w).max(0.0);
     let head_h = (font - 1.0) * 1.25 + 2.0 * py;
-    let head = Text::new(font - 1.0, hmi.fg_muted).mono().semibold();
-    c.text(xf, (name_x, head_h / 2.0), "TAG", head.align(Align::Start));
-    c.text(xf, (w - px, head_h / 2.0), "VALUE", head.align(Align::End));
+    let head = Text::new(font - 1.0, hmi.fg_muted).semibold();
+    c.text(xf, (name_x, head_h / 2.0), "Tag", head.align(Align::Start));
+    c.text(xf, (w - px, head_h / 2.0), "Value", head.align(Align::End));
     c.rect(xf, (0.0, head_h, w, 1.0), 0.0, hmi.border, None);
     let row_h = font * 1.25 + 2.0 * py;
     let mut y = head_h + 1.0;
@@ -1419,7 +1283,6 @@ fn data_table(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             (name_x, mid),
             tag.name.as_str(),
             Text::new(font, hmi.fg)
-                .mono()
                 .align(Align::Start)
                 .max_width(name_max),
         );
@@ -1487,8 +1350,8 @@ fn annunciator(c: &mut Canvas<'_>, item: &Item, xf: &Xf, t: f32) {
                 Level::Normal => hmi.border,
             };
             let alarm = tag.level != Level::Normal;
-            let fill = if alarm { fade(color, 0.2) } else { hmi.badge };
-            c.rect(xf, (x, y, col_w, cell_h), 3.0, fill, Some((color, 1.0)));
+            let fill = if alarm { fade(color, 0.2) } else { hmi.surface };
+            c.rect(xf, (x, y, col_w, cell_h), 8.0, fill, Some((color, 1.0)));
             let inner = col_w - 18.0;
             let top = y + (cell_h - name_h - 2.0 - row_h) / 2.0;
             c.text(
@@ -1502,7 +1365,7 @@ fn annunciator(c: &mut Canvas<'_>, item: &Item, xf: &Xf, t: f32) {
             );
             let mid = top + name_h + 2.0 + row_h / 2.0;
             let text = tag.value.map_or_else(
-                || "----".to_owned(),
+                || "—".to_owned(),
                 |v| format!("{v:.*} {}", tag.decimals, tag.unit),
             );
             c.text(
@@ -1510,21 +1373,20 @@ fn annunciator(c: &mut Canvas<'_>, item: &Item, xf: &Xf, t: f32) {
                 (x + 9.0, mid),
                 &text,
                 Text::new(11.0, if alarm { hmi.fg } else { hmi.fg_muted })
-                    .mono()
                     .align(Align::Start)
                     .max_width(inner.max(0.0)),
             );
             if alarm {
                 let word = if tag.level == Level::Critical {
-                    "ALARM"
+                    "Critical"
                 } else {
-                    "WARN"
+                    "Warning"
                 };
                 c.text(
                     xf,
                     (x + col_w - 9.0, mid),
                     word,
-                    Text::new(9.0, color).bold().align(Align::End),
+                    Text::new(11.5, color).bold().align(Align::End),
                 );
             }
         };
@@ -1548,7 +1410,7 @@ fn pid(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let setpoint = widget.number("setpoint").unwrap_or((s.min + s.max) / 2.0);
     let sp_pct = s.at(setpoint);
     let out_pct = s.at(widget.number("output").unwrap_or(value));
-    let value_color = level_color(hmi, s.zone());
+    let value_color = s.color(hmi, hmi.fg);
     let mode = widget.text("mode").unwrap_or("AUTO");
     let (x0, width) = (6.0, (w - 12.0).max(0.0));
     // Heights: the title, the rows and bars, the gains, the mode pills.
@@ -1572,7 +1434,7 @@ fn pid(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let pills_h = 2.0 + 10.4;
     let total = header_h + 4.0 + body_h + 4.0 + pills_h;
     let mut y = (h - total) / 2.0;
-    let muted = |size: f32| Text::new(size, hmi.fg_muted).mono();
+    let muted = |size: f32| Text::new(size, hmi.fg_muted);
     c.text(xf, (w / 2.0, y + 5.4), "PID", muted(9.0).bold());
     c.rect(
         xf,
@@ -1589,7 +1451,7 @@ fn pid(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         (x0, width, y + 8.4),
         "PV",
         &pv,
-        Text::new(14.0, value_color).mono().bold(),
+        Text::new(14.0, value_color).bold(),
         s.unit,
     );
     y += 16.8 + 3.0;
@@ -1614,7 +1476,7 @@ fn pid(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         (x0, width, y + 6.0),
         "SP",
         &sp,
-        Text::new(10.0, hmi.fg).mono().semibold(),
+        Text::new(10.0, hmi.fg).semibold(),
         s.unit,
     );
     y += 12.0 + 3.0;
@@ -1632,15 +1494,12 @@ fn pid(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         y += 8.0 + 3.0;
     }
     if output_shown {
-        c.text(xf, (x0, y + 6.0), "OUT", muted(8.0).align(Align::Start));
+        c.text(xf, (x0, y + 6.0), "Out", muted(8.0).align(Align::Start));
         c.text(
             xf,
             (x0 + width, y + 6.0),
             &format!("{:.1}%", out_pct * 100.0),
-            Text::new(10.0, hmi.accent)
-                .mono()
-                .semibold()
-                .align(Align::End),
+            Text::new(10.0, hmi.accent).semibold().align(Align::End),
         );
         y += 12.0 + 3.0;
         if bars {
@@ -1686,7 +1545,7 @@ fn pid(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         ("MAN", mode == "MAN", hmi.warning),
         ("CAS", mode == "CAS", hmi.accent),
     ];
-    let style = Text::new(7.0, hmi.fg_muted).mono().semibold();
+    let style = Text::new(7.0, hmi.fg_muted).semibold();
     let widths: Vec<f32> = pills
         .iter()
         .map(|(text, _, _)| c.text_width(xf, text, style) + 12.0)
@@ -1723,7 +1582,7 @@ fn row3(
     value_style: Text,
     unit: &str,
 ) {
-    let small = Text::new(8.0, c.hmi.fg_muted).mono();
+    let small = Text::new(8.0, c.hmi.fg_muted);
     let lw = c.text_width(xf, label, small);
     let vw = c.text_width(xf, value, value_style);
     let uw = if unit.is_empty() {
@@ -1746,19 +1605,10 @@ fn row3(
 
 // ── Charts ────────────────────────────────────────────────────────────────
 
-/// The pie and line palettes: the web's variables and literal colours as
-/// the nearest theme tokens.
+/// Line and slice colours of charts with several tags, none of them an
+/// alarm colour (`--series-1`..).
 fn palette(hmi: &Hmi) -> [Hsla; 8] {
-    [
-        hmi.accent,
-        hmi.ok,
-        hmi.warning,
-        hmi.danger,
-        hmi.series[3],
-        hmi.series[2],
-        hmi.series[4],
-        hmi.series[5],
-    ]
+    hmi.chart
 }
 
 fn bar_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
@@ -1794,11 +1644,9 @@ fn bar_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let gap = (chart_w / n * 0.15).clamp(2.0, 6.0);
     let bar_w = ((chart_w - gap * (n + 1.0)) / n).max(8.0);
     let grid = Line::scaled(0.4).dashed(2.0, 2.0, 0.0);
-    let axis = Text::new(6.0, fade(hmi.fg_muted, 0.7))
-        .mono()
-        .align(Align::End);
-    for p in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
-        let y = top + chart_h * (1.0 - p);
+    let axis = Text::new(8.0, hmi.fg_dim).align(Align::End);
+    for (place, text) in nice_ticks(low, low + span, 4.0) {
+        let y = top + chart_h * (1.0 - place as f32);
         segment(
             c,
             &v,
@@ -1807,13 +1655,7 @@ fn bar_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             fade(hmi.border, 0.6),
             grid,
         );
-        let value = low + span * f64::from(p);
-        c.text(
-            &v,
-            (left - 4.0, base(y + 3.0, 6.0)),
-            &format!("{value:.0}"),
-            axis,
-        );
+        c.text(&v, (left - 4.0, base(y + 3.0, 8.0)), &text, axis);
     }
     let show_values = item.widget.flag("showValues") != Some(false);
     for (index, tag) in item.tags.iter().enumerate() {
@@ -1846,17 +1688,17 @@ fn bar_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
             if show_values {
                 c.text(
                     &v,
-                    (x + bar_w / 2.0, base(y - 3.0, 6.0)),
+                    (x + bar_w / 2.0, base(y - 3.0, 8.0)),
                     &format!("{value:.1}"),
-                    Text::new(6.0, hmi.fg).mono().semibold(),
+                    Text::new(8.5, hmi.fg).semibold(),
                 );
             }
         }
         c.text(
             &v,
-            (x + bar_w / 2.0, base(top + chart_h + 11.0, 5.5)),
-            &short(tag.name.as_str(), 6, 5),
-            Text::new(5.5, hmi.fg_muted),
+            (x + bar_w / 2.0, base(top + chart_h + 11.0, 7.5)),
+            tag.name.as_str(),
+            Text::new(7.5, hmi.fg_muted).max_width(bar_w + gap - 2.0),
         );
     }
 }
@@ -1882,11 +1724,11 @@ fn pie_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         .collect();
     let sum: f64 = values.iter().sum();
     let total = if sum == 0.0 { 1.0 } else { sum };
-    let (cx, cy, r, gap) = (80.0f32, 75.0f32, 55.0f32, 1.5f32);
+    let (cx, cy, r, gap) = (100.0f32, 68.0f32, 60.0f32, 1.5f32);
     c.stroke(
         &v,
         &Shape::circle(cx, cy, r + 2.0),
-        fade(hmi.black, 0.06),
+        fade(hmi.black, 0.0),
         Line::scaled(4.0),
     );
     let mut done = 0.0f32;
@@ -1913,29 +1755,21 @@ fn pie_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         c.fill(&v, &shape, color);
         c.stroke(&v, &shape, hmi.bg, Line::scaled(1.5));
         let mid = ((start + end) / 2.0 - 90.0).to_radians();
-        labels.push((pct, cx + r * 0.65 * mid.cos(), cy + r * 0.65 * mid.sin()));
+        labels.push((pct, cx + r * 0.75 * mid.cos(), cy + r * 0.75 * mid.sin()));
     }
-    c.fill(&v, &Shape::circle(cx, cy, r * 0.35), hmi.bg);
-    c.fill(&v, &Shape::circle(cx, cy, r * 0.35), fade(hmi.surface, 0.5));
-    let halo = fade(hmi.black, 0.3);
-    for (tag, (pct, lx, ly)) in item.tags.iter().zip(&labels) {
+    c.fill(&v, &Shape::circle(cx, cy, r * 0.5), hmi.stage);
+    for (pct, lx, ly) in &labels {
         if *pct <= 0.1 {
             continue;
         }
         c.text(
             &v,
-            (*lx, base(ly - 1.0, 6.5)),
-            &short(tag.name.as_str(), 5, 4),
-            Text::new(6.5, hmi.white).semibold().halo(halo),
-        );
-        c.text(
-            &v,
-            (*lx, base(ly + 7.0, 5.5)),
+            (*lx, *ly),
             &format!("{:.0}%", pct * 100.0),
-            Text::new(5.5, fade(hmi.white, 0.9)).mono().halo(halo),
+            Text::new(9.0, hmi.bg).bold(),
         );
     }
-    let columns = item.tags.len().min(4);
+    let columns = item.tags.len().min(2);
     let col_w = 200.0 / columns as f32;
     for (index, tag) in item.tags.iter().enumerate() {
         let x = (index % columns) as f32 * col_w + 4.0;
@@ -1947,9 +1781,11 @@ fn pie_chart(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         );
         c.text(
             &v,
-            (x + 9.0, base(y + 5.5, 5.5)),
+            (x + 10.0, y + 3.0),
             tag.name.as_str(),
-            Text::new(5.5, hmi.fg_muted).align(Align::Start),
+            Text::new(8.5, hmi.fg_muted)
+                .align(Align::Start)
+                .max_width(col_w - 18.0),
         );
     }
 }
@@ -2066,9 +1902,7 @@ impl Plot {
         label: impl Fn(f64) -> String,
     ) {
         let hmi = c.hmi;
-        let style = Text::new(9.0, fade(hmi.fg_muted, 0.6))
-            .mono()
-            .align(Align::End);
+        let style = Text::new(11.0, hmi.fg_dim).align(Align::End);
         for i in 0..=4u8 {
             let p = f32::from(i) / 4.0;
             let y = self.top + self.height * (1.0 - p);
@@ -2112,7 +1946,7 @@ impl Plot {
                 (fade(color, fill.1), 1.0),
             );
             c.fill(xf, &Shape::svg_owned(&area), paint);
-            c.stroke(xf, &Shape::svg_owned(&d), color, Line::scaled(1.5).round());
+            c.stroke(xf, &Shape::svg_owned(&d), color, Line::scaled(2.0).round());
         }
         if let Some(last) = pieces.last().and_then(|points| points.last()) {
             c.fill(xf, &Shape::circle(last.0, last.1, 3.0), color);
@@ -2163,10 +1997,10 @@ fn trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     let samples: &[(f64, f64)] = tag.map_or(&[], |tag| &tag.samples);
     let values = finite(samples);
     let plot = Plot {
-        left: 32.0,
-        top: 18.0,
-        width: w - 40.0,
-        height: h - 32.0,
+        left: 40.0,
+        top: 26.0,
+        width: w - 48.0,
+        height: h - 40.0,
     };
     let (low, high) = if values.len() < 2 {
         tag.map_or((0.0, 100.0), |tag| (tag.min, tag.max))
@@ -2198,16 +2032,16 @@ fn trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
     if !tag.unit.is_empty() {
         text = format!("{text} {}", tag.unit);
     }
-    let value_style = Text::new(10.0, hmi.fg).mono().bold().align(Align::End);
-    c.text(xf, (plot.left + plot.width, 7.5), &text, value_style);
+    let value_style = Text::new(15.0, hmi.fg).bold().align(Align::End);
+    c.text(xf, (plot.left + plot.width, 9.5), &text, value_style);
     if widget.flag("showName") != Some(false) && !tag.name.is_empty() {
         let room = plot.width - c.text_width(xf, &text, value_style) - 12.0;
         if room > 0.0 {
             c.text(
                 xf,
-                (plot.left, 7.5),
+                (plot.left, 9.5),
                 tag.name.as_str(),
-                Text::new(10.0, hmi.fg_muted)
+                Text::new(13.0, hmi.fg_muted)
                     .semibold()
                     .align(Align::Start)
                     .max_width(room),
@@ -2228,12 +2062,12 @@ fn multi_trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         );
     }
     let all = palette(hmi);
-    let colors = [all[0], all[1], all[2], all[4], all[5]];
+    let colors = all;
     let plot = Plot {
-        left: 32.0,
+        left: 40.0,
         top: 8.0,
-        width: w - 40.0,
-        height: h - 26.0,
+        width: w - 48.0,
+        height: h - 34.0,
     };
     let series: Vec<Vec<f64>> = item.tags.iter().map(|tag| finite(&tag.samples)).collect();
     // One time axis for all tags, so what happened together is drawn together.
@@ -2263,11 +2097,11 @@ fn multi_trend(c: &mut Canvas<'_>, item: &Item, xf: &Xf) {
         let points = plot.points(&item.tags[index].samples, times, low, range);
         plot.line(c, xf, &points, colors[index % colors.len()], (0.125, 0.012));
     }
-    let y = h - 4.0;
+    let y = h - 9.0;
     let mut x = plot.left;
-    let style = Text::new(9.0, hmi.fg_muted).align(Align::Start);
+    let style = Text::new(12.0, hmi.fg_muted).align(Align::Start);
     for (index, tag) in item.tags.iter().enumerate() {
-        let name = short(tag.name.as_str(), 10, 9);
+        let name = short(tag.name.as_str(), 16, 15);
         c.fill(
             xf,
             &Shape::circle(x + 4.0, y, 3.0),
@@ -2371,6 +2205,19 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_pump_is_unlit_and_an_alarm_is_lit() {
+        let mut s = Scale::of(None);
+        assert!(!lit(&s, true, 0.5), "no value");
+        s.value = Some(0.0);
+        assert!(!lit(&s, true, 0.5) && lit(&s, false, 0.5));
+        s.level = Level::Critical;
+        assert!(lit(&s, true, 0.5));
+        s.level = Level::Normal;
+        s.value = Some(1.0);
+        assert!(lit(&s, true, 0.5));
+    }
+
+    #[test]
     fn seven_segments_light_digits() {
         assert_eq!(segments('8'), [true; 7]);
         assert_eq!(
@@ -2378,5 +2225,19 @@ mod tests {
             [false, false, false, true, false, false, false]
         );
         assert_eq!(segments('.'), [false; 7]);
+        // Told by where the lines are: 1 is the two right ones, 7 those and
+        // the top, 4 has no top, bottom or lower left.
+        let right = |ch| {
+            let lit = segments(ch);
+            led_lines(0.0)
+                .iter()
+                .zip(lit)
+                .filter(|(_, on)| *on)
+                .all(|((from, to), _)| from.0 > LED_W && to.0 > LED_W)
+        };
+        assert!(right('1') && !right('7'));
+        assert_eq!(segments('7').iter().filter(|on| **on).count(), 3);
+        assert!(segments('7')[0] && !segments('4')[0] && !segments('4')[4]);
+        assert_eq!(led_layout("1.5"), (vec![0.0, 31.0, 40.0], 71.0));
     }
 }

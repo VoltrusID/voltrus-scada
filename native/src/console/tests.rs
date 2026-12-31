@@ -209,11 +209,7 @@ fn every_call_key_scope_has_an_owner() {
 
 /// The navbar's parts left to right as drawn at `fit`.
 fn navbar_parts(h: &mut Harness, fit: Fit) -> Vec<(&'static str, Bounds<Pixels>)> {
-    let mut names = vec!["nav-brand"];
-    if fit.host() {
-        names.push("nav-host");
-    }
-    names.extend(["nav-tabs", "nav-search"]);
+    let mut names = vec!["nav-brand", "nav-tabs", "nav-search"];
     if fit.folds_controls() {
         names.push("nav-menu");
     } else {
@@ -222,7 +218,6 @@ fn navbar_parts(h: &mut Harness, fit: Fit) -> Vec<(&'static str, Bounds<Pixels>)
             "nav-control-1",
             "nav-control-2",
             "nav-control-3",
-            "nav-control-4",
         ]);
     }
     names.extend(["nav-avatar", "nav-sign-out"]);
@@ -244,7 +239,7 @@ fn the_navbar_steps_down_to_fit_every_window_width(cx: &mut TestAppContext) {
     let mut fits = Vec::new();
     for width in [
         2400.0_f32, 1728.0, 1440.0, 1280.0, 1180.0, 1100.0, 1024.0, 960.0, 900.0, 860.0, 800.0,
-        760.0, 720.0,
+        760.0, 720.0, 640.0, 600.0,
     ] {
         h.cx.simulate_resize(size(px(width), px(760.0)));
         h.draw();
@@ -294,7 +289,7 @@ fn the_navbar_steps_down_to_fit_every_window_width(cx: &mut TestAppContext) {
 fn menus_and_popovers_open_inside_a_small_window(cx: &mut TestAppContext) {
     let mut h = Harness::new(cx);
     h.sign_in("admin");
-    let window = size(px(760.0), px(480.0));
+    let window = size(px(600.0), px(480.0));
     h.cx.simulate_resize(window);
     h.draw();
     assert!(h.update(|console, _, _| console.nav_fit.folds_controls()));

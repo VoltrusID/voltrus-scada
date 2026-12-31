@@ -418,11 +418,11 @@ fn topology(console: &mut Console, window: &mut Window, cx: &mut Context<Console
     );
     let header = header_row(
         &[
-            ("DEVICE", None),
-            ("PROTOCOL", Some(130.0)),
-            ("ADDRESS", Some(170.0)),
-            ("TAGS", Some(56.0)),
-            ("STATUS", Some(110.0)),
+            ("Device", None),
+            ("Protocol", Some(130.0)),
+            ("Address", Some(170.0)),
+            ("Tags", Some(56.0)),
+            ("Status", Some(110.0)),
         ],
         &theme,
     );
@@ -580,14 +580,14 @@ fn tags(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) -
         }));
     let header = header_row(
         &[
-            ("KEY", Some(180.0)),
-            ("NAME", None),
-            ("DEVICE", Some(140.0)),
-            ("PROTOCOL", Some(110.0)),
-            ("UNIT", Some(56.0)),
-            ("ALARM", Some(80.0)),
-            ("WARN", Some(80.0)),
-            ("CRIT", Some(80.0)),
+            ("Key", Some(180.0)),
+            ("Name", None),
+            ("Device", Some(140.0)),
+            ("Protocol", Some(110.0)),
+            ("Unit", Some(56.0)),
+            ("Alarm", Some(80.0)),
+            ("Warn", Some(80.0)),
+            ("Crit", Some(80.0)),
         ],
         &theme,
     );

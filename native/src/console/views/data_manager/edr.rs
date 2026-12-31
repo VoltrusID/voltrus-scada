@@ -604,7 +604,7 @@ fn draw_row(row: &Row, index: usize, ring: bool, current: bool, theme: &Theme) -
             .text_size(FONT_CAPTION)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.fg_dim)
-            .child(title.to_uppercase())
+            .child(crate::console::views::capitalized(title))
             .when_some(*count, |this, count| {
                 this.child(div().font_family(MONO).child(count.to_string()))
             }),
@@ -663,7 +663,7 @@ fn draw_row(row: &Row, index: usize, ring: bool, current: bool, theme: &Theme) -
             .child(text(line.clone(), theme.fg)),
         Row::Exclusion(exclusion) => base
             .child(div().w(px(PRIORITY)).flex_none().flex().child(pill(
-                exclusion.priority.to_uppercase(),
+                crate::console::views::capitalized(&exclusion.priority),
                 priority_color(&exclusion.priority, theme),
             )))
             .child(
@@ -831,10 +831,10 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             .text_size(FONT_CAPTION)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.fg_dim)
-            .child(div().w(px(PRIORITY)).flex_none().child("PRIORITY"))
-            .child(div().w(px(KIND)).flex_none().child("TYPE"))
-            .child(div().w(px(PATH)).flex_none().child("PATH"))
-            .child(div().flex_1().child("REASON"))
+            .child(div().w(px(PRIORITY)).flex_none().child("Priority"))
+            .child(div().w(px(KIND)).flex_none().child("Type"))
+            .child(div().w(px(PATH)).flex_none().child("Path"))
+            .child(div().flex_1().child("Reason"))
     });
     let intro = match tab {
         Tab::Exclusions => Some(

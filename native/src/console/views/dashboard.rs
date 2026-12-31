@@ -22,10 +22,9 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DispatchPhase, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
-    Image, ImageFormat, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Point, SharedString, Stateful, Subscription, Window, actions, canvas, div, point, px,
-    uniform_list,
+    AnyElement, App, Context, DispatchPhase, Div, Entity, FocusHandle, FontWeight, Hsla, Image,
+    ImageFormat, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point,
+    SharedString, Stateful, Subscription, Window, actions, canvas, div, point, px, uniform_list,
 };
 use voltrus_scada_native::runtime::{Call, CallKey, Reply};
 use voltrus_scada_native::screens::{
@@ -38,7 +37,7 @@ use vt_ui::text_input::{InputEvent, TextInput};
 use vt_ui::theme::*;
 
 use super::dashboard_cards::{self as cards, Picture};
-use super::{LIST_TAIL, focus_ring, now_ms};
+use super::{LIST_TAIL, focus_ring, now_ms, screens_bar};
 use crate::console::keys::{Dismiss, ListDown, ListUp, MENU};
 use crate::console::nav::Move;
 use crate::console::overlay::Overlay;
@@ -845,26 +844,11 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         ..scene
     };
     let can = rights(console.role(), &scene.screen);
-    let (ready, error, tabs, names) = console.state_ref::<Screens>().map_or_else(
-        || {
-            (
-                false,
-                None,
-                vec![OVERVIEW.to_owned()],
-                vec!["Overview".to_owned()],
-            )
-        },
-        |screens| {
-            let tabs = screens.ids();
-            let names = tabs.iter().map(|id| screens.name(id)).collect::<Vec<_>>();
-            (
-                screens.ready(&screens.active),
-                screens.error.clone(),
-                tabs,
-                names,
-            )
-        },
-    );
+    let (ready, error) = console
+        .state_ref::<Screens>()
+        .map_or((false, None), |screens| {
+            (screens.ready(&screens.active), screens.error.clone())
+        });
     let now = Instant::now();
     let wall = now_ms();
     let span = cards::spark_span(&console.store, wall);
@@ -1095,6 +1079,17 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             .into_any_element()
     };
 
+    let bar = sub_bar(
+        editing,
+        can,
+        scene.screen == OVERVIEW,
+        f32::from(window.viewport_size().width) >= WIDE,
+        &theme,
+        cx,
+    );
+    let bar = screens_bar::render(console, bar, window, cx);
+    let heading = screens_bar::heading(console, window, &theme);
+
     div()
         .id("dashboard")
         .track_focus(&focus)
@@ -1110,17 +1105,8 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .flex()
         .flex_col()
         .size_full()
-        .child(sub_bar(
-            &tabs,
-            &names,
-            &scene.screen,
-            editing,
-            can,
-            card_count,
-            f32::from(window.viewport_size().width) >= WIDE,
-            &theme,
-            cx,
-        ))
+        .child(bar)
+        .children(heading)
         .when_some(error.filter(|_| ready || card_count > 0), |this, error| {
             this.child(
                 div()
@@ -1399,87 +1385,44 @@ fn grip(color: Hsla) -> Div {
 /// From this window width the edit bar has room for its key hints.
 const WIDE: f32 = 1280.0;
 
-#[allow(clippy::too_many_arguments)]
+/// The cards' controls on the screens bar, and what editing adds to the
+/// tabs.
 fn sub_bar(
-    tabs: &[String],
-    names: &[String],
-    active: &str,
     editing: bool,
     can: Rights,
-    count: usize,
+    on_overview: bool,
     wide: bool,
     theme: &Theme,
     cx: &mut Context<Console>,
-) -> Div {
-    let hover = theme.hover;
-    let accent = theme.accent;
-    let tab_elements: Vec<AnyElement> = tabs
-        .iter()
-        .zip(names)
-        .enumerate()
-        .flat_map(|(index, (id, name))| {
-            let selected = id == active;
-            let target = id.clone();
-            let tab = div()
-                .id(ElementId::NamedInteger(
-                    "screen-tab".into(),
-                    u64::try_from(index).unwrap_or(0),
-                ))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(SPACE_3)
-                .h(CONTROL_MD)
-                .px(SPACE_5)
-                .rounded(RADIUS_MD)
-                .cursor_pointer()
-                .tab_index(0)
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .focus(move |style| style.border_color(accent))
-                .text_size(FONT_BODY)
-                .text_color(if selected { theme.fg } else { theme.fg_muted })
-                .font_weight(if selected {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .when(selected, |this| this.bg(theme.selected))
-                .when(!selected, |this| this.hover(move |style| style.bg(hover)))
-                .on_click(cx.listener(move |console, _, window, cx| {
-                    switch_screen(console, &target, window, cx);
+) -> screens_bar::Bar {
+    let screens = editing && can.screens;
+    let beside_open = if screens && !on_overview {
+        vec![
+            IconButton::new("screen-rename", Icon::Pencil)
+                .tooltip("Rename the screen")
+                .on_click(cx.listener(|console, _, window, cx| {
+                    open_name(console, true, window, cx);
                 }))
-                .when(index == 0, |this| {
-                    this.child(vt_ui::icon(Icon::Gauge, ICON_SM, theme.fg_dim))
-                })
-                .child(name.clone())
-                .when(index < 9, |this| {
-                    this.child(kbd((index + 1).to_string(), cx))
-                })
-                .into_any_element();
-            let mut row = vec![tab];
-            if selected && editing && can.screens && index > 0 {
-                row.push(
-                    IconButton::new("screen-rename", Icon::Pencil)
-                        .tooltip("Rename the screen")
-                        .on_click(cx.listener(|console, _, window, cx| {
-                            open_name(console, true, window, cx);
-                        }))
-                        .into_any_element(),
-                );
-                row.push(
-                    IconButton::new("screen-delete", Icon::Trash)
-                        .color(theme.danger)
-                        .tooltip("Delete the screen")
-                        .on_click(cx.listener(|console, _, window, cx| {
-                            open_delete(console, window, cx);
-                        }))
-                        .into_any_element(),
-                );
-            }
-            row
-        })
-        .collect();
+                .into_any_element(),
+            IconButton::new("screen-delete", Icon::Trash)
+                .color(theme.danger)
+                .tooltip("Delete the screen")
+                .on_click(cx.listener(|console, _, window, cx| {
+                    open_delete(console, window, cx);
+                }))
+                .into_any_element(),
+        ]
+    } else {
+        Vec::new()
+    };
+    let after = screens.then(|| {
+        IconButton::new("screen-new", Icon::Plus)
+            .tooltip("New screen  N")
+            .on_click(cx.listener(|console, _, window, cx| {
+                open_name(console, false, window, cx);
+            }))
+            .into_any_element()
+    });
     let controls: Vec<AnyElement> = if editing {
         let mut controls: Vec<AnyElement> = Vec::new();
         if wide {
@@ -1523,15 +1466,7 @@ fn sub_bar(
         );
         controls
     } else {
-        let mut controls = vec![
-            div()
-                .font_family(MONO)
-                .text_size(FONT_CAPTION)
-                .text_color(theme.fg_dim)
-                .whitespace_nowrap()
-                .child(format!("{count} card{}", if count == 1 { "" } else { "s" }))
-                .into_any_element(),
-        ];
+        let mut controls: Vec<AnyElement> = Vec::new();
         if can.arrange {
             controls.push(
                 Button::new("dashboard-edit", "Edit")
@@ -1546,38 +1481,14 @@ fn sub_bar(
         }
         controls
     };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(SPACE_6)
-        .h(px(44.0))
-        .px(SPACE_9)
-        .border_b_1()
-        .border_color(theme.border)
-        .bg(theme.chrome)
-        .child(
-            div()
-                .id("screen-tabs")
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(SPACE_2)
-                .overflow_x_scroll()
-                .children(tab_elements)
-                .when(editing && can.screens, |this| {
-                    this.child(
-                        IconButton::new("screen-new", Icon::Plus)
-                            .tooltip("New screen  N")
-                            .on_click(cx.listener(|console, _, window, cx| {
-                                open_name(console, false, window, cx);
-                            })),
-                    )
-                }),
-        )
-        .when(editing, |this| this.child(pill("Editing", theme.accent)))
-        .children(controls)
+    screens_bar::Bar {
+        page: Page::Dashboard,
+        switch: switch_screen,
+        beside_open,
+        after,
+        one_view: editing,
+        controls,
+    }
 }
 
 // ── Dialogs ───────────────────────────────────────────────────────────────

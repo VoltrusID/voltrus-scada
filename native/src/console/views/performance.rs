@@ -151,18 +151,12 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
         ),
     ];
     let series = vec![
-        Series {
-            label: "Frame interval".into(),
-            color: theme.series(0),
-            history: meter.interval_line.clone(),
-            stepped: false,
-        },
-        Series {
-            label: "Build time".into(),
-            color: theme.series(1),
-            history: meter.cpu_line.clone(),
-            stepped: false,
-        },
+        Series::new(
+            "Frame interval",
+            theme.series(0),
+            meter.interval_line.clone(),
+        ),
+        Series::new("Build time", theme.series(1), meter.cpu_line.clone()),
     ];
     drop(meter);
     let report = report_text(console);

@@ -1183,7 +1183,7 @@ fn stat(label: &'static str, value: usize, color: Hsla, theme: &Theme) -> AnyEle
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child(label.to_uppercase()),
+                .child(crate::console::views::capitalized(label)),
         )
         .into_any_element()
 }
@@ -1351,7 +1351,7 @@ fn preview_row(shell: gpui::Stateful<gpui::Div>, row: &PreviewRow, theme: &Theme
             .text_size(FONT_CAPTION)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme.fg_muted)
-            .child(title.to_uppercase())
+            .child(crate::console::views::capitalized(title))
             .into_any_element(),
         PreviewRow::Columns(columns) => shell
             .bg(theme.surface)
@@ -1363,7 +1363,7 @@ fn preview_row(shell: gpui::Stateful<gpui::Div>, row: &PreviewRow, theme: &Theme
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .child(column.to_uppercase())
+                    .child(crate::console::views::capitalized(column))
             }))
             .into_any_element(),
         PreviewRow::Cells(cells, tone) => {
@@ -2259,7 +2259,7 @@ fn flows_result_step(
                             .text_size(FONT_CAPTION)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.fg_dim)
-                            .child(label.to_uppercase()),
+                            .child(crate::console::views::capitalized(label)),
                     )
                     .child(div().truncate().text_color(color).child(value))
             };

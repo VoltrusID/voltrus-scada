@@ -650,15 +650,15 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .border_color(theme.border)
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(header_cell("STATUS", Sort::Status, Some(STATUS), cx))
-        .child(header_cell("NAME", Sort::Name, None, cx))
+        .child(header_cell("Status", Sort::Status, Some(STATUS), cx))
+        .child(header_cell("Name", Sort::Name, None, cx))
         .when(id_column, |this| {
             this.child(header_cell("ID", Sort::Id, Some(ID), cx))
         })
-        .child(header_cell("TRIGGER", Sort::Trigger, Some(TRIGGER), cx))
-        .child(header_cell("STEPS", Sort::Steps, Some(STEPS), cx))
+        .child(header_cell("Trigger", Sort::Trigger, Some(TRIGGER), cx))
+        .child(header_cell("Steps", Sort::Steps, Some(STEPS), cx))
         .when(updated_column, |this| {
-            this.child(header_cell("UPDATED", Sort::Updated, Some(UPDATED), cx))
+            this.child(header_cell("Updated", Sort::Updated, Some(UPDATED), cx))
         })
         .child(div().w(px(ACTIONS)).flex_none());
 

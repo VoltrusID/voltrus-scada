@@ -410,6 +410,9 @@ pub struct Console {
     pub menu_anchor: overlay::Anchor,
     /// What the navbar showed at its last draw (see `navfit`).
     pub nav_fit: navfit::Fit,
+    /// The screens' view last on show, cards or drawing: what the navbar's
+    /// Screens tab opens.
+    pub screens_view: Page,
     /// The navbar's empty middle, where the window drags from on Windows
     /// and Linux and takes the title bar's double click everywhere
     /// (`views::window_controls`).
@@ -682,6 +685,7 @@ impl Console {
             more_anchor: Rc::default(),
             menu_anchor: Rc::default(),
             nav_fit: navfit::Fit::Full,
+            screens_view: Page::Dashboard,
             navbar_gap: Rc::default(),
             entry_scroll: gpui::ScrollHandle::new(),
             drew_console: false,
@@ -1334,6 +1338,9 @@ impl Console {
     }
 
     fn switch_to(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(page, Page::Dashboard | Page::Mimic) {
+            self.screens_view = page;
+        }
         self.page = page;
         self.switch_seq += 1;
         self.switched_at = Instant::now();

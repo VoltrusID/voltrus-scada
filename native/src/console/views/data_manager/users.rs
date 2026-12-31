@@ -520,11 +520,11 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     let nav = console.list(LIST, cx);
     let (cursor, focused, scroll) = (nav.cursor, nav.focus.is_focused(window), nav.scroll.clone());
 
-    let mut columns = vec![("USER", None), ("ROLE", Some(ROLE))];
+    let mut columns = vec![("User", None), ("Role", Some(ROLE))];
     if wide {
-        columns.push(("ACCESS", Some(ACCESS)));
+        columns.push(("Access", Some(ACCESS)));
     }
-    columns.extend([("STATUS", Some(STATUS)), ("", Some(ACTIONS))]);
+    columns.extend([("Status", Some(STATUS)), ("", Some(ACTIONS))]);
 
     let body = if let Some(error) = error {
         empty_state(

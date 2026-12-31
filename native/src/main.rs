@@ -405,7 +405,7 @@ fn main() -> ExitCode {
             titlebar: Some(TitlebarOptions {
                 title: Some("Voltrus SCADA".into()),
                 appears_transparent: true,
-                traffic_light_position: Some(point(px(14.0), px(13.0))),
+                traffic_light_position: Some(point(px(16.0), px(18.0))),
             }),
             window_min_size: Some(wanted.map_or(minimum, |wanted| {
                 size(
@@ -475,7 +475,11 @@ fn main() -> ExitCode {
                 .detach();
             }
         }
-        cx.activate(true);
+        // Screenshot runs on a computer someone is using stay behind their
+        // windows.
+        if std::env::var_os("VOLTRUS_NATIVE_BACKGROUND").is_none() {
+            cx.activate(true);
+        }
     });
     ExitCode::SUCCESS
 }

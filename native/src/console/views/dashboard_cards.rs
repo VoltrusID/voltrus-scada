@@ -14,14 +14,17 @@ use gpui::{
     SharedString, Window, canvas, div, fill, img, point, px, size,
 };
 use vt_ui::Icon;
-use vt_ui::chart::{format_value, value_scale};
-use vt_ui::components::{pill, status_dot};
+use vt_ui::chart::value_scale;
+use vt_ui::components::pill;
 use vt_ui::theme::*;
 
 use super::{fit_span, span_label, status_color, value_color, value_with_unit};
 use crate::console::anim;
 use crate::console::store::Store;
 use crate::console::store::{Status, Tag};
+use voltrus_scada_native::mimic::fraction;
+use voltrus_scada_native::onoff::{Words, is_on_off};
+use voltrus_scada_native::scale::{Limits, Out, figure};
 use voltrus_scada_native::screens::CardKind;
 
 /// Sparklines reach back this far at most, less while the history is young.
@@ -50,44 +53,72 @@ pub(super) fn tag_color(text: &str, fallback: Hsla) -> Hsla {
     u32::from_str_radix(&full, 16).map_or(fallback, |value| gpui::rgb(value).into())
 }
 
-/// The web client's source badge: live device, simulation, API or none.
-fn source_badge(source_type: &str, theme: &Theme) -> (SharedString, Hsla) {
-    match source_type {
-        "modbus" => ("REAL".into(), theme.success),
-        "random_walk" | "sine" | "step" | "sawtooth" | "constant" | "noise" => {
-            ("SIM".into(), theme.warning)
-        }
-        "api" => ("API".into(), theme.series(3)),
-        "none" | "" => ("NONE".into(), theme.fg_dim),
-        other => (other.to_uppercase().into(), theme.info),
-    }
-}
-
-/// The card's top row: status, name, source badge, simulation mark and
-/// status pill.
+/// The card's top row: the name, and what is not as it should be: a
+/// simulated value, a state other than normal.
 pub(super) fn header(tag: &Tag, theme: &Theme) -> Div {
-    let color = status_color(tag.status, theme);
-    let (source, source_color) = source_badge(&tag.info.source_type, theme);
+    let simulated = tag.simulated
+        || matches!(
+            tag.info.source_type.as_str(),
+            "random_walk" | "sine" | "step" | "sawtooth" | "constant" | "noise"
+        );
     div()
         .flex()
         .flex_none()
         .items_center()
         .gap(SPACE_3)
         .min_w_0()
-        .child(status_dot(color))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(FONT_SMALL)
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(FONT_BODY)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.fg_muted)
                 .child(tag.info.name.clone()),
         )
-        .child(pill(source, source_color))
-        .when(tag.simulated, |this| this.child(pill("SIM", theme.warning)))
-        .child(pill(tag.status.label(), color))
+        .when(simulated, |this| this.child(pill("Simulated", theme.info)))
+        .when(tag.status != Status::Normal, |this| {
+            this.child(pill(tag.status.label(), status_color(tag.status, theme)))
+        })
+}
+
+/// An on/off tag as a lamp and its word: filled when on, hollow when off,
+/// so they are told apart without colour.
+fn on_off(tag: &Tag, theme: &Theme) -> AnyElement {
+    let words = Words::of(&tag.info.name);
+    let on = tag.value.is_finite().then_some(tag.value > 0.5);
+    let color = match tag.status {
+        Status::Critical | Status::Warning | Status::Offline | Status::Unknown => {
+            value_color(tag.status, theme)
+        }
+        Status::Normal if on == Some(true) && words == Words::Tripped => theme.danger,
+        Status::Normal if on == Some(true) => theme.success,
+        Status::Normal => theme.fg_muted,
+    };
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .gap(SPACE_6)
+        .child(
+            div()
+                .flex_none()
+                .size(px(20.0))
+                .rounded_full()
+                .border(px(3.0))
+                .border_color(color)
+                .when(on == Some(true), |this| this.bg(color)),
+        )
+        .child(
+            div()
+                .truncate()
+                .text_size(FONT_VALUE)
+                .font_weight(FontWeight::BOLD)
+                .text_color(color)
+                .child(on.map_or("No value", |on| words.text(on))),
+        )
+        .into_any_element()
 }
 
 /// The value a moving needle or bar shows now: from the previous value to
@@ -140,6 +171,7 @@ pub(super) fn body(
 ) -> (AnyElement, bool) {
     let own = tag_color(&tag.info.color, theme.accent);
     match kind {
+        CardKind::Sparkline if is_on_off(&tag.info) => (on_off(tag, theme), false),
         CardKind::Sparkline => (spark(tag, own, now_ms, span, theme), false),
         CardKind::Gauge => gauge(tag, own, now, theme),
         CardKind::BigNumber => big_number(tag, own, now, height, theme),
@@ -158,15 +190,23 @@ pub(super) fn body(
 }
 
 fn spark(tag: &Tag, own: Hsla, now_ms: f64, span: f64, theme: &Theme) -> AnyElement {
+    let set = Limits::of(
+        tag.info.warn_val,
+        tag.info.crit_val,
+        &tag.info.source_config,
+    );
+    let limits = [
+        set.high_warn.map(|value| (value, theme.warning)),
+        set.high_crit.map(|value| (value, theme.danger)),
+        set.low_warn.map(|value| (value, theme.warning)),
+        set.low_crit.map(|value| (value, theme.danger)),
+    ];
     let guides = Guides {
         range: tag.range(now_ms - span),
         latest: tag.latest(),
         now_ms,
         span,
-        limits: [
-            (tag.info.warn_val, theme.warning),
-            (tag.info.crit_val, theme.danger),
-        ],
+        limits,
         color: own,
     };
     div()
@@ -212,11 +252,8 @@ fn spark(tag: &Tag, own: Hsla, now_ms: f64, span: f64, theme: &Theme) -> AnyElem
                 .text_color(theme.fg_dim)
                 .child(format!("last {}", span_label(span)))
                 .child(div().flex_1())
-                .when(tag.info.warn_val != 0.0, |this| {
-                    this.child(format!("warn {}", format_value(tag.info.warn_val)))
-                })
-                .when(tag.info.crit_val != 0.0, |this| {
-                    this.child(format!("crit {}", format_value(tag.info.crit_val)))
+                .when_some(set.high_warn.or(set.high_crit), |this, limit| {
+                    this.child(format!("limit {}", figure(limit, None)))
                 }),
         )
         .into_any_element()
@@ -230,7 +267,7 @@ struct Guides {
     latest: Option<(f64, f64)>,
     now_ms: f64,
     span: f64,
-    limits: [(f64, Hsla); 2],
+    limits: [Option<(f64, Hsla)>; 4],
     color: Hsla,
 }
 
@@ -246,8 +283,8 @@ impl Guides {
             let share = ((value - low) / (high - low)).clamp(0.0, 1.0) as f32;
             bounds.bottom() - px(1.0) - (bounds.size.height - px(2.0)) * share
         };
-        for (limit, color) in self.limits {
-            if limit == 0.0 || limit <= low || limit >= high {
+        for (limit, color) in self.limits.into_iter().flatten() {
+            if limit <= low || limit >= high {
                 continue;
             }
             let y = y_of(limit);
@@ -322,78 +359,77 @@ fn paint_arc(
     }
 }
 
-/// The gauge's bands, needle and hub.
+/// A half gauge: a quiet track, the value as an arc in its state colour,
+/// and a thin line outside it where the tag is out of limits.
 struct Dial {
-    /// The needle's place, 0 to 1; `None` before a value.
-    needle: Option<f64>,
-    /// Where warning and critical start, 0 to 1; `None` without limits.
-    limits: Option<(f64, f64)>,
+    /// Where the value lies, 0 to 1; `None` before one.
+    value: Option<f64>,
+    bands: Vec<(f64, f64, Hsla)>,
     track: Hsla,
-    bands: [Hsla; 3],
+    knob: Hsla,
     color: Hsla,
 }
 
 impl Dial {
     fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
         let width = px(ARC_WIDTH);
+        let rim = px(ARC_WIDTH * 0.5 + 4.0);
         let radius = (bounds.size.width * 0.5)
             .min(bounds.size.height)
-            .max(px(ARC_WIDTH * 2.0))
-            - width * 0.5
+            .max(px(ARC_WIDTH * 2.5))
+            - rim
             - px(2.0);
         let center = point(
             bounds.left() + bounds.size.width * 0.5,
-            bounds.bottom() - px(2.0),
+            bounds.bottom() - px(6.0),
         );
         paint_arc(window, center, radius, (0.0, 1.0), width, self.track);
-        if let Some((warn, crit)) = self.limits {
-            paint_arc(window, center, radius, (0.0, warn), width, self.bands[0]);
-            paint_arc(window, center, radius, (warn, crit), width, self.bands[1]);
-            paint_arc(window, center, radius, (crit, 1.0), width, self.bands[2]);
+        for (from, to, color) in &self.bands {
+            paint_arc(window, center, radius + rim, (*from, *to), px(3.0), *color);
         }
-        let Some(needle) = self.needle else {
+        let Some(value) = self.value else {
             return;
         };
-        let tip = on_arc(center, radius * 0.72, needle);
-        let mut line = PathBuilder::stroke(px(2.5));
-        line.move_to(center);
-        line.line_to(tip);
-        if let Ok(path) = line.build() {
-            window.paint_path(path, self.color);
+        paint_arc(window, center, radius, (0.0, value), width, self.color);
+        let at = on_arc(center, radius, value);
+        for (size_of, color) in [(ARC_WIDTH, self.color), (ARC_WIDTH - 5.0, self.knob)] {
+            let half = px(size_of * 0.5);
+            window.paint_quad(
+                fill(
+                    Bounds::new(
+                        point(at.x - half, at.y - half),
+                        size(px(size_of), px(size_of)),
+                    ),
+                    color,
+                )
+                .corner_radii(half),
+            );
         }
-        window.paint_quad(
-            fill(
-                Bounds::new(
-                    point(center.x - px(4.0), center.y - px(4.0)),
-                    size(px(8.0), px(8.0)),
-                ),
-                self.color,
-            )
-            .corner_radii(px(4.0)),
-        );
     }
 }
 
 fn gauge(tag: &Tag, own: Hsla, now: Instant, theme: &Theme) -> (AnyElement, bool) {
     let info = &tag.info;
     let (min, max) = (info.min_val, info.max_val);
-    let range = if max > min { max - min } else { 1.0 };
-    let share = |value: f64| ((value - min) / range).clamp(0.0, 1.0);
     let (value, moving) = tweened(tag, now);
-    let limits = (info.warn_val != 0.0 || info.crit_val != 0.0).then(|| {
-        let warn = share(info.warn_val);
-        (warn, share(info.crit_val).max(warn))
-    });
+    let color = reading_color(tag, own, theme);
+    let bands = Limits::of(info.warn_val, info.crit_val, &info.source_config)
+        .bands(min, max)
+        .into_iter()
+        .map(|band| {
+            let color = match band.out {
+                Out::Warning => theme.warning,
+                Out::Critical => theme.danger,
+            };
+            (band.from, band.to, color)
+        })
+        .collect();
     let dial = Dial {
-        needle: value.is_finite().then(|| share(value)),
-        limits,
+        value: value.is_finite().then(|| fraction(value, min, max)),
+        bands,
         track: theme.border,
-        bands: [
-            theme.success.opacity(0.75),
-            theme.warning.opacity(0.85),
-            theme.danger.opacity(0.85),
-        ],
-        color: own,
+        knob: theme.surface,
+        color,
     };
     let reading = if value.is_finite() {
         format!("{:.*}", decimals(tag), value)
@@ -431,12 +467,12 @@ fn gauge(tag: &Tag, own: Hsla, now: Instant, theme: &Theme) -> (AnyElement, bool
                         .child(value_with_unit(
                             reading,
                             &info.unit,
-                            FONT_DISPLAY,
-                            reading_color(tag, own, theme),
+                            FONT_VALUE,
+                            value_color(tag.status, theme),
                             theme,
                         )),
                 )
-                .child(limit_caption(max, theme)),
+                .child(limit_caption(max, theme).text_right()),
         )
         .into_any_element();
     (element, moving)
@@ -446,10 +482,9 @@ fn limit_caption(value: f64, theme: &Theme) -> Div {
     div()
         .w(px(44.0))
         .flex_none()
-        .font_family(MONO)
         .text_size(FONT_CAPTION)
         .text_color(theme.fg_dim)
-        .child(format_value(value))
+        .child(figure(value, None))
 }
 
 fn big_number(
@@ -492,7 +527,6 @@ fn big_number(
         .gap(SPACE_3)
         .child(
             div()
-                .font_family(MONO)
                 .text_size(font)
                 .font_weight(FontWeight::BOLD)
                 .text_color(color)
@@ -504,7 +538,7 @@ fn big_number(
                 div()
                     .text_size(FONT_SMALL)
                     .text_color(theme.fg_dim)
-                    .child(info.unit.to_uppercase()),
+                    .child(info.unit.clone()),
             )
         })
         .child(

@@ -575,13 +575,13 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     let nav = console.list(LIST, cx);
     let (cursor, focused, scroll) = (nav.cursor, nav.focus.is_focused(window), nav.scroll.clone());
     let mut columns = vec![
-        ("TAG", None),
-        ("CHANNEL", Some(CHANNEL)),
-        ("TARGETS", Some(TARGETS)),
-        ("STATE", Some(STATE)),
+        ("Tag", None),
+        ("Channel", Some(CHANNEL)),
+        ("Targets", Some(TARGETS)),
+        ("State", Some(STATE)),
     ];
     if wide {
-        columns.push(("LAST TEST", Some(TESTED)));
+        columns.push(("Last test", Some(TESTED)));
     }
     columns.push(("", Some(ACTIONS)));
 

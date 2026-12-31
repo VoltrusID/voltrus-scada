@@ -472,12 +472,12 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(div().w(px(STATUS)).flex_none().child("STATUS"))
-        .child(div().flex_1().min_w_0().child("TAG"))
-        .child(div().w(px(VALUE)).flex_none().text_right().child("VALUE"))
-        .child(div().w(px(VIA)).flex_none().child("VIA"))
+        .child(div().w(px(STATUS)).flex_none().child("Status"))
+        .child(div().flex_1().min_w_0().child("Tag"))
+        .child(div().w(px(VALUE)).flex_none().text_right().child("Value"))
+        .child(div().w(px(VIA)).flex_none().child("Via"))
         .child(div().w(px(BY)).flex_none().child("BY"))
-        .child(div().w(px(CREATED)).flex_none().child("CREATED"))
+        .child(div().w(px(CREATED)).flex_none().child("Created"))
         .child(div().w(px(ACTIONS)).flex_none());
 
     let list = keyboard_list(
@@ -727,12 +727,10 @@ fn command_row(
             activate_row(console, row, false, window, cx);
         }))
         .when(look.ring, |this| this.child(focus_ring(theme)))
-        .child(
-            div()
-                .w(px(STATUS))
-                .flex_none()
-                .child(pill(command.status.to_uppercase(), color)),
-        )
+        .child(div().w(px(STATUS)).flex_none().child(pill(
+            crate::console::views::capitalized(&command.status),
+            color,
+        )))
         .child(
             div()
                 .flex()
@@ -900,12 +898,12 @@ fn detail(
                             .items_center()
                             .gap(SPACE_2)
                             .child(pill(
-                                entry.old_status.to_uppercase(),
+                                crate::console::views::capitalized(&entry.old_status),
                                 command_status_color(&entry.old_status, &theme),
                             ))
                             .child(vt_ui::icon(Icon::ChevronRight, ICON_SM, theme.fg_dim))
                             .child(pill(
-                                entry.new_status.to_uppercase(),
+                                crate::console::views::capitalized(&entry.new_status),
                                 command_status_color(&entry.new_status, &theme),
                             )),
                     )
@@ -953,7 +951,10 @@ fn detail(
                 .px(SPACE_7)
                 .border_b_1()
                 .border_color(theme.border)
-                .child(pill(command.status.to_uppercase(), color))
+                .child(pill(
+                    crate::console::views::capitalized(&command.status),
+                    color,
+                ))
                 .child(
                     div()
                         .flex_1()
@@ -1047,7 +1048,7 @@ fn detail(
                         .text_size(FONT_CAPTION)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.fg_dim)
-                        .child("AUDIT TRAIL"),
+                        .child("Audit trail"),
                 )
                 .child(trail),
         )

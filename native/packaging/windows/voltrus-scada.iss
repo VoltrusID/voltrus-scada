@@ -89,6 +89,7 @@ Source: "{#ExtraLicense}"; DestDir: "{app}"; DestName: "LICENSE-Enterprise.txt";
 #endif
 ; The console's bundled third-party works, as in the macOS app bundle.
 Source: "{#RepoDir}\native\packaging\licenses\OFL-JetBrainsMono.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
+Source: "{#RepoDir}\native\packaging\licenses\OFL-PlusJakartaSans.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "{#RepoDir}\native\packaging\licenses\LICENSE-lucide.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "{#RepoDir}\native\packaging\licenses\NOTICE-voltrus-tools.md"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "{#RepoDir}\native\packaging\licenses\gpui-LICENSE-APACHE.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion

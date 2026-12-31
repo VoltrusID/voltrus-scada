@@ -1256,7 +1256,7 @@ pub(crate) fn panel(
                 .gap(SPACE_4)
                 .child(pill(tag.status.label(), color))
                 .when(tag.simulated, |this| {
-                    this.child(pill("SIMULATED", theme.info))
+                    this.child(pill("Simulated", theme.info))
                 })
                 .child(
                     div()

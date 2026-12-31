@@ -1,58 +1,50 @@
 //! The navbar's fit: what it shows at a window's width. It steps down, a
 //! step at a time and keeping the steps before, from the widest window:
 //!
-//! 1. [`Fit::Full`]: everything, with labels.
-//! 2. [`Fit::IconTabs`]: the tabs and the More button as icons (with
+//! 1. [`Fit::Full`]: everything, the pages by name.
+//! 2. [`Fit::NoWordmark`]: only the logo.
+//! 3. [`Fit::IconTabs`]: the tabs and the More button as icons (with
 //!    tooltips).
-//! 3. [`Fit::NoNames`]: no wordmark beside the logo, no user name beside
-//!    the avatar (its tooltip names the user).
-//! 4. [`Fit::SearchIcon`]: the Search box as one button (⌘K still works).
-//! 5. [`Fit::Folded`]: the secondary controls (notifications, settings,
-//!    alarm sound, HUD, appearance) folded into one menu button.
-//! 6. [`Fit::NoHost`]: no server host or edition badge.
+//! 4. [`Fit::Folded`]: the secondary controls (notifications, settings,
+//!    alarm sound, appearance) folded into one menu button.
+//! 5. [`Fit::NoEdition`]: no edition badge.
+//!
+//! The server's address is in the status bar and the avatar's tooltip.
 //!
 //! The widths come from the constants the navbar draws with and its labels'
 //! widths as the text system measures them, so the step chosen is the
 //! widest whose parts fit, the avatar and sign-out keeping [`EDGE`] from
 //! the window's right edge.
 
-use vt_ui::theme::{CONTROL_SM, ICON_MD, ICON_SM, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6};
+use vt_ui::theme::{CONTROL_SM, ICON_MD, ICON_SM, SPACE_2, SPACE_3, SPACE_4, SPACE_6};
 
 /// What the navbar shows, widest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fit {
     Full,
+    NoWordmark,
     IconTabs,
-    NoNames,
-    SearchIcon,
     Folded,
-    NoHost,
+    NoEdition,
 }
 
 impl Fit {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Full,
+        Self::NoWordmark,
         Self::IconTabs,
-        Self::NoNames,
-        Self::SearchIcon,
         Self::Folded,
-        Self::NoHost,
+        Self::NoEdition,
     ];
 
     /// The tabs and the More button with their labels.
     pub fn tab_labels(self) -> bool {
+        self <= Self::NoWordmark
+    }
+
+    /// The product's name beside the logo.
+    pub fn wordmark(self) -> bool {
         self == Self::Full
-    }
-
-    /// The wordmark beside the logo and the user's name and role beside the
-    /// avatar.
-    pub fn names(self) -> bool {
-        self <= Self::IconTabs
-    }
-
-    /// The Search box (else a search button).
-    pub fn search_box(self) -> bool {
-        self <= Self::NoNames
     }
 
     /// The secondary controls in one menu.
@@ -60,8 +52,7 @@ impl Fit {
         self >= Self::Folded
     }
 
-    /// The server's host and the edition badge.
-    pub fn host(self) -> bool {
+    pub fn edition(self) -> bool {
         self <= Self::Folded
     }
 }
@@ -82,20 +73,14 @@ pub struct Parts {
     /// Windows and Linux).
     pub right: f32,
     pub wordmark: f32,
-    pub host: f32,
     /// The edition badge's text.
     pub edition: Option<f32>,
     pub tabs: Vec<Tab>,
     /// The More button's label (the page shown, or "More"); `None` without
     /// a More menu.
     pub more: Option<f32>,
-    pub search_label: f32,
-    /// The ⌘K hint in the Search box.
-    pub search_keys: f32,
     /// Secondary controls on the navbar when not folded.
     pub controls: usize,
-    /// The wider of the user's name and role.
-    pub name: f32,
     pub sign_out: bool,
 }
 
@@ -103,9 +88,7 @@ pub struct Parts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Brand,
-    Host,
     Edition,
-    Separator,
     Tabs,
     Spacer,
     Search,
@@ -124,16 +107,16 @@ pub fn gap() -> f32 {
 pub const EDGE: f32 = 12.0;
 /// Room for rounding in the measured texts.
 const SLACK: f32 = 6.0;
-pub const LOGO: f32 = 22.0;
-pub const HOST_MIN: f32 = 40.0;
-pub const HOST_MAX: f32 = 200.0;
+pub const LOGO: f32 = 24.0;
+/// The signed-in user's circle.
+pub const AVATAR: f32 = 28.0;
 pub const SPACER_MIN: f32 = 8.0;
 /// A control's transparent border, each side.
 const BORDER: f32 = 1.0;
 
 /// The padding each side of a tab.
 pub fn tab_padding(fit: Fit) -> f32 {
-    f32::from(if fit.tab_labels() { SPACE_5 } else { SPACE_4 })
+    f32::from(if fit.tab_labels() { SPACE_6 } else { SPACE_4 })
 }
 
 fn badge(text: f32) -> f32 {
@@ -144,11 +127,10 @@ fn tab(tab: Tab, fit: Fit) -> f32 {
     let inner = f32::from(SPACE_3);
     2.0 * BORDER
         + 2.0 * tab_padding(fit)
-        + f32::from(ICON_MD)
         + if fit.tab_labels() {
-            inner + tab.label
+            tab.label
         } else {
-            0.0
+            f32::from(ICON_MD)
         }
         + tab.badge.map_or(0.0, |text| inner + badge(text))
 }
@@ -156,48 +138,33 @@ fn tab(tab: Tab, fit: Fit) -> f32 {
 fn more(label: f32, fit: Fit) -> f32 {
     let inner = f32::from(SPACE_3);
     2.0 * BORDER
-        + 2.0 * f32::from(SPACE_5)
-        + f32::from(ICON_MD)
-        + if fit.tab_labels() { inner + label } else { 0.0 }
+        + 2.0 * tab_padding(fit)
+        + if fit.tab_labels() {
+            label
+        } else {
+            f32::from(ICON_MD)
+        }
         + inner
         + f32::from(ICON_SM)
-}
-
-fn search(parts: &Parts, fit: Fit) -> f32 {
-    if !fit.search_box() {
-        return f32::from(CONTROL_SM);
-    }
-    let inner = f32::from(SPACE_3);
-    let keys = 2.0 * BORDER + 2.0 * f32::from(SPACE_2) + parts.search_keys;
-    2.0 * BORDER
-        + 2.0 * f32::from(SPACE_4)
-        + f32::from(ICON_SM)
-        + inner
-        + parts.search_label
-        + inner
-        + keys
 }
 
 /// Each part's span `[start, end)` at its narrowest (the spacer at its
 /// minimum), left to right, as the navbar lays them out at `fit`.
 pub fn spans(parts: &Parts, fit: Fit) -> Vec<(Part, f32, f32)> {
     let mut widths: Vec<(Part, f32)> = Vec::new();
-    let names_gap = f32::from(SPACE_4);
     widths.push((
         Part::Brand,
-        LOGO + if fit.names() {
-            names_gap + parts.wordmark
+        LOGO + if fit.wordmark() {
+            f32::from(SPACE_4) + parts.wordmark
         } else {
             0.0
         },
     ));
-    if fit.host() {
-        widths.push((Part::Host, parts.host.clamp(HOST_MIN, HOST_MAX)));
-        if let Some(edition) = parts.edition {
-            widths.push((Part::Edition, edition + 2.0 * f32::from(SPACE_3)));
-        }
+    if fit.edition()
+        && let Some(edition) = parts.edition
+    {
+        widths.push((Part::Edition, edition + 2.0 * f32::from(SPACE_4)));
     }
-    widths.push((Part::Separator, 1.0));
     let mut tabs: Vec<f32> = parts.tabs.iter().map(|t| tab(*t, fit)).collect();
     if let Some(label) = parts.more {
         tabs.push(more(label, fit));
@@ -207,7 +174,7 @@ pub fn spans(parts: &Parts, fit: Fit) -> Vec<(Part, f32, f32)> {
         widths.push((Part::Tabs, tabs.iter().sum::<f32>() + between));
     }
     widths.push((Part::Spacer, SPACER_MIN));
-    widths.push((Part::Search, search(parts, fit)));
+    widths.push((Part::Search, f32::from(CONTROL_SM)));
     if fit.folds_controls() {
         widths.push((Part::Menu, f32::from(CONTROL_SM)));
     } else {
@@ -215,15 +182,7 @@ pub fn spans(parts: &Parts, fit: Fit) -> Vec<(Part, f32, f32)> {
             widths.push((Part::Control(control), f32::from(CONTROL_SM)));
         }
     }
-    widths.push((Part::Separator, 1.0));
-    widths.push((
-        Part::User,
-        LOGO + if fit.names() {
-            names_gap + parts.name
-        } else {
-            0.0
-        },
-    ));
+    widths.push((Part::User, AVATAR));
     if parts.sign_out {
         widths.push((Part::SignOut, f32::from(CONTROL_SM)));
     }
@@ -253,7 +212,7 @@ pub fn choose(parts: &Parts, available: f32) -> Fit {
     Fit::ALL
         .into_iter()
         .find(|fit| needed(parts, *fit) + SLACK <= available)
-        .unwrap_or(Fit::NoHost)
+        .unwrap_or(Fit::NoEdition)
 }
 
 #[cfg(test)]
@@ -267,7 +226,6 @@ mod tests {
             left: 78.0,
             right: 0.0,
             wordmark: 96.0,
-            host: 92.0,
             edition: Some(62.0),
             tabs: [8, 4, 6, 6, 8, 9, 5]
                 .into_iter()
@@ -279,10 +237,7 @@ mod tests {
                 })
                 .collect(),
             more: Some(label(4)),
-            search_label: 38.0,
-            search_keys: 16.0,
-            controls: 5,
-            name: 64.0,
+            controls: 4,
             sign_out: true,
         }
     }
@@ -313,7 +268,7 @@ mod tests {
     #[test]
     fn at_every_width_the_parts_do_not_overlap_and_the_avatar_is_inside() {
         let parts = plant();
-        let narrowest = needed(&parts, Fit::NoHost) + SLACK;
+        let narrowest = needed(&parts, Fit::NoEdition) + SLACK;
         for width in [
             narrowest, 640.0, 800.0, 1024.0, 1100.0, 1280.0, 1440.0, 1728.0, 2560.0,
         ] {
@@ -355,13 +310,11 @@ mod tests {
     fn the_steps_hide_what_they_name() {
         let parts = plant();
         let has = |fit: Fit, part: Part| spans(&parts, fit).iter().any(|(p, _, _)| *p == part);
-        assert!(has(Fit::Full, Part::Control(4)) && !has(Fit::Full, Part::Menu));
+        assert!(has(Fit::Full, Part::Control(3)) && !has(Fit::Full, Part::Menu));
         assert!(has(Fit::Folded, Part::Menu) && !has(Fit::Folded, Part::Control(0)));
-        assert!(has(Fit::Folded, Part::Host) && has(Fit::Folded, Part::Edition));
-        assert!(!has(Fit::NoHost, Part::Host) && !has(Fit::NoHost, Part::Edition));
-        assert!(Fit::Full.tab_labels() && !Fit::IconTabs.tab_labels());
-        assert!(Fit::IconTabs.names() && !Fit::NoNames.names());
-        assert!(Fit::NoNames.search_box() && !Fit::SearchIcon.search_box());
+        assert!(has(Fit::Folded, Part::Edition) && !has(Fit::NoEdition, Part::Edition));
+        assert!(Fit::NoWordmark.tab_labels() && !Fit::IconTabs.tab_labels());
+        assert!(Fit::Full.wordmark() && !Fit::NoWordmark.wordmark());
         // The kiosk lock has no sign-out.
         let kiosk = Parts {
             sign_out: false,

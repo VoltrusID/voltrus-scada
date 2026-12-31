@@ -411,7 +411,7 @@ pub(super) fn render(
                         .text_size(FONT_CAPTION)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.fg_dim)
-                        .child("STATUS"),
+                        .child("Status"),
                 )
                 .child(pill(
                     if configured {

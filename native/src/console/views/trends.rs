@@ -3,30 +3,42 @@
 //! rate: the page asks for the next frame only while it is on screen and
 //! live, so an idle or hidden Trends page draws nothing.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, ElementId, Entity, FontWeight, Pixels, Window, div, px, uniform_list,
+    AnyElement, Bounds, Context, ElementId, Entity, FontWeight, MouseMoveEvent, Pixels, Window,
+    div, px, uniform_list,
 };
+use voltrus_scada_native::onoff::{Words, is_on_off};
 use voltrus_scada_native::runtime::Link;
+use voltrus_scada_native::scale::Limits;
 use vt_ui::Icon;
-use vt_ui::chart::{Series, trend_chart};
-use vt_ui::components::{IconButton, Segment, empty_state, section_label, segmented};
+use vt_ui::chart::{ChartOptions, Series, trend_chart_with};
+use vt_ui::components::{Segment, empty_state, segmented};
 use vt_ui::text_input::TextInput;
 use vt_ui::theme::*;
 
 use super::{
-    ListKeys, card, focus_ring, keyboard_list, now_ms, page_header, rows_on_screen, status_color,
+    ListKeys, focus_ring, keyboard_list, now_ms, page_header, rows_on_screen, status_color,
     tail_row, tail_rows,
 };
+use crate::console::store::Status;
 use crate::console::{Console, RANGES, anim, range_ms};
 
-pub(crate) const PICKER: f32 = 260.0;
+pub(crate) const PICKER: f32 = 372.0;
 /// The picker's keyboard list.
 pub(crate) const LIST: &str = "trends";
-const PICK_ROW: f32 = 28.0;
+const PICK_ROW: f32 = 38.0;
+
+/// Where the pointer is over the chart, for the values under it.
+#[derive(Default)]
+struct State {
+    pointer: Option<Pixels>,
+    plot: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
 
 pub fn on_show(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) {
     console.focus_list(LIST, window, cx);
@@ -92,69 +104,33 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .enumerate()
         .map(|(position, index)| {
             let tag = &console.store.tags[*index];
-            Series {
-                label: tag.label.clone(),
-                color: theme.series(position),
-                history: tag.chart(),
-                stepped: false,
-            }
-        })
-        .collect();
-
-    let legend: Vec<AnyElement> = chosen
-        .iter()
-        .enumerate()
-        .map(|(position, index)| {
-            let tag = &console.store.tags[*index];
-            let id = tag.info.id;
-            let mut value = tag.display();
-            if !tag.info.unit.is_empty() && tag.value.is_finite() {
-                value = format!("{value} {}", tag.info.unit);
-            }
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(SPACE_3)
-                .pl(SPACE_4)
-                .pr(SPACE_2)
-                .h(px(26.0))
-                .rounded(RADIUS_MD)
-                .bg(theme.surface)
-                .border_1()
-                .border_color(theme.border)
-                .child(
-                    div()
-                        .size(px(8.0))
-                        .rounded_full()
-                        .bg(theme.series(position)),
+            let on_off = is_on_off(&tag.info);
+            let (reading, unit) = if on_off && tag.value.is_finite() {
+                let words = Words::of(&tag.info.name);
+                (words.text(tag.value > 0.5).to_owned(), String::new())
+            } else {
+                (tag.display(), tag.info.unit.clone())
+            };
+            let limits = Limits::of(
+                tag.info.warn_val,
+                tag.info.crit_val,
+                &tag.info.source_config,
+            );
+            Series::new(tag.label.clone(), theme.series(position), tag.chart())
+                .on_off(on_off)
+                .reading(reading, unit)
+                .limits(
+                    [
+                        (limits.high_warn, theme.warning),
+                        (limits.low_warn, theme.warning),
+                        (limits.high_crit, theme.danger),
+                        (limits.low_crit, theme.danger),
+                    ]
+                    .into_iter()
+                    .filter(|_| !on_off)
+                    .filter_map(|(limit, color)| Some((limit?, color)))
+                    .collect(),
                 )
-                .child(
-                    div()
-                        .text_size(FONT_SMALL)
-                        .text_color(theme.fg_muted)
-                        .child(tag.label.clone()),
-                )
-                .child(
-                    div()
-                        .font_family(MONO)
-                        .text_size(FONT_SMALL)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(super::value_color(tag.status, &theme))
-                        .child(value),
-                )
-                .child(
-                    IconButton::new(
-                        ElementId::NamedInteger("untrend".into(), id.unsigned_abs()),
-                        Icon::X,
-                    )
-                    .size(px(18.0))
-                    .tooltip("Remove from the chart")
-                    .on_click(cx.listener(move |console, _, _, cx| {
-                        console.toggle_trend(id, cx);
-                    })),
-                )
-                .into_any_element()
         })
         .collect();
 
@@ -179,7 +155,36 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         )
         .into_any_element()
     } else {
-        trend_chart(series, now, span, cx).into_any_element()
+        let state = console.state::<State>();
+        let plot = state.plot.clone();
+        let cursor = state.pointer.and_then(|x| {
+            let at = state.plot.get()?;
+            let share = f64::from((x - at.left()) / at.size.width);
+            (0.0..=1.0)
+                .contains(&share)
+                .then_some(now - span + span * share)
+        });
+        let options = ChartOptions {
+            stacked: true,
+            cursor,
+            plot: Some(plot),
+            ..ChartOptions::default()
+        };
+        div()
+            .id("trend-chart")
+            .size_full()
+            .on_mouse_move(cx.listener(|console, event: &MouseMoveEvent, _, cx| {
+                console.state::<State>().pointer = Some(event.position.x);
+                cx.notify();
+            }))
+            .on_hover(cx.listener(|console, over: &bool, _, cx| {
+                if !over {
+                    console.state::<State>().pointer = None;
+                    cx.notify();
+                }
+            }))
+            .child(trend_chart_with(series, now, span, options, cx))
+            .into_any_element()
     };
 
     // The picker: every tag matching its filter, virtualised.
@@ -239,14 +244,14 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                                         .flex_none()
                                         .items_center()
                                         .justify_center()
-                                        .size(px(14.0))
-                                        .rounded(RADIUS_SM)
+                                        .size(px(18.0))
+                                        .rounded(px(5.0))
                                         .border_1()
                                         .map(|this| match position {
                                             Some(position) => {
                                                 let color = theme.series(position);
                                                 this.bg(color).border_color(color).child(
-                                                    vt_ui::icon(Icon::Check, px(10.0), theme.bg),
+                                                    vt_ui::icon(Icon::Check, px(12.0), theme.bg),
                                                 )
                                             }
                                             None => this.border_color(theme.border_strong),
@@ -264,12 +269,16 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                                         })
                                         .child(tag.label.clone()),
                                 )
-                                .child(
-                                    div()
-                                        .size(px(6.0))
-                                        .rounded_full()
-                                        .bg(status_color(tag.status, &theme)),
-                                )
+                                // Only what is not normal is marked.
+                                .when(tag.status != Status::Normal, |this| {
+                                    this.child(
+                                        div()
+                                            .flex_none()
+                                            .size(px(7.0))
+                                            .rounded_full()
+                                            .bg(status_color(tag.status, &theme)),
+                                    )
+                                })
                                 .when(ring, |this| this.child(focus_ring(&theme)))
                                 .into_any_element()
                         })
@@ -283,70 +292,84 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
 
     let chosen_count = chosen.len();
     let total = console.store.tags.len();
-    div()
+    let title = match span {
+        _ if span <= 5.0 * 60_000.0 => "Last 5 minutes",
+        _ if span <= 30.0 * 60_000.0 => "Last 30 minutes",
+        _ if span <= 60.0 * 60_000.0 => "Last hour",
+        _ if span <= 6.0 * 3_600_000.0 => "Last 6 hours",
+        _ => "Last 24 hours",
+    };
+    let count = div()
+        .text_color(theme.fg_dim)
+        .child(chosen_count.to_string());
+    let panel = div()
         .flex()
         .flex_col()
         .size_full()
-        .child(page_header(
-            "Trends",
-            format!(
-                "{chosen_count} of {total} tags · history from the server, live values added as they arrive"
-            ),
-            vec![segmented("trend-range", ranges, cx)],
-            cx,
-        ))
+        .rounded(RADIUS_XL)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.surface)
         .child(
             div()
                 .flex()
-                .flex_1()
-                .min_h_0()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .px(SPACE_8)
+                .pt(SPACE_8)
+                .pb(SPACE_5)
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(SPACE_6)
-                        .p(SPACE_9)
-                        .when(!legend.is_empty(), |this| {
-                            this.child(div().flex().flex_wrap().gap(SPACE_3).children(legend))
-                        })
-                        .child(card(&theme).flex_1().min_h_0().p(SPACE_6).child(chart)),
+                        .text_size(FONT_TITLE)
+                        .font_weight(FontWeight::BOLD)
+                        .child("Tags on the chart"),
                 )
+                .child(count),
+        )
+        .child(
+            div()
+                .px(SPACE_7)
+                .pb(SPACE_4)
+                .child(console.inputs.trend_filter.clone()),
+        )
+        .child(list.flex_1().min_h_0().pb(SPACE_4).child(picker));
+    div()
+        .flex()
+        .size_full()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(page_header(
+                    title,
+                    format!(
+                        "{chosen_count} of {total} tags. Live values are added as they arrive."
+                    ),
+                    vec![segmented("trend-range", ranges, cx)],
+                    cx,
+                ))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        .w(px(PICKER))
-                        .h_full()
-                        .bg(theme.chrome)
-                        .border_l_1()
-                        .border_color(theme.border)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .h(px(40.0))
-                                .px(SPACE_7)
-                                .child(section_label("Tags on the chart", cx))
-                                .child(
-                                    div()
-                                        .font_family(MONO)
-                                        .text_size(FONT_CAPTION)
-                                        .text_color(theme.fg_dim)
-                                        .child(chosen_count.to_string()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .px(SPACE_5)
-                                .pb(SPACE_4)
-                                .child(console.inputs.trend_filter.clone()),
-                        )
-                        .child(list.flex_1().min_h_0().child(picker)),
+                        .flex_1()
+                        .min_h_0()
+                        .pl(SPACE_9)
+                        .pr(SPACE_8)
+                        .pb(SPACE_6)
+                        .child(chart),
                 ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(PICKER))
+                .h_full()
+                .pt(SPACE_8)
+                .pr(SPACE_9)
+                .pb(SPACE_7)
+                .child(panel),
         )
         .into_any_element()
 }

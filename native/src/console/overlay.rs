@@ -365,7 +365,12 @@ mod tests {
         // The Data Manager has sections open to every user (System, EDR).
         assert_eq!(
             more_pages(Some(Role::Any)),
-            [Page::Performance, Page::DataManager, Page::Commands]
+            [
+                Page::TagTree,
+                Page::Commands,
+                Page::DataManager,
+                Page::Performance
+            ]
         );
         assert!(more_pages(None).is_empty());
     }

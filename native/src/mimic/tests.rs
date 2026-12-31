@@ -620,6 +620,19 @@ fn the_banner_puts_unacknowledged_critical_alarms_first() {
 }
 
 #[test]
+fn a_drawing_is_fitted_by_what_is_on_it() {
+    assert_eq!(content_box(&[]), STAGE);
+    // The box, not the stage: its middle lands in the middle.
+    let fit = Camera::fit_box(1000.0, 500.0, 0.0, (100.0, 100.0, 1100.0, 600.0));
+    assert!((fit.zoom - 1.0).abs() < 1e-9);
+    let (x, y) = fit.to_view(600.0, 350.0);
+    assert!((x - 500.0).abs() < 1e-9 && (y - 250.0).abs() < 1e-9);
+    // One small widget is not blown up to the window.
+    let fit = Camera::fit_box(1000.0, 1000.0, 0.0, (0.0, 0.0, 10.0, 10.0));
+    assert!(fit.zoom <= 1.5);
+}
+
+#[test]
 fn the_camera_fits_zooms_about_the_pointer_and_pans() {
     let fit = Camera::fit(1000.0, 1000.0, 0.0);
     assert!((fit.zoom - 1000.0 / STAGE_W).abs() < 1e-9);
