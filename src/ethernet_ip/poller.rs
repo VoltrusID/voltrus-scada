@@ -79,6 +79,7 @@ pub(super) async fn try_connect_and_poll(
     cache.set_status(&config.id, DeviceStatus::Online).await;
 
     let mut failed_cycles = 0;
+    let mut pace = crate::poll_pace::Pace::new(config.interval_ms);
     loop {
         let mut metrics = HashMap::new();
         let mut quality = HashMap::new();
@@ -111,7 +112,7 @@ pub(super) async fn try_connect_and_poll(
                 .await;
         }
 
-        tokio::time::sleep(Duration::from_millis(config.interval_ms)).await;
+        pace.wait().await;
     }
 }
 

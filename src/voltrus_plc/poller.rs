@@ -31,6 +31,7 @@ pub async fn poll_voltrus_plc_device(config: VoltrusPlcDeviceConfig, cache: Devi
                 backoff.reset();
                 cache.set_status(&device_id, DeviceStatus::Online).await;
 
+                let mut pace = crate::poll_pace::Pace::new(config.interval_ms);
                 loop {
                     match client.read_variables().await {
                         Ok(variables) => {
@@ -50,7 +51,7 @@ pub async fn poll_voltrus_plc_device(config: VoltrusPlcDeviceConfig, cache: Devi
                         }
                     }
 
-                    tokio::time::sleep(std::time::Duration::from_millis(config.interval_ms)).await;
+                    pace.wait().await;
                 }
             }
             Err(e) => {

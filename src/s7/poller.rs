@@ -34,6 +34,7 @@ pub async fn poll_s7_device(config: S7DeviceConfig, cache: DeviceCache) {
                 backoff.reset();
                 cache.set_status(&device_id, DeviceStatus::Online).await;
 
+                let mut pace = crate::poll_pace::Pace::new(config.interval_ms);
                 loop {
                     match client.read_tags(&config.tags).await {
                         Ok(items) => {
@@ -49,7 +50,7 @@ pub async fn poll_s7_device(config: S7DeviceConfig, cache: DeviceCache) {
                         }
                     }
 
-                    tokio::time::sleep(std::time::Duration::from_millis(config.interval_ms)).await;
+                    pace.wait().await;
                 }
             }
             Err(e) => {

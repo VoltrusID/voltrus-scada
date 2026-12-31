@@ -67,6 +67,7 @@ export function useDashboardData(
           }
           // What the live stream said meanwhile is newer: a stored value must
           // not make an offline tag look current.
+          actions.flushPoints()
           const { currentValues, dataMap } = actions.getState()
           const k = String(s.id)
           updates.push({ id: k, ...withStoredHistory({ points: trimmed, value: fakeValue }, { points: dataMap[k], value: currentValues[k] }, LIVE_PTS) })
