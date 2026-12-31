@@ -17,6 +17,15 @@ pub struct OkResponse {
     pub ok: bool,
 }
 
+/// A user as the list shows it.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ListedUser {
+    #[serde(flatten)]
+    pub user: crate::models::User,
+    /// Signs in with an authenticator app too.
+    pub two_step: bool,
+}
+
 fn is_known_role(role: &str) -> bool {
     matches!(role, "admin" | "user" | "demo" | "operator" | "viewer")
 }
@@ -41,13 +50,23 @@ fn reserved_account() -> axum::response::Response {
     get,
     path = "/api/v1/users",
     responses(
-        (status = 200, body = Vec<crate::models::User>),
+        (status = 200, body = Vec<ListedUser>),
     ),
     tag = "Auth",
     security(("api_key" = []), ("cookie_auth" = []))
 )]
 pub async fn list_users(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
-    let users = state.storage.list_users().await?;
+    let two_step = state.storage.two_step_users().await?;
+    let users: Vec<ListedUser> = state
+        .storage
+        .list_users()
+        .await?
+        .into_iter()
+        .map(|user| ListedUser {
+            two_step: two_step.contains(&user.username),
+            user,
+        })
+        .collect();
     Ok(Json(users))
 }
 

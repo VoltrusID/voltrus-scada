@@ -1,5 +1,7 @@
+import { useTranslation } from 'react-i18next'
+import { Dialog } from './components/Dialog'
 import { useState, useEffect } from 'react'
-import { useUsers, useAuthMe, useCreateUser, useUpdateUser, useDeleteUser, useRoles } from './queries'
+import { useUsers, useAuthMe, useCreateUser, useUpdateUser, useDeleteUser, useResetTwoStep, useRoles } from './queries'
 import { inputStyle, btnStyle } from './styles'
 import type { UserItem } from './types'
 import { disableRefused, toggleDisabledBody } from './userStatus'
@@ -17,6 +19,9 @@ export function UserManager({ onClose, embedded }: { onClose: () => void; embedd
   const createMut = useCreateUser()
   const updateMut = useUpdateUser()
   const deleteMut = useDeleteUser()
+  const { t } = useTranslation()
+  const resetTwoStep = useResetTwoStep()
+  const [confirmTwoStep, setConfirmTwoStep] = useState<UserItem | null>(null)
   const toggleMut = useUpdateUser()
   const { data: me } = useAuthMe()
   const myName = me?.username ?? ''
@@ -81,6 +86,7 @@ export function UserManager({ onClose, embedded }: { onClose: () => void; embedd
                 <td style={tdStyle}>
                   <span style={{ fontWeight: 600 }}>{u.username}</span>
                   {u.username === myName && <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--muted)' }}>(you)</span>}
+                  {u.two_step && <span className="vt-chip" style={{ marginLeft: 8, background: 'var(--surface)', color: 'var(--text-dim)' }}>{t('auth.twoStep.title')}</span>}
                   {u.disabled && (
                     <span style={{
                       display: 'inline-block', marginLeft: 8, padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
@@ -122,6 +128,9 @@ export function UserManager({ onClose, embedded }: { onClose: () => void; embedd
                         >Disable</button>
                       )
                     })()}
+                    {u.two_step && u.username !== myName && (
+                      <button style={{ ...btnStyle, fontSize: 11, padding: '4px 10px' }} onClick={() => setConfirmTwoStep(u)} aria-label={`${t('auth.twoStep.reset')}: ${u.username}`}>{t('auth.twoStep.reset')}</button>
+                    )}
                     <button style={{ ...btnStyle, fontSize: 11, padding: '4px 10px', borderColor: 'var(--crit)', color: 'var(--crit)' }} onClick={() => setConfirmDelete(u)} aria-label={`Delete user ${u.username}`}>Delete</button>
                   </div>
                 </td>
@@ -134,6 +143,16 @@ export function UserManager({ onClose, embedded }: { onClose: () => void; embedd
 
       {toggleMut.error && !confirmDisable && (
         <p role="alert" style={{ fontSize: 12, color: 'var(--crit)', marginTop: 8 }}>{toggleMut.error.message}</p>
+      )}
+      {confirmTwoStep && (
+        <Dialog title={t('auth.twoStep.reset')} onClose={() => { setConfirmTwoStep(null); resetTwoStep.reset() }}>
+          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px', lineHeight: 1.5 }}>{t('auth.twoStep.resetConfirm', { name: confirmTwoStep.username })}</p>
+          {resetTwoStep.error && <p role="alert" style={{ fontSize: 12, color: 'var(--crit)', marginBottom: 8 }}>{resetTwoStep.error.message}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button style={{ ...btnStyle, borderColor: 'var(--crit)', color: 'var(--crit)' }} disabled={resetTwoStep.isPending}
+              onClick={() => resetTwoStep.mutate(confirmTwoStep.id, { onSuccess: () => setConfirmTwoStep(null) })}>{t('auth.twoStep.turnOff')}</button>
+          </div>
+        </Dialog>
       )}
       {confirmDisable && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

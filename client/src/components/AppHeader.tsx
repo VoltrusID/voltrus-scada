@@ -60,6 +60,8 @@ interface Props {
   canOperate?: boolean
   username: string
   onLogout: () => void
+  /** Opens two-step sign-in; absent for an account that cannot have it. */
+  onTwoStep?: () => void
   onAlarmPanelToggle: () => void
   onCommandPanelToggle: () => void
   onExportClick: () => void
@@ -205,6 +207,7 @@ const Icons = {
   briefcase: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>,
   pen: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>,
   clipboard: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>,
+  lock: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>,
   logout: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
   bolt: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>,
   more: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>,
@@ -216,7 +219,7 @@ export function AppHeader({
   activeAlarmCount, alarmsUnavailable = false, effectiveNavShortcuts,
   showShortcutsPanel, onToggleShortcutsPanel, shortcutsPanel,
   page, onSettingsClick, onDataManagerClick, onFlowsClick, onTagsClick, isAdmin, canOperate = isAdmin,
-  username, onLogout, onAlarmPanelToggle, onCommandPanelToggle, onExportClick, onShiftHandoverToggle,
+  username, onLogout, onTwoStep, onAlarmPanelToggle, onCommandPanelToggle, onExportClick, onShiftHandoverToggle,
   onSnapshotsClick, onAuditPanelToggle, onImportWizardClick, onNodeRedWizardClick, onInTouchWizardClick, onMqttPanelClick, onEdrPanelClick, onAssetsClick, onScriptsClick, onSystemClick,
   // Screen tabs
   screens, activeScreen, onTabClick,
@@ -327,7 +330,7 @@ export function AppHeader({
               <button className="vt-icon" onClick={onSettingsClick} aria-label={t('nav.settings')} title={t('nav.settings')}>{Icons.gear}</button>
               {username && (
                 <ActionMenu className="vt-user" label={`User: ${username}`} header={<div className="who">{username}</div>}
-                  items={[{ label: 'Logout', icon: Icons.logout, onClick: onLogout, danger: true }]}>{username.slice(0, 2)}</ActionMenu>
+                  items={[...(onTwoStep ? [{ label: t('auth.twoStep.title'), icon: Icons.lock, onClick: onTwoStep }] : []), { label: 'Logout', icon: Icons.logout, onClick: onLogout, danger: true }]}>{username.slice(0, 2)}</ActionMenu>
               )}
             </>
           )}
@@ -512,6 +515,7 @@ export function AppHeader({
                 <span>{username}</span>
               </div>
             )}
+            {onTwoStep && <button style={drawerItemStyle} onClick={() => { closeDrawer(); onTwoStep(); }}>{Icons.lock}<span>{t('auth.twoStep.title')}</span></button>}
             <button style={{ ...drawerItemStyle, color: 'var(--crit)' }} onClick={() => { closeDrawer(); onLogout(); }}>
               {Icons.logout}<span>Logout</span>
             </button>

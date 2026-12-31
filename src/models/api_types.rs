@@ -66,6 +66,10 @@ pub struct ProcessInfo {
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    /// The authenticator app's code, or a recovery code, for an account with
+    /// two-step sign-in. Without it the answer says `two_step_required`.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]

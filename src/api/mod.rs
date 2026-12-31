@@ -986,6 +986,13 @@ pub fn create_router(state: AppState) -> Router {
         )
         .route("/api/v1/docs/export", get(system_docs::export_docs))
         .route("/api/v1/auth/change-password", post(auth::change_password))
+        .route("/api/v1/auth/two-step", get(auth::two_step_status))
+        .route("/api/v1/auth/two-step/start", post(auth::two_step_start))
+        .route(
+            "/api/v1/auth/two-step/confirm",
+            post(auth::two_step_confirm),
+        )
+        .route("/api/v1/auth/two-step/off", post(auth::two_step_off))
         .route("/api/v1/data", get(data::get_data))
         .route("/api/v1/data/export", get(data::export_data))
         .route("/api/v1/history", get(data::get_history))
@@ -1805,6 +1812,10 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/api/v1/users/{id}",
             put(auth::update_user_handler).delete(auth::delete_user_handler),
+        )
+        .route(
+            "/api/v1/users/{id}/two-step",
+            axum::routing::delete(auth::two_step_reset),
         )
         // RBAC routes (admin-only, license-gated)
         .route(

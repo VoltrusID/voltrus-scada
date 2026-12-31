@@ -507,6 +507,8 @@ impl Storage {
                     .context("Find user failed")?;
                 if let Some(username) = username {
                     super::login_failures::clear_login_failures_sync(&tx, &username)?;
+                    // A later account of the same name starts without it.
+                    super::second_factor::remove_sync(&tx, &username)?;
                 }
                 tx.execute("DELETE FROM users WHERE id = ?1", rusqlite::params![id])
                     .context("Delete user failed")?;

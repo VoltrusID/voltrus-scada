@@ -32,7 +32,8 @@ import { OverlayScreen } from './components/OverlayScreen'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { VoltrusWebSocket, setWsInstance } from './api/websocket'
 import { ThemeProvider } from './ThemeContext'
-import { setSharedAccount } from './sharedAccount'
+import { isSharedAccount, setSharedAccount } from './sharedAccount'
+import { TwoStepDialog } from './components/TwoStepDialog'
 import { useTranslation } from 'react-i18next'
 import { duplicateName } from './duplicateName'
 import { roleAbilities } from './roles'
@@ -346,17 +347,27 @@ export function AppInner() {
     if (authed && 'serviceWorker' in navigator) void loadOfflineOperator().catch(() => {})
   }, [authed])
 
-  const handleLogin = async (username: string, password: string) => {
+  const [showTwoStep, setShowTwoStep] = useState(false)
+  // The password was right and the account asks for a code too.
+  const [needsCode, setNeedsCode] = useState(false)
+
+  const handleLogin = async (username: string, password: string, code?: string) => {
     setLoginError('')
     try {
       // Raw fetch, not fetchOk: the refresh wrapper would rewrite the
       // login endpoint's own 401 ("Invalid credentials") into "Session expired".
-      const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }), credentials: 'include' })
+      const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, ...(code ? { code } : {}) }), credentials: 'include' })
       if (!r.ok) {
         const body = await r.json().catch(() => ({}))
+        if (body.two_step_required) {
+          setNeedsCode(true)
+          // The first ask is a step, not a mistake.
+          if (!code) return
+        }
         throw new Error(body.error || `Login failed: ${r.status}`)
       }
       applySession(sessionFromAuthBody(await r.json(), username))
+      setNeedsCode(false)
     } catch (e: any) { setLoginError(e.message || t('auth.loginFailed')) }
   }
 
@@ -557,7 +568,7 @@ export function AppInner() {
       </Suspense>
     )
   }
-  if (!authed) return <LoginScreen onLogin={handleLogin} onExternalLogin={handleExternalLogin} error={loginError} branding={branding} />
+  if (!authed) return <LoginScreen onLogin={handleLogin} needsCode={needsCode} onStartOver={() => { setNeedsCode(false); setLoginError('') }} onExternalLogin={handleExternalLogin} error={loginError} branding={branding} />
 
   if (mustChangePassword) {
     const handleChangePassword = async (oldPassword: string, newPassword: string) => {
@@ -584,6 +595,7 @@ export function AppInner() {
       <a href="#main-content" className="skip-to-content">Skip to content</a>
       {edition.Banners && <edition.Banners />}
       <header role="banner">
+      {showTwoStep && <TwoStepDialog onClose={() => setShowTwoStep(false)} />}
       <AppHeader
         branding={branding} editMode={editMode}
         onBrandingClick={() => { if (editMode && edition.branding) setShowBrandingDialog(true) }}
@@ -603,6 +615,7 @@ export function AppInner() {
         canOperate={canOperate}
         username={authUser}
         onLogout={handleLogout}
+        onTwoStep={isSharedAccount() ? undefined : () => setShowTwoStep(true)}
         onAlarmPanelToggle={toggleAlarms}
         onCommandPanelToggle={() => navigate({ to: _routePage === 'commands' ? '/' : '/commands' })}
         onExportClick={() => setShowExportPanel(true)}

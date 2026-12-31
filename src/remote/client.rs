@@ -286,15 +286,35 @@ impl Client {
 
     /// Sign in with a user name and password; returns the server's answer
     /// and switches to the session it opened (not saved anywhere).
-    pub async fn sign_in(&mut self, username: &str, password: &str) -> CliResult<Value> {
+    ///
+    /// An account with two-step sign-in answers `two_step_required: true`
+    /// when `code` is missing: ask for it and call again.
+    pub async fn sign_in(
+        &mut self,
+        username: &str,
+        password: &str,
+        code: Option<&str>,
+    ) -> CliResult<Value> {
+        let mut login = serde_json::json!({"username": username, "password": password});
+        if let Some(code) = code {
+            login["code"] = code.into();
+        }
         let resp = self
             .http
             .post(self.url("/api/v1/auth/login"))
-            .json(&serde_json::json!({"username": username, "password": password}))
+            .json(&login)
             .send()
             .await
             .map_err(|e| self.net_error(e))?;
         let (access, refresh) = session_cookies(&resp);
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            let body: Value = resp.json().await.unwrap_or(Value::Null);
+            if code.is_none() && asks_for_code(&body) {
+                return Ok(body);
+            }
+            let why = body["error"].as_str().unwrap_or("sign-in refused");
+            return Err(CliError::new(exit::AUTH, why));
+        }
         let resp = check(resp).await?;
         let body: Value = resp.json().await.unwrap_or(Value::Null);
         self.cred = Credential::Session { access, refresh };
@@ -350,7 +370,13 @@ impl Client {
     /// Sign in now when the credential is a user name and password.
     async fn ensure_signed_in(&mut self) -> CliResult<()> {
         if let Credential::Password { username, password } = self.cred.clone() {
-            let answer = self.sign_in(&username, &password).await?;
+            let answer = self.sign_in(&username, &password, None).await?;
+            if asks_for_code(&answer) {
+                return Err(CliError::new(
+                    exit::AUTH,
+                    "this account signs in with a code from a phone too: use an API key for scripts, or `voltrus login`",
+                ));
+            }
             if answer.get("must_change_password").and_then(Value::as_bool) == Some(true) {
                 return Err(CliError::new(
                     exit::AUTH,
@@ -575,6 +601,11 @@ pub enum Body {
     None,
     Json(Value),
     Text(String, &'static str),
+}
+
+/// Whether a sign-in answer asks for the authenticator app's code.
+pub(super) fn asks_for_code(body: &Value) -> bool {
+    body["two_step_required"].as_bool() == Some(true)
 }
 
 /// The access and refresh tokens a sign-in or refresh answer sets as cookies.

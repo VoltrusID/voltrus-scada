@@ -290,6 +290,8 @@ export interface UserItem {
   role: string
   /** A disabled account keeps its row but cannot sign in. */
   disabled?: boolean
+  /** Signs in with an authenticator app too. */
+  two_step?: boolean
 }
 
 // ── Flow Engine types ──

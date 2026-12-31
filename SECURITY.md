@@ -48,6 +48,7 @@ anyway if we ship a vulnerable version).
 * Turn on HTTPS (`tls:` in the config, [docs/https.md](docs/https.md)), or run
   behind a TLS-terminating reverse proxy and set `cookie_secure` and
   `cors_origin` accordingly.
+* Turn on two-step sign-in for admins ([docs/two-step.md](docs/two-step.md)).
 * Change the generated admin password on first sign-in, and restrict who can
   reach the server port. Industrial networks should not be exposed to the
   internet.

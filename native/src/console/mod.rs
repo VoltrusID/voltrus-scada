@@ -217,6 +217,7 @@ pub struct Inputs {
     pub url: Entity<TextInput>,
     pub username: Entity<TextInput>,
     pub password: Entity<TextInput>,
+    pub code: Entity<TextInput>,
     pub new_password: Entity<TextInput>,
     pub confirm_password: Entity<TextInput>,
     pub filter: Entity<TextInput>,
@@ -387,6 +388,9 @@ pub struct Console {
     /// The password the server wants changed has expired (rather than
     /// being a generated one): the change card says so.
     pub password_expired: bool,
+    /// The server asked for a two-step code: the sign-in card has a field
+    /// for it.
+    pub needs_code: bool,
     /// Server history has arrived since the tag list (for the ready file).
     history_loaded: bool,
     pub write_result: Option<(i64, Result<String, String>)>,
@@ -487,6 +491,7 @@ impl Console {
                 |input| input,
             ),
             password: input(String::new(), "Password", cx, TextInput::secure),
+            code: input(String::new(), "6-digit code", cx, TextInput::mono),
             new_password: input(
                 String::new(),
                 "New password (8 or more characters)",
@@ -547,6 +552,7 @@ impl Console {
             inputs.url.clone(),
             inputs.username.clone(),
             inputs.password.clone(),
+            inputs.code.clone(),
         ] {
             subscriptions.push(cx.subscribe_in(
                 &field,
@@ -557,6 +563,15 @@ impl Console {
                     }
                 },
             ));
+        }
+        // The code belongs to the account that was asked for it.
+        for field in [inputs.url.clone(), inputs.username.clone()] {
+            subscriptions.push(cx.subscribe(&field, |console, _, event: &InputEvent, cx| {
+                if *event == InputEvent::Changed && console.needs_code {
+                    console.forget_code(cx);
+                    cx.notify();
+                }
+            }));
         }
         for field in [inputs.new_password.clone(), inputs.confirm_password.clone()] {
             subscriptions.push(cx.subscribe_in(
@@ -669,6 +684,7 @@ impl Console {
             inputs,
             busy: false,
             password_expired: false,
+            needs_code: false,
             history_loaded: false,
             error: None,
             write_result: None,
@@ -878,6 +894,7 @@ impl Console {
                     .password
                     .update(cx, |field, cx| field.set_text("", cx));
                 self.password_expired = password_expired;
+                self.forget_code(cx);
                 if must_change_password {
                     self.phase = Phase::ChangePassword;
                 } else {
@@ -885,10 +902,23 @@ impl Console {
                 }
                 shell::signed_in(self, cx);
             }
-            Event::SignInFailed { message, refused } => {
+            Event::SignInFailed {
+                message,
+                refused,
+                two_step,
+            } => {
                 if !station::sign_in_failed(self, &message, refused, cx) {
                     self.busy = false;
-                    self.error = Some(message);
+                    // The first ask is a step, not a mistake.
+                    let first = two_step && !self.needs_code;
+                    self.error = (!first).then_some(message);
+                    if two_step {
+                        self.needs_code = true;
+                        self.inputs.code.update(cx, |field, cx| {
+                            field.set_text("", cx);
+                            field.focus(window);
+                        });
+                    }
                 }
             }
             Event::PasswordChanged(result) => {
@@ -1127,12 +1157,16 @@ impl Console {
             .to_owned();
         let username = self.inputs.username.read(cx).value().trim().to_owned();
         let password = self.inputs.password.read(cx).value().to_owned();
+        let code = self.inputs.code.read(cx).value().trim().to_owned();
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             self.error = Some("The server address starts with http:// or https://".into());
         } else if username.is_empty() || password.is_empty() {
             self.error = Some("Enter your username and password".into());
+        } else if self.needs_code && code.is_empty() {
+            self.error = Some("Enter the code from your authenticator app".into());
         } else {
-            self.request_sign_in(url, username, password, window, cx);
+            let code = self.needs_code.then_some(code);
+            self.request_sign_in(url, username, password, code, window, cx);
             return;
         }
         cx.notify();
@@ -1145,6 +1179,7 @@ impl Console {
         url: String,
         username: String,
         password: String,
+        code: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1154,9 +1189,19 @@ impl Console {
             url,
             username,
             password,
+            code,
         });
         window.focus(&self.focus);
         cx.notify();
+    }
+
+    /// Back to a sign-in card without the code: signed in, or another
+    /// account or server.
+    fn forget_code(&mut self, cx: &mut Context<Self>) {
+        self.needs_code = false;
+        self.inputs
+            .code
+            .update(cx, |field, cx| field.set_text("", cx));
     }
 
     pub fn change_password(&mut self, cx: &mut Context<Self>) {

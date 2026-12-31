@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import qrcode from 'qrcode-generator'
+import { useEffect, useState } from 'react'
 import {
   useCreatePairing, useMobileDevices, useMobileSettings, useRemoveMobileDevice,
   useSaveMobileSettings, type MobileDevice, type MobileSettings, type PairingResponse,
 } from './queries/mobile'
+import { QrCode } from './components/QrCode'
 import { btnStyle, inputStyle, labelStyle, labelTextStyle } from './styles'
 import { fmtUnixSecs } from './unixTime'
 import { isSharedAccount } from './sharedAccount'
@@ -14,29 +14,6 @@ const h3Style: React.CSSProperties = { fontSize: 14, fontWeight: 700, marginBott
 const noteStyle: React.CSSProperties = { fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }
 const thStyle: React.CSSProperties = { textAlign: 'left', padding: '8px 12px', fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', fontWeight: 600, borderBottom: '1px solid var(--border)' }
 const tdStyle: React.CSSProperties = { padding: '8px 12px', fontSize: 13, borderBottom: '1px solid var(--border)' }
-
-/** The QR code of `text` as an SVG of dark modules on white (quiet zone included). */
-function QrCode({ text, size = 240 }: { text: string; size?: number }) {
-  const path = useMemo(() => {
-    const qr = qrcode(0, 'M')
-    qr.addData(text)
-    qr.make()
-    const n = qr.getModuleCount()
-    let d = ''
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (qr.isDark(r, c)) d += `M${c + 4},${r + 4}h1v1h-1z`
-      }
-    }
-    return { d, n: n + 8 }
-  }, [text])
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${path.n} ${path.n}`} shapeRendering="crispEdges" role="img" aria-label="Pairing QR code">
-      <rect width={path.n} height={path.n} fill="#fff" />
-      <path d={path.d} fill="#000" />
-    </svg>
-  )
-}
 
 function useSecondsLeft(until: number | undefined): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
@@ -84,7 +61,7 @@ function PairPhone() {
         </button>
       ) : (
         <div style={{ display: 'flex', gap: 20, marginTop: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <QrCode text={shown.link} />
+          <QrCode label="Pairing QR code" text={shown.link} />
           <div style={{ ...noteStyle, maxWidth: 360 }}>
             <div><b>{shown.payload.site}</b></div>
             <div>Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</div>

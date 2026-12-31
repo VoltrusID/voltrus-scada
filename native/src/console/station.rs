@@ -305,6 +305,7 @@ pub fn on_public_reply(
         credential.url,
         credential.username,
         credential.password,
+        None,
         window,
         cx,
     );

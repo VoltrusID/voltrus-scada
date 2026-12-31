@@ -96,6 +96,22 @@ pub fn render(console: &mut Console, cx: &mut Context<Console>) -> AnyElement {
             .child(field("Server", console.inputs.url.clone(), cx))
             .child(field("Username", console.inputs.username.clone(), cx))
             .child(field("Password", console.inputs.password.clone(), cx))
+            .when(console.needs_code, |this| {
+                this.child(
+                    div()
+                        .debug_selector(|| "sign-in-code".into())
+                        .flex()
+                        .flex_col()
+                        .gap(SPACE_2)
+                        .child(field("Code", console.inputs.code.clone(), cx))
+                        .child(
+                            div()
+                                .text_size(FONT_BODY)
+                                .text_color(theme.fg_muted)
+                                .child("From your authenticator app, or a recovery code."),
+                        ),
+                )
+            })
     };
 
     let busy = console.busy;

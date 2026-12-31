@@ -4,6 +4,18 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.83.0
+
+- **Two-step sign-in.** Each user can turn on a code from an authenticator app
+  for their own account; nobody has to. The web client, the native console and
+  the command line ask for it. An older native console cannot sign in to an
+  account that has it on; update it first. Pairing the phone app and Studio's
+  Deploy do not ask for a code. See [Two-step sign-in](two-step.md).
+- **The server keeps its secret.** Without `auth_secret` in the config the server
+  used to make a new one at every start, which signed everyone out. It now keeps
+  it in `auth-secret` beside the database: back that file up with the database.
+  Hot-standby pairs need the same `auth_secret` in both configs.
+
 ## v0.82.0
 
 Nothing to do: HTTPS is off until `tls:` is in the config. With `tls: {}` the

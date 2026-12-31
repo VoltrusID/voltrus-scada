@@ -64,3 +64,16 @@ export function useDeleteUser() {
     },
   })
 }
+
+/** Admin: turn two-step sign-in off for someone who lost their phone and recovery codes. */
+export function useResetTwoStep() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: number) => {
+      await fetchOk(`/api/v1/users/${id}/two-step`, { method: 'DELETE' })
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.users })
+    },
+  })
+}

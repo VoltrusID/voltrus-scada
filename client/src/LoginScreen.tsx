@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DEFAULT_ACCENT, edition, brandAccent, brandAccentText, type BrandingSettings, type LoginProvidersProps } from './edition'
 import { loginHintFrom } from './sharedAccount'
+import { CodeInput } from './components/TwoStepDialog'
 import { firstSignInFrom, PASSWORD_FILE, PASSWORD_PATHS, type PasswordPlace } from './firstSignIn'
 
 /**
@@ -31,11 +32,12 @@ const INPUT: React.CSSProperties = {
 
 type LoginSession = LoginProvidersProps['onLoggedIn']
 
-export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onLogin: (u: string, p: string) => void; onExternalLogin: LoginSession; error: string; branding: BrandingSettings }) {
+export function LoginScreen({ onLogin, onExternalLogin, error, branding, needsCode = false, onStartOver }: { onLogin: (u: string, p: string, code?: string) => void; needsCode?: boolean; onStartOver?: () => void; onExternalLogin: LoginSession; error: string; branding: BrandingSettings }) {
   const { t } = useTranslation()
   const [user, setUser] = useState('')
   const [pass, setPass] = useState('')
   const [showPass, setShowPass] = useState(false)
+  const [code, setCode] = useState('')
   const [hint, setHint] = useState<string | null>(null)
   const [passwordPlace, setPasswordPlace] = useState<PasswordPlace | null>(null)
   useEffect(() => {
@@ -47,7 +49,7 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
       .catch(() => {})
     return () => { live = false }
   }, [])
-  const submit = (e: React.FormEvent) => { e.preventDefault(); onLogin(user, pass) }
+  const submit = (e: React.FormEvent) => { e.preventDefault(); onLogin(user, pass, needsCode ? code : undefined); setCode('') }
   const accent = brandAccent(branding)
   const focusRing = (el: HTMLInputElement) => { el.style.borderColor = tint(accent, 50); el.style.boxShadow = `0 0 0 3px ${tint(accent, 10)}` }
 
@@ -94,6 +96,13 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
 
         {/* Form */}
         <form onSubmit={submit} style={{ padding: '28px 36px 32px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {needsCode ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <label htmlFor="login-code" style={{ fontSize: 15, fontWeight: 600 }}>{t('auth.twoStep.title')}</label>
+              <p id="login-code-hint" style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: 'var(--muted)' }}>{t('auth.twoStep.codeHint')}</p>
+              <CodeInput id="login-code" value={code} onChange={setCode} autoFocus style={{ ...INPUT, fontFamily: 'var(--font-mono)', fontSize: 20 }} />
+            </div>
+          ) : (<>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label htmlFor="login-username" style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', letterSpacing: '.04em' }}>{t('auth.username')}</label>
             <input
@@ -144,6 +153,7 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
               </button>
             </div>
           </div>
+          </>)}
 
           {error && (
             <div role="alert" style={{
@@ -183,10 +193,11 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
           >
             {t('auth.signIn')}
           </button>
-          {hint && (
+          {needsCode && <button type="button" className="vt-link" style={{ alignSelf: 'center' }} onClick={() => { setCode(''); setPass(''); onStartOver?.() }}>{t('auth.twoStep.back')}</button>}
+          {!needsCode && hint && (
             <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', textAlign: 'center', overflowWrap: 'anywhere' }}>{hint}</p>
           )}
-          {!hint && passwordPlace && <FirstSignInHelp place={passwordPlace} />}
+          {!needsCode && !hint && passwordPlace && <FirstSignInHelp place={passwordPlace} />}
         </form>
         {edition.LoginProviders && <edition.LoginProviders onLoggedIn={onExternalLogin} />}
       </div>

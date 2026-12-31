@@ -98,6 +98,7 @@ export {
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
+  useResetTwoStep,
 } from './users'
 
 export {
