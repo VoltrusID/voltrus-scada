@@ -1067,7 +1067,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child("DEVICE"),
+                .child("Device"),
         )
         .child(chips(
             "oee-device",
@@ -1314,7 +1314,7 @@ fn figure_card(
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child(which.title().to_uppercase())
+                .child(crate::console::views::capitalized(which.title()))
                 .child(div().flex_1())
                 .when(drilled, |this| {
                     this.child(vt_ui::icon(Icon::ChevronDown, ICON_SM, color))
@@ -1463,7 +1463,7 @@ fn detail_card(
                             .text_size(FONT_CAPTION)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.fg_dim)
-                            .child("DOWNTIME BY STATE")
+                            .child("Downtime by state")
                             .into_any_element(),
                     );
                     for (name, secs, count) in by_state {
@@ -1591,22 +1591,22 @@ fn events_list(
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
         .whitespace_nowrap()
-        .child(div().w(px(STATE_W)).flex_none().child("STATE"))
+        .child(div().w(px(STATE_W)).flex_none().child("State"))
         .when(device_column, |this| {
-            this.child(div().w(px(DEVICE_W)).flex_none().child("DEVICE"))
+            this.child(div().w(px(DEVICE_W)).flex_none().child("Device"))
         })
-        .child(div().w(px(TIME_W)).flex_none().child("STARTED"))
+        .child(div().w(px(TIME_W)).flex_none().child("Started"))
         .when(ended_column, |this| {
-            this.child(div().w(px(TIME_W)).flex_none().child("ENDED"))
+            this.child(div().w(px(TIME_W)).flex_none().child("Ended"))
         })
         .child(
             div()
                 .w(px(DURATION_W))
                 .flex_none()
                 .text_right()
-                .child("DURATION"),
+                .child("Duration"),
         )
-        .child(div().flex_1().min_w_0().child("REASON"))
+        .child(div().flex_1().min_w_0().child("Reason"))
         .when(any_open, |this| {
             this.child(div().w(px(ACTION_W)).flex_none())
         });

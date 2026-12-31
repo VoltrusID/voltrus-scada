@@ -9,8 +9,9 @@ use std::time::Instant;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, ElementId, FontWeight, Hsla, SharedString, div, px, relative};
 use voltrus_scada_native::mimic::{
-    self, Binding, EquipState, Level, Widget, limit, low_limits, related, related_text, state_text,
+    self, Binding, EquipState, Level, Widget, related, related_text, state_text,
 };
+use voltrus_scada_native::scale::{Out, figure};
 use vt_ui::Icon;
 use vt_ui::components::{Button, IconButton, kbd};
 use vt_ui::theme::*;
@@ -28,24 +29,32 @@ const TREND_MS: f64 = 30.0 * 60_000.0;
 /// faceplate).
 const TREND_COLUMNS: usize = 140;
 
-/// A state or alarm pill: a small square, upper-case words, tinted.
+/// A state or alarm pill: words on their tint.
 fn pill(text: impl Into<SharedString>, color: Hsla, alpha: f32) -> gpui::Div {
     div()
-        .flex()
         .flex_none()
-        .items_center()
-        .gap(SPACE_2)
-        .px(SPACE_3)
-        .py(px(2.0))
-        .rounded(RADIUS_SM)
-        .border_1()
-        .border_color(fade(color, 0.55 * alpha))
-        .bg(fade(color, 0.12 * alpha))
-        .text_size(FONT_CAPTION)
-        .font_weight(FontWeight::BOLD)
+        .px(SPACE_5)
+        .py(px(3.0))
+        .rounded_full()
+        .bg(fade(color, 0.14 * alpha))
+        .text_size(FONT_SMALL)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(fade(color, alpha))
-        .child(div().size(px(6.0)).rounded(px(1.0)).bg(fade(color, alpha)))
         .child(text.into())
+}
+
+/// `RUNNING` as a sentence starts: `Running`.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| {
+            first
+                .to_uppercase()
+                .chain(chars.flat_map(char::to_lowercase))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn state_color(hmi: &Hmi, state: EquipState) -> Hsla {
@@ -57,97 +66,63 @@ fn state_color(hmi: &Hmi, state: EquipState) -> Hsla {
     }
 }
 
-/// The analog indicator: range, alarm zones, a pointer at the value.
-fn analog_bar(tag: &TagView, low: (Option<f64>, Option<f64>), hmi: &Hmi) -> gpui::Div {
-    let (min, max) = (tag.min, tag.max);
+/// The value on its scale: a filled bar in the state's colour, a line under
+/// it where the tag is out of limits, and the limits in words.
+fn analog_bar(tag: &TagView, color: Hsla, hmi: &Hmi) -> gpui::Div {
     #[allow(clippy::cast_possible_truncation)]
-    let at = |value: f64| mimic::fraction(value, min, max) as f32;
-    let warn = limit(tag.warn, min, max);
-    let crit = limit(tag.crit, min, max);
-    let (low_warn, low_crit) = low;
-    let zone = |from: f64, to: f64, color: Hsla, alpha: f32| {
+    let share = |at: f64| relative(at as f32);
+    let filled = tag
+        .value
+        .map(|value| mimic::fraction(value, tag.min, tag.max));
+    let bands = tag.limits.bands(tag.min, tag.max).into_iter().map(|band| {
         div()
             .absolute()
-            .top_0()
-            .bottom_0()
-            .left(relative(at(from)))
-            .w(relative((at(to) - at(from)).max(0.0)))
-            .bg(fade(color, alpha))
-    };
-    let mut bar = div()
-        .relative()
-        .h(px(12.0))
-        .rounded(px(2.0))
-        .overflow_hidden()
-        .bg(hmi.badge)
-        .border_1()
-        .border_color(hmi.border);
-    if let Some(value) = tag.value {
-        bar = bar.child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .w(relative(at(value)))
-                .bg(fade(hmi.stroke, 0.28)),
-        );
-    }
-    if let Some(lc) = low_crit {
-        bar = bar.child(zone(min, lc, hmi.fault, 0.4));
-    }
-    if let Some(lw) = low_warn {
-        bar = bar.child(zone(low_crit.unwrap_or(min), lw, hmi.warn, 0.32));
-    }
-    if let Some(w) = warn {
-        bar = bar.child(zone(w, crit.unwrap_or(max), hmi.warn, 0.32));
-    }
-    if let Some(c) = crit {
-        bar = bar.child(zone(c, max, hmi.fault, 0.4));
-    }
-    if let Some(value) = tag.value {
-        bar = bar.child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(relative(at(value)))
-                .ml(px(-1.5))
-                .w(px(3.0))
-                .bg(hmi.fg),
-        );
-    }
-    let marks: Vec<(String, Hsla)> = [
-        low_crit.map(|v| (format!("LL {}", trim(v)), hmi.fault)),
-        low_warn.map(|v| (format!("L {}", trim(v)), hmi.warn)),
-        warn.map(|v| (format!("H {}", trim(v)), hmi.warn)),
-        crit.map(|v| (format!("HH {}", trim(v)), hmi.fault)),
+            .left(share(band.from))
+            .w(share(band.to - band.from))
+            .h_full()
+            .rounded_full()
+            .bg(match band.out {
+                Out::Warning => hmi.warning,
+                Out::Critical => hmi.danger,
+            })
+    });
+    let marks = [
+        ("Low", tag.limits.low_warn.or(tag.limits.low_crit)),
+        ("Warning", tag.limits.high_warn),
+        ("Critical", tag.limits.high_crit),
     ]
     .into_iter()
-    .flatten()
-    .collect();
+    .filter_map(|(word, limit)| Some(format!("{word} {}", trim(limit?))));
     div()
         .flex()
         .flex_col()
-        .gap(SPACE_2)
-        .mt(SPACE_4)
-        .child(bar)
+        .gap(px(3.0))
+        .mt(SPACE_6)
+        .child(
+            div()
+                .h(px(8.0))
+                .rounded_full()
+                .overflow_hidden()
+                .bg(hmi.track)
+                .when_some(filled, |this, filled| {
+                    this.child(div().h_full().w(share(filled)).rounded_full().bg(color))
+                }),
+        )
+        .child(div().relative().h(px(3.0)).children(bands))
         .child(
             div()
                 .flex()
-                .justify_between()
-                .gap(SPACE_4)
-                .font_family(MONO)
-                .text_size(FONT_CAPTION)
+                .gap(SPACE_6)
+                .mt(SPACE_2)
+                .text_size(FONT_SMALL)
                 .text_color(hmi.fg_dim)
-                .child(format!("{}–{} {}", trim(min), trim(max), tag.unit))
-                .child(
-                    div().flex().gap(SPACE_4).children(
-                        marks
-                            .into_iter()
-                            .map(|(text, color)| div().text_color(color).child(text)),
-                    ),
-                ),
+                .child(format!(
+                    "{} to {}",
+                    figure(tag.min, None),
+                    figure(tag.max, None)
+                ))
+                .child(div().flex_1())
+                .children(marks),
         )
 }
 
@@ -159,9 +134,9 @@ fn trim(value: f64) -> String {
 
 fn section_title(text: &'static str, hmi: &Hmi) -> gpui::Div {
     div()
-        .text_size(FONT_CAPTION)
+        .text_size(FONT_BODY)
         .font_weight(FontWeight::BOLD)
-        .text_color(hmi.fg_dim)
+        .text_color(hmi.fg)
         .child(text)
 }
 
@@ -217,7 +192,7 @@ pub(crate) fn render(
         };
         pills.push(
             pill(
-                state_text(def, live.state),
+                sentence(state_text(def, live.state)),
                 state_color(hmi, live.state),
                 alpha,
             )
@@ -226,35 +201,34 @@ pub(crate) fn render(
     }
     let faulted = live.is_some_and(|live| live.state == EquipState::Fault);
     if faulted && !state_bound {
-        pills.push(pill("FAULT", hmi.fault, blink).into_any_element());
+        pills.push(pill("Fault", hmi.fault, blink).into_any_element());
     }
     if let Some(level) = alarm {
         let (text, alpha) = match level {
-            Level::Critical => ("CRITICAL ALARM", blink),
-            _ => ("WARNING", 1.0),
+            Level::Critical => ("Critical alarm", blink),
+            _ => ("Warning", 1.0),
         };
         pills.push(pill(text, level_color(hmi, level), alpha).into_any_element());
     }
     let has_value = tag.is_some_and(|tag| tag.value.is_some());
     if widget.tag().is_some() && !has_value {
-        pills.push(pill("NO DATA", hmi.stale, 1.0).into_any_element());
+        pills.push(pill("No data", hmi.stale, 1.0).into_any_element());
     }
     if has_value && alarm.is_none() && !faulted {
-        pills.push(pill("QUALITY GOOD", hmi.fg_muted, 1.0).into_any_element());
+        pills.push(pill("Good quality", hmi.fg_muted, 1.0).into_any_element());
     }
 
     // The process value, for anything but on/off equipment.
     let value_block = tag.filter(|_| !state_bound).map(|tag| {
-        let source_config = console
-            .store
-            .get(tag.id)
-            .map(|known| known.info.source_config.clone())
-            .unwrap_or_default();
+        let color = match tag.level {
+            Level::Normal => hmi.ok,
+            level => level_color(hmi, level),
+        };
         let analog = tag.max != tag.min;
         div()
             .flex()
             .flex_col()
-            .px(SPACE_6)
+            .px(SPACE_8)
             .pt(SPACE_5)
             .child(
                 div()
@@ -263,21 +237,24 @@ pub(crate) fn render(
                     .gap(SPACE_3)
                     .child(
                         div()
-                            .font_family(MONO)
-                            .text_size(px(28.0))
+                            .text_size(px(44.0))
+                            .line_height(relative(1.15))
                             .font_weight(FontWeight::BOLD)
                             .text_color(if tag.value.is_some() {
                                 hmi.fg
                             } else {
                                 hmi.stale
                             })
-                            .child(tag.text().unwrap_or_else(|| "----".to_owned())),
+                            .child(tag.text().unwrap_or_else(|| "—".to_owned())),
                     )
-                    .child(div().text_color(hmi.fg_dim).child(tag.unit.clone())),
+                    .child(
+                        div()
+                            .text_size(FONT_TITLE)
+                            .text_color(hmi.fg_dim)
+                            .child(tag.unit.clone()),
+                    ),
             )
-            .when(analog, |this| {
-                this.child(analog_bar(tag, low_limits(&source_config), hmi))
-            })
+            .when(analog, |this| this.child(analog_bar(tag, color, hmi)))
     });
 
     // The trend, from the tag's history in the store.
@@ -289,12 +266,14 @@ pub(crate) fn render(
             .samples_since(now - TREND_MS)
             .next()
             .map(|(at, _)| ((now - at) / 60_000.0).round().max(1.0));
+        // As far back as there are samples, so the line fills the panel.
+        let span = minutes.map_or(TREND_MS, |minutes| (minutes * 60_000.0).min(TREND_MS));
         let decimals = usize::try_from(known.info.decimals.clamp(0, 6)).unwrap_or(1);
         div()
             .flex()
             .flex_col()
             .gap(SPACE_2)
-            .px(SPACE_6)
+            .px(SPACE_8)
             .pt(SPACE_5)
             .pb(SPACE_5)
             .child(
@@ -304,8 +283,8 @@ pub(crate) fn render(
                     .text_size(FONT_CAPTION)
                     .text_color(hmi.fg_dim)
                     .child(div().font_weight(FontWeight::BOLD).child(match minutes {
-                        Some(minutes) => format!("TREND · LAST {minutes:.0} MIN"),
-                        None => "TREND".to_owned(),
+                        Some(minutes) => format!("Last {minutes:.0} min"),
+                        None => "Trend".to_owned(),
                     }))
                     .when_some(summary.filter(|_| !state_bound), |this, summary| {
                         this.child(div().font_family(MONO).child(format!(
@@ -314,31 +293,21 @@ pub(crate) fn render(
                         )))
                     }),
             )
-            .child(
+            .child(div().relative().h(px(70.0)).child(if known.len() < 2 {
                 div()
-                    .relative()
-                    .h(px(70.0))
-                    .rounded(RADIUS_SM)
-                    .border_1()
-                    .border_color(hmi.border)
-                    .bg(hmi.badge)
-                    .p(px(2.0))
-                    .child(if known.len() < 2 {
-                        div()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(FONT_SMALL)
-                            .text_color(hmi.fg_dim)
-                            .child("Collecting samples…")
-                            .into_any_element()
-                    } else {
-                        // Quads, not a path: the faceplate redraws with
-                        // every value.
-                        spark(known, hmi.accent, now, TREND_MS, TREND_COLUMNS).into_any_element()
-                    }),
-            )
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(FONT_SMALL)
+                    .text_color(hmi.fg_dim)
+                    .child("Collecting samples…")
+                    .into_any_element()
+            } else {
+                // Quads, not a path: the faceplate redraws with
+                // every value.
+                spark(known, hmi.accent, now, span, TREND_COLUMNS).into_any_element()
+            }))
     });
 
     // Related tags: run feedback, run tag, fault tag.
@@ -375,9 +344,9 @@ pub(crate) fn render(
                         .font_weight(FontWeight::BOLD)
                         .text_color(color)
                         .child(if value.is_some() {
-                            related_text(row.label, on)
+                            sentence(related_text(row.label, on))
                         } else {
-                            "NO DATA"
+                            "No data".to_owned()
                         }),
                 )
                 .into_any_element()
@@ -397,11 +366,11 @@ pub(crate) fn render(
             .flex()
             .flex_col()
             .gap(SPACE_3)
-            .px(SPACE_6)
+            .px(SPACE_8)
             .py(SPACE_5)
             .border_t_1()
             .border_color(hmi.border)
-            .child(section_title("OPERATOR COMMAND", hmi));
+            .child(section_title("Commands", hmi));
         if !can_command {
             return block.child(
                 div()
@@ -475,7 +444,7 @@ pub(crate) fn render(
                             .on_click(cx.listener(|console, _, _, cx| act::step(console, 1.0, cx))),
                     )
                     .child(
-                        Button::new("mimic-set", "SET")
+                        Button::new("mimic-set", "Set")
                             .tooltip("Arm the setpoint  1")
                             .on_click(cx.listener(|console, _, _, cx| act::arm(console, true, cx))),
                     ),
@@ -543,7 +512,7 @@ pub(crate) fn render(
             .flex()
             .items_center()
             .justify_between()
-            .px(SPACE_6)
+            .px(SPACE_8)
             .py(SPACE_4)
             .border_t_1()
             .border_color(hmi.border)
@@ -551,22 +520,62 @@ pub(crate) fn render(
             .text_color(hmi.accent)
             .font_weight(FontWeight::SEMIBOLD)
             .hover(|style| style.bg(theme.hover))
-            .child("Open tag history and details →")
+            .child("History and details")
             .on_click(cx.listener(move |console, _, window, cx| {
                 act::open_tag(console, tag, window, cx);
             }))
     });
 
-    div()
+    // What to do about the alarm, in the tag's own words, and its
+    // acknowledgement.
+    let key = tag.map(|tag| tag.key.clone());
+    let open = key.as_ref().and_then(|key| {
+        console
+            .alarms
+            .iter()
+            .find(|alarm| alarm.source_key == key.as_ref() && alarm.acknowledged_at.is_none())
+            .map(|alarm| alarm.id)
+    });
+    let action = tag
+        .filter(|_| alarm.is_some() || open.is_some())
+        .and_then(|tag| console.store.get(tag.id))
+        .and_then(|known| crate::console::views::alarms::alarm_action(&known.info.source_config));
+    let advice = (action.is_some() || (open.is_some() && can_command)).then(|| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_3)
+            .px(SPACE_8)
+            .py(SPACE_5)
+            .border_t_1()
+            .border_color(hmi.border)
+            .when_some(action, |this, action| {
+                this.child(section_title("What to do", hmi))
+                    .child(div().text_color(hmi.fg_muted).child(action))
+            })
+            .when_some(open.filter(|_| can_command), |this, id| {
+                this.child(
+                    div().flex().child(
+                        Button::new("mimic-acknowledge", "Acknowledge")
+                            .icon(Icon::Check)
+                            .on_click(cx.listener(move |console, _, _, cx| {
+                                console.acknowledge(id);
+                                cx.notify();
+                            })),
+                    ),
+                )
+            })
+    });
+
+    let panel = div()
         .id("mimic-faceplate")
         .flex()
         .flex_col()
-        .flex_none()
-        .w(FACEPLATE_WIDTH)
-        .h_full()
+        .size_full()
         .overflow_y_scroll()
+        .rounded(RADIUS_XL)
         .bg(theme.surface)
-        .border_l_1()
+        .border_1()
         .border_color(theme.border)
         .text_size(FONT_SMALL)
         .text_color(theme.fg)
@@ -575,10 +584,8 @@ pub(crate) fn render(
                 .flex()
                 .items_start()
                 .gap(SPACE_4)
-                .px(SPACE_6)
-                .py(SPACE_5)
-                .border_b_1()
-                .border_color(theme.border)
+                .px(SPACE_8)
+                .pt(SPACE_8)
                 .child(
                     div()
                         .flex()
@@ -587,7 +594,7 @@ pub(crate) fn render(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(FONT_TITLE)
+                                .text_size(px(20.0))
                                 .font_weight(FontWeight::BOLD)
                                 .truncate()
                                 .child(title),
@@ -612,7 +619,7 @@ pub(crate) fn render(
                 .flex()
                 .flex_wrap()
                 .gap(SPACE_3)
-                .px(SPACE_6)
+                .px(SPACE_8)
                 .pt(SPACE_5)
                 .children(pills),
         )
@@ -623,11 +630,12 @@ pub(crate) fn render(
                 div()
                     .flex()
                     .flex_col()
-                    .px(SPACE_6)
+                    .px(SPACE_8)
                     .pb(SPACE_4)
                     .children(rows),
             )
         })
+        .children(advice)
         .children(command_block)
         .children(detail)
         .child(
@@ -636,18 +644,22 @@ pub(crate) fn render(
                 .flex_wrap()
                 .items_center()
                 .gap(SPACE_2)
-                .px(SPACE_6)
+                .px(SPACE_8)
                 .py(SPACE_5)
                 .text_size(FONT_CAPTION)
                 .text_color(theme.fg_dim)
-                .child(kbd("1", cx))
-                .child(kbd("0", cx))
-                .child("arm")
-                .child(kbd("↵", cx))
-                .child("confirm")
                 .child(kbd("Esc", cx))
                 .child("close"),
-        )
+        );
+    // A raised panel beside the drawing, not a column of the window.
+    div()
+        .flex_none()
+        .w(FACEPLATE_WIDTH)
+        .h_full()
+        .pt(SPACE_7)
+        .pr(SPACE_9)
+        .pb(SPACE_7)
+        .child(panel)
         .into_any_element()
 }
 

@@ -599,7 +599,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child("DEVICE"),
+                .child("Device"),
         )
         .child(chips(
             "analytics-device",
@@ -1263,9 +1263,9 @@ fn compare_view(
                 .flex()
                 .flex_col()
                 .gap(SPACE_5)
-                .child(pair("MIN", compared.previous.min, compared.current.min))
-                .child(pair("AVERAGE", compared.previous.avg, compared.current.avg))
-                .child(pair("MAX", compared.previous.max, compared.current.max)),
+                .child(pair("Min", compared.previous.min, compared.current.min))
+                .child(pair("Average", compared.previous.avg, compared.current.avg))
+                .child(pair("Max", compared.previous.max, compared.current.max)),
         )
         .into_any_element()
 }

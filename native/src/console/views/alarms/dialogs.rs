@@ -771,7 +771,7 @@ fn detail_sheet(console: &mut Console, _: &mut Window, cx: &mut Context<Console>
                         .items_center()
                         .gap(SPACE_3)
                         .child(pill(
-                            priority.to_uppercase(),
+                            crate::console::views::capitalized(&priority),
                             priority_color(&priority, &theme),
                         ))
                         .child(

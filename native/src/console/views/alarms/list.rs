@@ -284,10 +284,10 @@ pub(super) fn render(
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(div().w(px(SEVERITY)).flex_none().child("PRIORITY"))
-        .child(div().flex_1().min_w_0().child("ALARM"))
-        .child(div().w(px(VALUE)).flex_none().text_right().child("VALUE"))
-        .child(div().w(px(RAISED)).flex_none().child("RAISED"))
+        .child(div().w(px(SEVERITY)).flex_none().child("Priority"))
+        .child(div().flex_1().min_w_0().child("Alarm"))
+        .child(div().w(px(VALUE)).flex_none().text_right().child("Value"))
+        .child(div().w(px(RAISED)).flex_none().child("Raised"))
         .child(div().w(px(ACTIONS)).flex_none());
 
     let list = keyboard_list(
@@ -567,7 +567,10 @@ fn alarm_row(
                 .items_center()
                 .gap(SPACE_3)
                 .child(div().w(px(3.0)).h(px(30.0)).rounded_full().bg(color))
-                .child(pill(priority.to_uppercase(), priority_fill))
+                .child(pill(
+                    crate::console::views::capitalized(&priority),
+                    priority_fill,
+                ))
                 .child(
                     div()
                         .font_family(MONO)

@@ -186,18 +186,20 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(div().flex_1().min_w_0().child("NAME"))
+        .child(div().flex_1().min_w_0().child("Name"))
         .when(columns.key, |this| {
-            this.child(div().w(px(KEY)).flex_none().child("KEY"))
+            this.child(div().w(px(KEY)).flex_none().child("Key"))
         })
-        .child(div().w(px(VALUE)).flex_none().text_right().child("VALUE"))
-        .child(div().w(px(STATUS)).flex_none().child("STATUS"))
-        .child(div().w(px(AGE)).flex_none().text_right().child("AGE"))
+        .child(div().w(px(VALUE)).flex_none().text_right().child("Value"))
+        .child(div().w(px(STATUS)).flex_none().child("Status"))
+        .child(div().w(px(AGE)).flex_none().text_right().child("Age"))
         .when(columns.trend, |this| {
-            this.child(div().w(px(SPARK)).flex_none().child(format!(
-                "LAST {}",
-                span_label(columns.span_ms).to_uppercase()
-            )))
+            this.child(
+                div()
+                    .w(px(SPARK))
+                    .flex_none()
+                    .child(format!("Last {}", span_label(columns.span_ms))),
+            )
         });
 
     let list = keyboard_list(
@@ -412,7 +414,14 @@ fn tag_row(
                 .w(px(STATUS))
                 .flex_none()
                 .flex()
-                .child(pill(tag.status.label(), color)),
+                .child(if tag.status == Status::Normal {
+                    div()
+                        .text_color(theme.fg_dim)
+                        .child(tag.status.label())
+                        .into_any_element()
+                } else {
+                    pill(tag.status.label(), color).into_any_element()
+                }),
         )
         .child(
             div()

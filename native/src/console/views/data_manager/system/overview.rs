@@ -98,7 +98,7 @@ fn caption(label: &'static str, theme: &Theme) -> impl IntoElement {
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(label.to_uppercase())
+        .child(crate::console::views::capitalized(label))
 }
 
 pub(super) fn render(
@@ -214,7 +214,7 @@ pub(super) fn render(
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.success)
-                .child("RUST SERVICE")
+                .child("Rust service")
                 .child(
                     div()
                         .font_family(MONO)

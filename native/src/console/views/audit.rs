@@ -441,11 +441,11 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(column("TIME", AuditSort::Time, Some(TIME), cx))
-        .child(column("ACTION", AuditSort::Action, Some(ACTION), cx))
-        .child(column("USER", AuditSort::User, Some(USER), cx))
-        .child(div().w(px(RESOURCE)).flex_none().child("RESOURCE"))
-        .child(div().flex_1().min_w_0().child("DETAILS"));
+        .child(column("Time", AuditSort::Time, Some(TIME), cx))
+        .child(column("Action", AuditSort::Action, Some(ACTION), cx))
+        .child(column("User", AuditSort::User, Some(USER), cx))
+        .child(div().w(px(RESOURCE)).flex_none().child("Resource"))
+        .child(div().flex_1().min_w_0().child("Details"));
 
     let list = keyboard_list(
         ListKeys {
@@ -746,7 +746,7 @@ fn detail(entry: &AuditEntry, zone: &LocalZone, cx: &mut Context<Console>) -> An
                         .text_size(FONT_CAPTION)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.fg_dim)
-                        .child("DETAILS"),
+                        .child("Details"),
                 )
                 .child(
                     div()

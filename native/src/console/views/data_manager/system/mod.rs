@@ -691,7 +691,7 @@ pub(super) fn heading_row(text: String, height: f32, theme: &Theme) -> AnyElemen
         .text_color(theme.fg_dim)
         .border_b_1()
         .border_color(theme.border)
-        .child(text.to_uppercase())
+        .child(crate::console::views::capitalized(&text))
         .into_any_element()
 }
 
@@ -759,7 +759,7 @@ pub(super) fn stat(label: &'static str, value: String, color: Hsla, theme: &Them
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child(label.to_uppercase()),
+                .child(crate::console::views::capitalized(label)),
         )
 }
 

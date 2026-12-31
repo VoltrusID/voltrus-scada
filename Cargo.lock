@@ -8435,7 +8435,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voltrus"
-version = "0.80.1"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -8520,7 +8520,7 @@ dependencies = [
 
 [[package]]
 name = "voltrus-scada-native"
-version = "0.80.1"
+version = "0.81.0"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
@@ -8578,8 +8578,8 @@ dependencies = [
 
 [[package]]
 name = "vt-ui"
-version = "0.1.0"
-source = "git+https://github.com/VoltrusID/voltrus-explorers?rev=31e9c1e109e8ec0361a1df2d8ae80d34fff07978#31e9c1e109e8ec0361a1df2d8ae80d34fff07978"
+version = "1.6.5"
+source = "git+https://github.com/VoltrusID/voltrus-explorers?rev=c606ff2e26e7ed92b7d880e25e6671541d86c6f3#c606ff2e26e7ed92b7d880e25e6671541d86c6f3"
 dependencies = [
  "gpui",
  "unicode-segmentation",

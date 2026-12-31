@@ -23,6 +23,7 @@ pub(crate) mod ops_kit;
 pub(crate) mod overlays;
 pub(crate) mod overview;
 pub(crate) mod performance;
+pub(crate) mod screens_bar;
 pub(crate) mod settings;
 pub(crate) mod shift;
 pub(crate) mod sign;
@@ -774,31 +775,42 @@ pub(crate) fn page_header(
         .flex_none()
         .items_center()
         .gap(SPACE_6)
-        .h(px(56.0))
         .px(SPACE_9)
-        .border_b_1()
-        .border_color(theme.border)
+        .pt(SPACE_8)
+        .pb(SPACE_7)
+        .child(crate::console::views::title(title, subtitle, theme).flex_1())
+        .children(controls)
+}
+
+/// A page's heading: its name in large type and one line under it.
+pub(crate) fn title(
+    name: impl Into<SharedString>,
+    line: impl Into<SharedString>,
+    theme: &Theme,
+) -> Div {
+    let line: SharedString = line.into();
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(SPACE_1)
         .child(
             div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(FONT_TITLE)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(FONT_SMALL)
-                        .text_color(theme.fg_muted)
-                        .child(subtitle.into()),
-                ),
+                .truncate()
+                .text_size(FONT_DISPLAY)
+                .line_height(gpui::relative(1.2))
+                .font_weight(FontWeight::BOLD)
+                .child(name.into()),
         )
-        .children(controls)
+        .when(!line.is_empty(), |this| {
+            this.child(
+                div()
+                    .truncate()
+                    .text_size(FONT_EMPHASIS)
+                    .text_color(theme.fg_muted)
+                    .child(line),
+            )
+        })
 }
 
 /// A bordered surface for a group of content.
@@ -858,14 +870,14 @@ pub(crate) fn value_with_unit(
 ) -> Div {
     div()
         .flex()
-        .items_baseline()
+        .items_end()
         .gap(SPACE_2)
         .min_w_0()
         .child(
             div()
-                .font_family(MONO)
                 .text_size(size)
-                .font_weight(FontWeight::MEDIUM)
+                .line_height(gpui::relative(1.2))
+                .font_weight(FontWeight::BOLD)
                 .text_color(color)
                 .whitespace_nowrap()
                 .child(value),
@@ -878,6 +890,9 @@ pub(crate) fn value_with_unit(
                     } else {
                         FONT_CAPTION
                     })
+                    .line_height(gpui::relative(1.2))
+                    // Onto the figure's baseline.
+                    .mb((size - FONT_BODY).max(px(0.0)) * 0.22)
                     .text_color(theme.fg_dim)
                     .whitespace_nowrap()
                     .child(unit.to_owned()),

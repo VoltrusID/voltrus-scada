@@ -409,9 +409,9 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     );
     let nav = console.list(LIST, cx);
     let (cursor, focused, scroll) = (nav.cursor, nav.focus.is_focused(window), nav.scroll.clone());
-    let mut columns = vec![("ROLE", None), ("PERMISSIONS", Some(PERMS))];
+    let mut columns = vec![("Role", None), ("Permissions", Some(PERMS))];
     if wide {
-        columns.push(("CREATED", Some(CREATED)));
+        columns.push(("Created", Some(CREATED)));
     }
     columns.push(("", Some(ACTIONS)));
 

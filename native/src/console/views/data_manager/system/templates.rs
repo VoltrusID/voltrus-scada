@@ -836,7 +836,7 @@ fn detail(console: &mut Console, window: &mut Window, cx: &mut Context<Console>)
                                 .text_size(FONT_CAPTION)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.fg_dim)
-                                .child(label.to_uppercase()),
+                                .child(crate::console::views::capitalized(label)),
                         )
                         .child(div().truncate().font_family(MONO).child(value))
                 })),

@@ -584,7 +584,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                         .text_size(FONT_CAPTION)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.fg_dim)
-                        .child(group.title().to_uppercase()),
+                        .child(crate::console::views::capitalized(group.title())),
                 )
                 .children(rows.into_iter().map(|(row, section)| {
                     let active = section.id == spec.id;

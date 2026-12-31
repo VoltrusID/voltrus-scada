@@ -32,6 +32,7 @@ use super::{
 use crate::console::anim;
 use crate::console::store::{Status, Tag};
 use crate::console::{Console, Page, is_shelved, time_now_secs};
+use voltrus_scada_native::onoff::{Words, is_on_off};
 
 /// The tiles' keyboard list.
 pub(crate) const LIST: &str = "overview";
@@ -807,9 +808,8 @@ fn kpi(
         )
         .child(
             div()
-                .font_family(MONO)
                 .text_size(FONT_VALUE)
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::BOLD)
                 .text_color(color)
                 .child(value),
         )
@@ -875,7 +875,7 @@ fn device_row(id: &str, theme: &Theme) -> AnyElement {
         .flex()
         .items_center()
         .gap(SPACE_5)
-        .h(px(40.0))
+        .h(px(50.0))
         .px(SPACE_7)
         .border_b_1()
         .border_color(theme.border.alpha(0.6))
@@ -912,7 +912,7 @@ fn attention_row(tag: &Tag, theme: &Theme, cx: &Context<Console>) -> AnyElement 
         .flex()
         .items_center()
         .gap(SPACE_5)
-        .h(px(40.0))
+        .h(px(50.0))
         .px(SPACE_7)
         .border_b_1()
         .border_color(theme.border.alpha(0.6))
@@ -1036,7 +1036,11 @@ fn tile(
                 .child(status_dot(status_color(tag.status, theme))),
         )
         .child(value_with_unit(
-            tag.display(),
+            if is_on_off(&tag.info) && tag.value.is_finite() {
+                Words::of(&tag.info.name).text(tag.value > 0.5).to_owned()
+            } else {
+                tag.display()
+            },
             &tag.info.unit,
             FONT_DISPLAY,
             value_color(tag.status, theme),

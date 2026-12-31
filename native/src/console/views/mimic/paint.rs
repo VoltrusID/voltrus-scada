@@ -43,7 +43,6 @@ use crate::console::anim::mix;
 pub(crate) struct Hmi {
     pub stage: Hsla,
     pub area: Hsla,
-    pub area_edge: Hsla,
     pub body_hi: Hsla,
     pub body_mid: Hsla,
     pub body_lo: Hsla,
@@ -82,7 +81,10 @@ pub(crate) struct Hmi {
     pub ok: Hsla,
     pub warning: Hsla,
     pub danger: Hsla,
-    pub series: [Hsla; 6],
+    /// The empty part of a gauge or bar.
+    pub track: Hsla,
+    /// Colours of charts with several tags: no alarm colours among them.
+    pub chart: [Hsla; 8],
     pub white: Hsla,
     pub black: Hsla,
 }
@@ -115,6 +117,22 @@ impl IsaColors {
 static ISA_DARK: LazyLock<IsaColors> = LazyLock::new(|| IsaColors::of(true));
 static ISA_LIGHT: LazyLock<IsaColors> = LazyLock::new(|| IsaColors::of(false));
 
+/// `--series-1` to `--series-8` of the web client.
+fn chart_colors(dark: bool) -> [Hsla; 8] {
+    if dark {
+        [
+            0x00_e5_75, 0x6a_a9_e6, 0xb9_a4_ff, 0x3f_d8_d0, 0xf2_9a_c0, 0xc9_d0_d8, 0x8f_9b_ff,
+            0xa8_c6_6c,
+        ]
+    } else {
+        [
+            0x00_73_3e, 0x1f_5f_a8, 0x5b_3f_c4, 0x0b_6f_6a, 0xa8_3a_72, 0x4b_55_63, 0x39_46_b8,
+            0x56_6f_1c,
+        ]
+    }
+    .map(|value| gpui::rgb(value).into())
+}
+
 impl Hmi {
     pub fn new(theme: &Theme) -> Self {
         let dark = theme.dark;
@@ -123,9 +141,13 @@ impl Hmi {
         let white = gpui::white();
         let black = gpui::black();
         Self {
-            stage: if dark { on(0.045) } else { on(0.11) },
-            area: theme.fg.opacity(if dark { 0.025 } else { 0.035 }),
-            area_edge: on(if dark { 0.62 } else { 0.7 }).opacity(0.22),
+            // A shade under the page in light: the equipment is pale.
+            stage: if dark { theme.bg } else { on(0.03) },
+            area: if dark {
+                theme.fg.opacity(0.025)
+            } else {
+                white.opacity(0.55)
+            },
             body_hi: if dark { on(0.56) } else { on(0.015) },
             body_mid: if dark { on(0.35) } else { on(0.15) },
             body_lo: if dark { on(0.16) } else { on(0.34) },
@@ -165,7 +187,8 @@ impl Hmi {
             ok: theme.success,
             warning: theme.warning,
             danger: theme.danger,
-            series: theme.series,
+            track: mix(theme.surface, theme.fg, if dark { 0.09 } else { 0.17 }),
+            chart: chart_colors(dark),
             white,
             black,
         }

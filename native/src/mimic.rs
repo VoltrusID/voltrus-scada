@@ -48,6 +48,29 @@ use crate::tag_api::WriteMode;
 /// Screens are authored on a fixed stage and scaled to the viewport.
 pub const STAGE_W: f64 = 1920.0;
 pub const STAGE_H: f64 = 1080.0;
+/// A box on the stage: left, top, right, bottom.
+pub type StageBox = (f64, f64, f64, f64);
+/// The whole stage.
+pub const STAGE: StageBox = (0.0, 0.0, STAGE_W, STAGE_H);
+/// How far a small drawing is enlarged to fill the window.
+const MAX_FIT: f64 = 1.5;
+
+/// The part of the stage a drawing uses: the box around its equipment, so
+/// margins its author left do not shrink it. The whole stage when empty.
+pub fn content_box(widgets: &[Widget]) -> StageBox {
+    widgets
+        .iter()
+        .map(|w| (w.x, w.y, w.x + w.width, w.y + w.height))
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+        .map_or(STAGE, |(x0, y0, x1, y1)| {
+            (
+                x0.max(0.0),
+                y0.max(0.0),
+                x1.min(STAGE_W).max(x0.max(0.0) + 1.0),
+                y1.min(STAGE_H).max(y0.max(0.0) + 1.0),
+            )
+        })
+}
 
 /// `GET` and `PUT` path of a screen's equipment.
 pub fn equipment_path(screen: &str) -> String {
@@ -2170,13 +2193,19 @@ pub struct Camera {
 impl Camera {
     /// The whole stage, centred, `pad` pixels clear of the edges.
     pub fn fit(width: f64, height: f64, pad: f64) -> Self {
-        let zoom = ((width - pad) / STAGE_W)
-            .min((height - pad) / STAGE_H)
-            .max(MIN_ZOOM);
+        Self::fit_box(width, height, pad, STAGE)
+    }
+
+    /// The box `(x0, y0, x1, y1)` of the stage, as large as it fits and in
+    /// the middle.
+    pub fn fit_box(width: f64, height: f64, pad: f64, (x0, y0, x1, y1): StageBox) -> Self {
+        let zoom = ((width - pad) / (x1 - x0).max(1.0))
+            .min((height - pad) / (y1 - y0).max(1.0))
+            .clamp(MIN_ZOOM, MAX_FIT);
         Self {
             zoom,
-            x: (width - STAGE_W * zoom) / 2.0,
-            y: (height - STAGE_H * zoom) / 2.0,
+            x: width / 2.0 - (x0 + x1) / 2.0 * zoom,
+            y: height / 2.0 - (y0 + y1) / 2.0 * zoom,
         }
     }
 

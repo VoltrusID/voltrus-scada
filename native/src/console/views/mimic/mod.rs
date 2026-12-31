@@ -42,9 +42,9 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, DispatchPhase, ElementId, EntityId, FocusHandle, FontWeight,
-    Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollDelta,
-    ScrollWheelEvent, SharedString, WeakEntity, Window, actions, canvas, div, px,
+    AnyElement, App, Bounds, Context, DispatchPhase, EntityId, FocusHandle, Hsla, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollDelta, ScrollWheelEvent,
+    SharedString, WeakEntity, Window, actions, canvas, div, px,
 };
 use voltrus_scada_native::designer::{self, bindings, expr};
 use voltrus_scada_native::mimic::{
@@ -55,13 +55,14 @@ use voltrus_scada_native::screens::OVERVIEW;
 use voltrus_scada_native::signature::{self, Signable, Signed};
 use voltrus_scada_native::tag_api::{self, WriteAccepted, WriteMode};
 use vt_ui::Icon;
-use vt_ui::components::{Button, empty_state, kbd};
+use vt_ui::components::{Button, empty_state};
 use vt_ui::theme::*;
 
 use self::paint::{Canvas, Hmi, Line, Shape, Tessellations, Text, Xf, fade};
 use self::scene::{Item, StoreValues, TagView, motion};
 use crate::console::keys::Dismiss;
 use crate::console::screens::{self, Screens};
+use crate::console::views::screens_bar;
 use crate::console::{Console, Page, Phase, anim};
 
 /// The key context of the mimic: its Tab, arrows, Enter, zoom and command
@@ -103,7 +104,7 @@ const DRAG_SLOP: f32 = 3.0;
 /// (labels and strokes overhang their boxes).
 const OVERSCAN: f64 = 48.0;
 /// The faceplate's width.
-pub(crate) const FACEPLATE_WIDTH: Pixels = px(320.0);
+pub(crate) const FACEPLATE_WIDTH: Pixels = px(372.0);
 /// The animation clock wraps at a common multiple of every period
 /// (1.4 s, 0.9 s, 0.6 s, 0.5 s), so the phases stay exact.
 const CLOCK_WRAP: f32 = 1260.0;
@@ -122,6 +123,8 @@ enum Loaded {
 struct Drawn {
     bounds: Bounds<Pixels>,
     camera: Camera,
+    /// The part of the stage shown when fitted.
+    content: mimic::StageBox,
 }
 
 /// A press on the stage: a click, or a drag that pans.
@@ -468,10 +471,11 @@ fn redraw(console: &mut Console, cx: &mut App) {
 }
 
 fn fit_of(drawn: &Drawn) -> Camera {
-    Camera::fit(
+    Camera::fit_box(
         f64::from(f32::from(drawn.bounds.size.width)),
         f64::from(f32::from(drawn.bounds.size.height)),
         FIT_PAD,
+        drawn.content,
     )
 }
 
@@ -1240,6 +1244,9 @@ struct Wire {
 
 /// Everything the canvas paints this frame.
 struct Frame {
+    /// The part of the stage shown when fitted: what is drawn, or in the
+    /// Designer the whole stage.
+    content: mimic::StageBox,
     camera: Option<Camera>,
     items: Vec<Item>,
     wires: Vec<Wire>,
@@ -1323,7 +1330,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         visible.is_none_or(|(x0, y0, x1, y1)| x + w >= x0 && x <= x1 && y + h >= y0 && y <= y1)
     };
 
-    if matches!(loaded, Some(Loaded::Ready(_))) {
+    if matches!(loaded, Some(Loaded::Ready(_))) && !editor::screen_wanted(console) {
         run_pending(console, cx);
     }
     let (items, wires, faceplate_item) = match &loaded {
@@ -1405,37 +1412,30 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     }
 
     let can_command = mimic::write_route(console.is_admin(), console.may_operate()).is_some();
-    let (tabs, names) = console.state_ref::<Screens>().map_or_else(
-        || (vec![OVERVIEW.to_owned()], vec!["Overview".to_owned()]),
-        |screens| {
-            let tabs = screens.ids();
-            let names = tabs.iter().map(|id| screens.name(id)).collect();
-            (tabs, names)
-        },
-    );
     let zoom = view_camera.map(|camera| camera.zoom);
-    let fitted = console.state::<State>().camera.is_none();
-    let count = match &loaded {
-        Some(Loaded::Ready(layout)) => layout.widgets.len(),
-        _ => 0,
-    };
     let edit = console.may_configure().then(|| editor::edit_button(cx));
-    let bar = sub_bar(
-        &tabs, &names, &screen, zoom, fitted, count, edit, &theme, cx,
-    );
+    let bar = screens_bar::Bar {
+        page: Page::Mimic,
+        switch: switch_screen,
+        beside_open: Vec::new(),
+        after: None,
+        one_view: false,
+        controls: controls(zoom, edit, cx),
+    };
+    let bar = screens_bar::render(console, bar, window, cx);
 
     let body: AnyElement = match loaded {
         _ if stress => empty_state(
             Icon::Factory,
-            "No mimic in a stress run",
-            "Mimics are the server's SCADA screens; the synthetic plant has none.",
+            "No drawings in a stress run",
+            "Drawings are the server's SCADA screens; the synthetic plant has none.",
             Vec::new(),
             cx,
         )
         .into_any_element(),
         None | Some(Loaded::Loading) => empty_state(
             Icon::Factory,
-            "Loading the mimic",
+            "Loading the drawing",
             "The screen's equipment and connections are on the way.",
             Vec::new(),
             cx,
@@ -1443,7 +1443,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .into_any_element(),
         Some(Loaded::Failed(error)) => empty_state(
             Icon::CircleAlert,
-            "The mimic did not load",
+            "The drawing did not load",
             error,
             vec![
                 Button::new("mimic-retry", "Try again")
@@ -1459,14 +1459,15 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .into_any_element(),
         Some(Loaded::Ready(layout)) if layout.widgets.is_empty() => empty_state(
             Icon::Factory,
-            "No mimic on this screen",
-            "Draw one in the web client's SCADA view (Edit); it shows here, live.",
+            "No drawing on this screen yet",
+            "Draw one with Designer, or look at the screen's tags as Cards.",
             Vec::new(),
             cx,
         )
         .into_any_element(),
-        Some(Loaded::Ready(_)) => {
+        Some(Loaded::Ready(layout)) => {
             let frame = Frame {
+                content: mimic::content_box(&layout.widgets),
                 camera,
                 items,
                 wires,
@@ -1485,10 +1486,10 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     // A configurer sees what operators see here: say when the draft differs.
     let draft_note = draft_note_shown(console).then(|| draft_banner(&theme));
 
-    let stage_bg = anim::mix(theme.bg, hmi.stage, 0.6);
+    let stage_bg = hmi.stage;
     let panel =
         faceplate_item.map(|item| faceplate::render(console, &item, &hmi, can_command, t, cx));
-    let alarm_banner = banner::render(console, &hmi, t, cx);
+    let alarm_banner = banner::render(console, &hmi, t, window, cx);
 
     div()
         .id("mimic")
@@ -1657,8 +1658,12 @@ fn paint_frame(frame: Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &m
     let height = f64::from(f32::from(bounds.size.height));
     let camera = frame
         .camera
-        .unwrap_or_else(|| Camera::fit(width, height, FIT_PAD));
-    frame.drawn.set(Some(Drawn { bounds, camera }));
+        .unwrap_or_else(|| Camera::fit_box(width, height, FIT_PAD, frame.content));
+    frame.drawn.set(Some(Drawn {
+        bounds,
+        camera,
+        content: frame.content,
+    }));
     #[allow(clippy::cast_possible_truncation)]
     let zoom = camera.zoom as f32;
     #[allow(clippy::cast_possible_truncation)]
@@ -1684,7 +1689,8 @@ fn paint_frame(frame: Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &m
         (0.0, 0.0, stage_w, stage_h),
         0.0,
         hmi.stage,
-        Some((hmi.border, 1.0 / zoom)),
+        // Its edge matters only while drawing on it.
+        frame.designing.then_some((hmi.border, 1.0 / zoom)),
     );
     if frame.grid {
         editor::paint_grid(&mut canvas, &stage);
@@ -1805,148 +1811,45 @@ fn paint_item(canvas: &mut Canvas<'_>, stage: &Xf, item: &Item, t: f32, focused:
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn sub_bar(
-    tabs: &[String],
-    names: &[String],
-    active: &str,
+/// The drawing's controls on the screens bar: the zoom, then Edit.
+fn controls(
     zoom: Option<f64>,
-    fitted: bool,
-    count: usize,
     edit: Option<AnyElement>,
-    theme: &Theme,
     cx: &mut Context<Console>,
-) -> AnyElement {
-    let hover = theme.hover;
-    let accent = theme.accent;
-    let tab_elements: Vec<AnyElement> = tabs
-        .iter()
-        .zip(names)
-        .enumerate()
-        .map(|(index, (id, name))| {
-            let selected = id == active;
-            let target = id.clone();
-            div()
-                .id(ElementId::NamedInteger(
-                    "mimic-tab".into(),
-                    u64::try_from(index).unwrap_or(0),
-                ))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(SPACE_3)
-                .h(CONTROL_MD)
-                .px(SPACE_5)
-                .rounded(RADIUS_MD)
-                .cursor_pointer()
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .focus(move |style| style.border_color(accent))
-                .text_size(FONT_BODY)
-                .text_color(if selected { theme.fg } else { theme.fg_muted })
-                .font_weight(if selected {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .when(selected, |this| this.bg(theme.selected))
-                .when(!selected, |this| this.hover(move |style| style.bg(hover)))
-                .on_click(cx.listener(move |console, _, window, cx| {
-                    switch_screen(console, &target, window, cx);
-                }))
-                .when(index == 0, |this| {
-                    this.child(vt_ui::icon(Icon::Gauge, ICON_SM, theme.fg_dim))
-                })
-                .child(name.clone())
-                .into_any_element()
-        })
-        .collect();
+) -> Vec<AnyElement> {
     let percent: SharedString = zoom
         .map_or_else(|| "—".to_owned(), |zoom| format!("{:.0}%", zoom * 100.0))
         .into();
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(SPACE_6)
-        .h(px(44.0))
-        .px(SPACE_9)
-        .border_b_1()
-        .border_color(theme.border)
-        .bg(theme.chrome)
-        .child(
-            div()
-                .id("mimic-tabs")
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(SPACE_2)
-                .overflow_x_scroll()
-                .children(tab_elements),
-        )
-        .child(
-            div()
-                .font_family(MONO)
-                .text_size(FONT_CAPTION)
-                .text_color(theme.fg_dim)
-                .whitespace_nowrap()
-                .child(format!(
-                    "{count} widget{}",
-                    if count == 1 { "" } else { "s" }
-                )),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(SPACE_2)
-                .child(
-                    Button::new("mimic-zoom-out", "−")
-                        .compact()
-                        .tooltip("Zoom out  ⌘−")
-                        .on_click(
-                            cx.listener(|console, _, _, cx| zoom_key(console, Some(false), cx)),
-                        ),
-                )
-                .child(
-                    Button::new("mimic-fit", percent)
-                        .compact()
-                        .tooltip("Fit the stage  ⌘0")
-                        .on_click(cx.listener(|console, _, _, cx| zoom_key(console, None, cx))),
-                )
-                .child(
-                    Button::new("mimic-zoom-in", "+")
-                        .compact()
-                        .tooltip("Zoom in  ⌘+")
-                        .on_click(
-                            cx.listener(|console, _, _, cx| zoom_key(console, Some(true), cx)),
-                        ),
-                )
-                .when(fitted, |this| {
-                    this.child(
-                        div()
-                            .text_size(FONT_CAPTION)
-                            .text_color(theme.fg_dim)
-                            .child("fit"),
-                    )
-                }),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(SPACE_2)
-                .text_size(FONT_CAPTION)
-                .text_color(theme.fg_dim)
-                .whitespace_nowrap()
-                .child(kbd("Tab", cx))
-                .child("equipment")
-                .child(kbd("↵", cx))
-                .child("faceplate"),
-        )
-        .children(edit)
-        .into_any_element()
+    let mut controls = vec![
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .child(
+                Button::new("mimic-zoom-out", "−")
+                    .ghost()
+                    .compact()
+                    .tooltip("Zoom out  ⌘−")
+                    .on_click(cx.listener(|console, _, _, cx| zoom_key(console, Some(false), cx))),
+            )
+            .child(
+                Button::new("mimic-fit", percent)
+                    .ghost()
+                    .compact()
+                    .tooltip("Fit the drawing  ⌘0")
+                    .on_click(cx.listener(|console, _, _, cx| zoom_key(console, None, cx))),
+            )
+            .child(
+                Button::new("mimic-zoom-in", "+")
+                    .ghost()
+                    .compact()
+                    .tooltip("Zoom in  ⌘+")
+                    .on_click(cx.listener(|console, _, _, cx| zoom_key(console, Some(true), cx))),
+            )
+            .into_any_element(),
+    ];
+    controls.extend(edit);
+    controls
 }
 
 /// The colour of a level, for chips and pills.

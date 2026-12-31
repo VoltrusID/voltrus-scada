@@ -580,20 +580,20 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .font_weight(FontWeight::SEMIBOLD)
         .child(header_cell("ID", None, Some(ID), cx))
         .child(header_cell(
-            "CREATED",
+            "Created",
             Some(SortKey::Created),
             Some(CREATED),
             cx,
         ))
-        .child(header_cell("LABEL", Some(SortKey::Label), None, cx))
+        .child(header_cell("Label", Some(SortKey::Label), None, cx))
         .child(header_cell(
-            "TRIGGER",
+            "Trigger",
             Some(SortKey::Trigger),
             Some(TRIGGER),
             cx,
         ))
-        .child(header_cell("ROWS", None, Some(ROWS), cx))
-        .child(header_cell("SIZE", Some(SortKey::Size), Some(SIZE), cx))
+        .child(header_cell("Rows", None, Some(ROWS), cx))
+        .child(header_cell("Size", Some(SortKey::Size), Some(SIZE), cx))
         .child(div().w(px(ACTIONS)).flex_none());
 
     let list = keyboard_list(
@@ -732,7 +732,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child("DIFF"),
+                .child("Differences"),
         )
         .child(kbd("F", cx))
         .child(end(from, "From"))
@@ -885,7 +885,7 @@ fn snapshot_row(
                                 .child(snapshot.title()),
                         )
                         .when(look.from == Some(id), |this| {
-                            this.child(pill("FROM", theme.accent))
+                            this.child(pill("From", theme.accent))
                         })
                         .when(look.to == Some(id), |this| {
                             this.child(pill("TO", theme.accent))
@@ -902,7 +902,7 @@ fn snapshot_row(
                 }),
         )
         .child(div().w(px(TRIGGER)).flex_none().flex().child(pill(
-            snapshot.trigger.to_uppercase(),
+            crate::console::views::capitalized(&snapshot.trigger),
             trigger_color(&snapshot.trigger, theme),
         )))
         .child(mono(

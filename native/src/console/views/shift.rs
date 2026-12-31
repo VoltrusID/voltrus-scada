@@ -929,16 +929,16 @@ fn handover_card(
                 ),
         )
         .child(note(
-            "WHAT HAPPENED",
+            "What happened",
             theme.fg_dim,
             &entry.what_happened,
             theme,
         ))
         .when(!entry.whats_pending.is_empty(), |this| {
-            this.child(note("PENDING", theme.warning, &entry.whats_pending, theme))
+            this.child(note("Pending", theme.warning, &entry.whats_pending, theme))
         })
         .when(!entry.what_to_watch.is_empty(), |this| {
-            this.child(note("WATCH OUT", theme.danger, &entry.what_to_watch, theme))
+            this.child(note("Watch out", theme.danger, &entry.what_to_watch, theme))
         })
         .into_any_element()
 }
@@ -1098,7 +1098,10 @@ fn report_view(
                 alarm.message.clone()
             };
             report_line(
-                Some(pill(alarm.severity.to_uppercase(), color).into_any_element()),
+                Some(
+                    pill(crate::console::views::capitalized(&alarm.severity), color)
+                        .into_any_element(),
+                ),
                 text(what),
                 local_time(alarm.triggered_at, &zone),
                 &theme,
@@ -1154,7 +1157,7 @@ fn report_view(
             report_line(
                 Some(
                     pill(
-                        event.severity.to_uppercase(),
+                        crate::console::views::capitalized(&event.severity),
                         severity_color(&event.severity, &theme),
                     )
                     .into_any_element(),

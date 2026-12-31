@@ -447,13 +447,13 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     );
     let nav = console.list(LIST, cx);
     let (cursor, focused, scroll) = (nav.cursor, nav.focus.is_focused(window), nav.scroll.clone());
-    let mut columns = vec![("NAME", None), ("KEY", Some(KEY)), ("ROLE", Some(ROLE))];
+    let mut columns = vec![("Name", None), ("Key", Some(KEY)), ("Role", Some(ROLE))];
     if wide {
-        columns.push(("CREATED", Some(CREATED)));
+        columns.push(("Created", Some(CREATED)));
     }
     columns.extend([
-        ("LAST USED", Some(USED)),
-        ("EXPIRES", Some(EXPIRES)),
+        ("Last used", Some(USED)),
+        ("Expires", Some(EXPIRES)),
         ("", Some(ACTIONS)),
     ]);
 

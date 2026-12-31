@@ -670,13 +670,13 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             false,
             cx,
         ))
-        .child(header_cell("NAME", Some(SortKey::Name), None, false, cx))
+        .child(header_cell("Name", Some(SortKey::Name), None, false, cx))
         .when(columns.key, |this| {
-            this.child(header_cell("KEY", Some(SortKey::Key), Some(KEY), false, cx))
+            this.child(header_cell("Key", Some(SortKey::Key), Some(KEY), false, cx))
         })
         .when(columns.unit, |this| {
             this.child(header_cell(
-                "UNIT",
+                "Unit",
                 Some(SortKey::Unit),
                 Some(UNIT),
                 false,
@@ -684,14 +684,14 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             ))
         })
         .when(columns.range, |this| {
-            this.child(header_cell("RANGE", None, Some(RANGE), true, cx))
+            this.child(header_cell("Range", None, Some(RANGE), true, cx))
         })
         .when(columns.limits, |this| {
-            this.child(header_cell("WARN", None, Some(LIMIT), true, cx))
-                .child(header_cell("CRIT", None, Some(LIMIT), true, cx))
+            this.child(header_cell("Warn", None, Some(LIMIT), true, cx))
+                .child(header_cell("Crit", None, Some(LIMIT), true, cx))
         })
         .child(header_cell(
-            "SOURCE",
+            "Source",
             Some(SortKey::Source),
             Some(SOURCE),
             false,
@@ -699,7 +699,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         ))
         .when(columns.chart, |this| {
             this.child(header_cell(
-                "CHART",
+                "Chart",
                 Some(SortKey::Chart),
                 Some(CHART),
                 false,
@@ -707,7 +707,7 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             ))
         })
         .when(columns.hotkey, |this| {
-            this.child(header_cell("HOTKEY", None, Some(HOTKEY), false, cx))
+            this.child(header_cell("Hotkey", None, Some(HOTKEY), false, cx))
         })
         .child(div().w(px(ACTIONS)).flex_none());
 

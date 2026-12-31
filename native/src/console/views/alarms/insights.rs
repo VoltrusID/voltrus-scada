@@ -525,9 +525,9 @@ pub(super) fn audit(
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(div().w(px(96.0)).flex_none().child("WHEN"))
-        .child(div().w(px(112.0)).flex_none().child("ACTION"))
-        .child(div().flex_1().min_w_0().child("ALARM"))
+        .child(div().w(px(96.0)).flex_none().child("When"))
+        .child(div().w(px(112.0)).flex_none().child("Action"))
+        .child(div().flex_1().min_w_0().child("Alarm"))
         .child(div().w(px(140.0)).flex_none().child("BY"));
 
     let rows = uniform_list(
@@ -630,12 +630,10 @@ fn audit_row(
                         .child(format!("{} ago", age(now - entry.created_at))),
                 ),
         )
-        .child(
-            div()
-                .w(px(112.0))
-                .flex_none()
-                .child(pill(entry.action.to_uppercase(), color)),
-        )
+        .child(div().w(px(112.0)).flex_none().child(pill(
+            crate::console::views::capitalized(&entry.action),
+            color,
+        )))
         .child(
             div()
                 .flex()

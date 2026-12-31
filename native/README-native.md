@@ -8,7 +8,8 @@ beyond a user account.
 The look and controls come from `vt-ui`, the Voltrus design system shared
 with Voltrus Tools (in the `voltrus-explorers` repository): colour tokens
 from the bundled Voltrus dark and light themes, one spacing and type scale,
-JetBrains Mono for values.
+Plus Jakarta Sans for text and figures, JetBrains Mono for addresses and
+raw data.
 
 ## What it does
 
@@ -25,11 +26,15 @@ JetBrains Mono for values.
   console signs in to the station by itself and keeps doing so.
 - **Top navbar**, in the window's title bar row (right of the macOS traffic
   lights, and the window's drag area; on Windows and Linux it also carries
-  minimize, maximize and close at its right end): the Voltrus logo, "Voltrus
-  SCADA" and the server's address; the Overview, Tags, Alarms and Trends tabs (⌘1–⌘4,
-  shown in each tab's tooltip; Alarms carries the count still to
-  acknowledge); then the light/dark switch, who is signed in with their role,
-  and Sign out. Pages span the full width below it.
+  minimize, maximize and close at its right end): the Voltrus logo and
+  "Voltrus SCADA"; Overview, Screens, Alarms (with the count still to
+  acknowledge), Trends, Tags and More; then search, notifications, settings,
+  the alarm sound, the light/dark switch, who is signed in (the tooltip has
+  their role and the server's address) and Sign out.
+- **Screens bar**, under it on the Screens pages: the site's screens as tabs
+  (those that do not fit go under "N more"; the open one keeps its tab), the
+  switch between a screen's cards and its drawing, and the page's controls.
+  A drawing is fitted by what is on it, not by the empty stage around it.
 - **Overview**: tag count, tags that need attention, alarms to acknowledge and
   live updates per second; the worst tags and the open alarms (with
   Acknowledge); a tile per tag with its value, status and a 15-minute

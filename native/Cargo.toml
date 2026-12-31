@@ -15,7 +15,7 @@ path = "src/main.rs"
 gpui = "0.2.2"
 # The Voltrus design system, shared with Voltrus Tools (GPL-3.0-or-later,
 # compatible with this crate's AGPL-3.0-or-later).
-vt-ui = { git = "https://github.com/VoltrusID/voltrus-explorers", rev = "31e9c1e109e8ec0361a1df2d8ae80d34fff07978" }
+vt-ui = { git = "https://github.com/VoltrusID/voltrus-explorers", rev = "c606ff2e26e7ed92b7d880e25e6671541d86c6f3" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 # TLS trusts the operating system's certificate store and the bundled
 # webpki roots, plus an optional `ca_file` from the console's config

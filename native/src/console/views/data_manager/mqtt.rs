@@ -806,7 +806,7 @@ fn stat(label: &'static str, value: String, theme: &Theme) -> Div {
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child(label.to_uppercase()),
+                .child(crate::console::views::capitalized(label)),
         )
         .child(
             div()
@@ -1424,7 +1424,7 @@ fn topics_tab(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                         .child(format!("{} messages", info.message_count))
                         .child(format!("updated {} ago", age(now - info.last_update)))
                         .when(info.retain, |this| {
-                            this.child(pill("RETAIN", theme.warning))
+                            this.child(pill("Retained", theme.warning))
                         }),
                 )
                 .child(ops_kit::labelled(
@@ -1456,7 +1456,7 @@ fn topics_tab(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                                         .text_color(theme.fg_dim)
                                         .child(local_time(message.timestamp, &console.zone))
                                         .when(message.retain, |this| {
-                                            this.child(pill("RETAIN", theme.warning))
+                                            this.child(pill("Retained", theme.warning))
                                         }),
                                 )
                                 .child(payload_block(&message.payload, &theme))
@@ -1611,7 +1611,7 @@ fn messages_tab(
                                                 .child(message.payload.replace('\n', " ")),
                                         )
                                         .when(message.retain, |this| {
-                                            this.child(pill("RETAIN", theme.warning))
+                                            this.child(pill("Retained", theme.warning))
                                         })
                                         .into_any_element(),
                                     None => tail_row(ROW),
@@ -1654,7 +1654,7 @@ fn messages_tab(
                     .text_color(theme.fg_muted)
                     .child(local_time(message.timestamp, &zone))
                     .when(message.retain, |this| {
-                        this.child(pill("RETAIN", theme.warning))
+                        this.child(pill("Retained", theme.warning))
                     }),
             )
             .child(payload_block(&message.payload, &theme))

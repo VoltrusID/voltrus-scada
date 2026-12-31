@@ -10,6 +10,7 @@ mod insights;
 mod list;
 mod sound;
 
+pub(crate) use dialogs::alarm_action;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

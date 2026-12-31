@@ -57,6 +57,9 @@ pub enum Placement {
     Tab,
     /// An item of the More menu at the end of the tabs.
     More,
+    /// Neither: the Screens tab opens it, as the screens' other view
+    /// (see [`PageSpec::target`]).
+    Screens,
 }
 
 /// Draws a page. Runs inside the page's cached view: it redraws when the
@@ -91,6 +94,31 @@ pub struct PageSpec {
     pub side_panel: fn(&Console) -> Pixels,
 }
 
+impl PageSpec {
+    /// The name on the navbar. The dashboard and the mimic are two views of
+    /// the same screens, under one tab.
+    pub fn nav_title(&self) -> &'static str {
+        match self.page {
+            Page::Dashboard => "Screens",
+            _ => self.title,
+        }
+    }
+
+    /// Whether the navbar shows this tab as the open one on `page`.
+    pub fn lit(&self, page: Page) -> bool {
+        self.page == page || (self.page == Page::Dashboard && page == Page::Mimic)
+    }
+
+    /// The page the tab opens: the Screens tab goes to the view last used.
+    pub fn target(&self, console: &Console) -> Page {
+        if self.page == Page::Dashboard {
+            console.screens_view
+        } else {
+            self.page
+        }
+    }
+}
+
 fn no_panel(_: &Console) -> Pixels {
     px(0.0)
 }
@@ -113,21 +141,6 @@ pub static PAGES: &[PageSpec] = &[
         side_panel: no_panel,
     },
     PageSpec {
-        page: Page::Manuals,
-        id: "manuals",
-        title: "From manuals",
-        icon: Icon::File,
-        digit: None,
-        role: Role::Admin,
-        placement: Placement::More,
-        render: views::manuals::render,
-        badge: None,
-        on_show: Some(views::manuals::on_show),
-        on_reply: Some(views::manuals::on_reply),
-        search: None,
-        side_panel: no_panel,
-    },
-    PageSpec {
         page: Page::Overview,
         id: "overview",
         title: "Overview",
@@ -143,19 +156,34 @@ pub static PAGES: &[PageSpec] = &[
         side_panel: no_panel,
     },
     PageSpec {
-        page: Page::Tags,
-        id: "tags",
-        title: "Tags",
-        icon: Icon::Table,
-        digit: Some(2),
+        page: Page::Dashboard,
+        id: "dashboard",
+        title: "Dashboard",
+        icon: Icon::Columns,
+        digit: Some(6),
         role: Role::Any,
         placement: Placement::Tab,
-        render: views::tags::render,
+        render: views::dashboard::render,
         badge: None,
-        on_show: Some(views::tags::on_show),
-        on_reply: Some(views::tags::on_reply),
-        search: Some(views::tags::search),
-        side_panel: views::tags::side_panel,
+        on_show: Some(views::dashboard::on_show),
+        on_reply: Some(views::dashboard::on_reply),
+        search: None,
+        side_panel: no_panel,
+    },
+    PageSpec {
+        page: Page::Mimic,
+        id: "mimic",
+        title: "Mimic",
+        icon: Icon::Factory,
+        digit: Some(7),
+        role: Role::Any,
+        placement: Placement::Screens,
+        render: views::mimic::render,
+        badge: None,
+        on_show: Some(views::mimic::on_show),
+        on_reply: Some(views::mimic::on_reply),
+        search: None,
+        side_panel: views::mimic::side_panel,
     },
     PageSpec {
         page: Page::Alarms,
@@ -188,34 +216,19 @@ pub static PAGES: &[PageSpec] = &[
         side_panel: views::trends::side_panel,
     },
     PageSpec {
-        page: Page::Performance,
-        id: "performance",
-        title: "Performance",
-        icon: Icon::Activity,
-        digit: Some(9),
+        page: Page::Tags,
+        id: "tags",
+        title: "Tags",
+        icon: Icon::Table,
+        digit: Some(2),
         role: Role::Any,
-        placement: Placement::More,
-        render: views::performance::render,
+        placement: Placement::Tab,
+        render: views::tags::render,
         badge: None,
-        on_show: None,
-        on_reply: None,
-        search: None,
-        side_panel: no_panel,
-    },
-    PageSpec {
-        page: Page::DataManager,
-        id: "data",
-        title: "Data Manager",
-        icon: Icon::Database,
-        digit: None,
-        role: Role::Any,
-        placement: Placement::More,
-        render: views::data_manager::render,
-        badge: None,
-        on_show: Some(views::data_manager::on_show),
-        on_reply: Some(views::data_manager::on_reply),
-        search: Some(views::data_manager::search),
-        side_panel: no_panel,
+        on_show: Some(views::tags::on_show),
+        on_reply: Some(views::tags::on_reply),
+        search: Some(views::tags::search),
+        side_panel: views::tags::side_panel,
     },
     PageSpec {
         page: Page::TagTree,
@@ -224,13 +237,28 @@ pub static PAGES: &[PageSpec] = &[
         icon: Icon::Network,
         digit: Some(5),
         role: Role::Any,
-        placement: Placement::Tab,
+        placement: Placement::More,
         render: views::tag_tree::render,
         badge: None,
         on_show: Some(views::tag_tree::on_show),
         on_reply: Some(views::tag_tree::on_reply),
         search: Some(views::tag_tree::search),
         side_panel: views::tag_tree::side_panel,
+    },
+    PageSpec {
+        page: Page::Shift,
+        id: "shift",
+        title: "Shift handover",
+        icon: Icon::Clock,
+        digit: None,
+        role: Role::Operate,
+        placement: Placement::More,
+        render: views::shift::render,
+        badge: None,
+        on_show: Some(views::shift::on_show),
+        on_reply: Some(views::shift::on_reply),
+        search: Some(views::shift::search),
+        side_panel: no_panel,
     },
     PageSpec {
         page: Page::Commands,
@@ -248,18 +276,18 @@ pub static PAGES: &[PageSpec] = &[
         side_panel: views::commands::side_panel,
     },
     PageSpec {
-        page: Page::Shift,
-        id: "shift",
-        title: "Shift handover",
-        icon: Icon::Clock,
+        page: Page::DataManager,
+        id: "data",
+        title: "Data Manager",
+        icon: Icon::Database,
         digit: None,
-        role: Role::Operate,
+        role: Role::Any,
         placement: Placement::More,
-        render: views::shift::render,
+        render: views::data_manager::render,
         badge: None,
-        on_show: Some(views::shift::on_show),
-        on_reply: Some(views::shift::on_reply),
-        search: Some(views::shift::search),
+        on_show: Some(views::data_manager::on_show),
+        on_reply: Some(views::data_manager::on_reply),
+        search: Some(views::data_manager::search),
         side_panel: no_panel,
     },
     PageSpec {
@@ -278,34 +306,34 @@ pub static PAGES: &[PageSpec] = &[
         side_panel: views::audit::side_panel,
     },
     PageSpec {
-        page: Page::Dashboard,
-        id: "dashboard",
-        title: "Dashboard",
-        icon: Icon::Columns,
-        digit: Some(6),
-        role: Role::Any,
-        placement: Placement::Tab,
-        render: views::dashboard::render,
+        page: Page::Manuals,
+        id: "manuals",
+        title: "From manuals",
+        icon: Icon::File,
+        digit: None,
+        role: Role::Admin,
+        placement: Placement::More,
+        render: views::manuals::render,
         badge: None,
-        on_show: Some(views::dashboard::on_show),
-        on_reply: Some(views::dashboard::on_reply),
+        on_show: Some(views::manuals::on_show),
+        on_reply: Some(views::manuals::on_reply),
         search: None,
         side_panel: no_panel,
     },
     PageSpec {
-        page: Page::Mimic,
-        id: "mimic",
-        title: "Mimic",
-        icon: Icon::Factory,
-        digit: Some(7),
+        page: Page::Performance,
+        id: "performance",
+        title: "Performance",
+        icon: Icon::Activity,
+        digit: Some(9),
         role: Role::Any,
-        placement: Placement::Tab,
-        render: views::mimic::render,
+        placement: Placement::More,
+        render: views::performance::render,
         badge: None,
-        on_show: Some(views::mimic::on_show),
-        on_reply: Some(views::mimic::on_reply),
+        on_show: None,
+        on_reply: None,
         search: None,
-        side_panel: views::mimic::side_panel,
+        side_panel: no_panel,
     },
 ];
 
@@ -388,7 +416,7 @@ mod tests {
         assert_eq!(Page::parse("nowhere"), None);
         assert_eq!(
             ids(),
-            "project|manuals|overview|tags|alarms|trends|performance|data|tagtree|commands|shift|audit|dashboard|mimic"
+            "project|overview|dashboard|mimic|alarms|trends|tags|tagtree|shift|commands|data|audit|manuals|performance"
         );
     }
 

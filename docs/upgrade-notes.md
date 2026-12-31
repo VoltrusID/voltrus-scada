@@ -4,6 +4,31 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.81.0
+
+Nothing to do for the server. The native operator console gets the look the
+web client got in v0.80.0. Preferences, shortcuts and saved layouts are kept.
+What operators will notice:
+
+- **Two bars at the top.** Overview, Screens, Alarms, Trends, Tags and More;
+  under Screens a second bar with the site's screens. Dashboard and Mimic are
+  now the Cards and Drawing views of the same screen (⌘6 and ⌘7 as before).
+  Tag tree and the performance HUD moved to More and the command palette.
+- **The server's address** is in the status bar and the tooltip of the
+  signed-in user, no longer beside the logo.
+- **Drawings are larger.** They are fitted by what is on them, and the alarm
+  strip is one line on windows lower than 1200 px.
+- **Gauges, bars, lights and the LED display are redrawn** at the same size and
+  with the same settings, as in the web client. A tag without limits is no
+  longer drawn in red, low limits are shown, a stopped pump's light is hollow,
+  and the LED display shows the right digits.
+- **On/off tags read as a state** (Running, Closed, Tripped) on cards, in Trends
+  and on the Overview.
+- **Trends gives every tag its own lane** with its limits, and shows the values
+  under the pointer.
+- `--screen` works with `--page mimic` without `--edit`, and
+  `VOLTRUS_NATIVE_BACKGROUND=1` opens the console behind other windows.
+
 ## v0.80.1
 
 Nothing to do. On windows lower than 1200 px (laptops and full HD monitors)

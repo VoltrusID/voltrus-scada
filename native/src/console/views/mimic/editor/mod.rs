@@ -571,6 +571,14 @@ fn launch_screen(console: &mut Console) {
     }
 }
 
+/// Whether `--screen` still has to be shown: keys and `--overlay` wait for
+/// it.
+pub(super) fn screen_wanted(console: &Console) -> bool {
+    console
+        .state_ref::<Launch>()
+        .is_some_and(|launch| launch.screen.is_some())
+}
+
 /// Enter the edit mode asked for, once the active screen's mimic is in
 /// (called by the viewer's render; the entering itself runs after it).
 pub(super) fn launch_ready(console: &mut Console, window: &mut Window, cx: &mut Context<Console>) {
@@ -580,13 +588,19 @@ pub(super) fn launch_ready(console: &mut Console, window: &mut Window, cx: &mut 
     let wanted = console
         .state_ref::<Launch>()
         .is_some_and(|launch| launch.edit);
-    if !wanted || console.page != Page::Mimic || console.phase != Phase::Console {
+    if console.page != Page::Mimic || console.phase != Phase::Console {
         return;
     }
-    if console
+    let listed = console
+        .state_ref::<Screens>()
+        .is_some_and(|screens| screens.listed);
+    let screen = console
         .state_ref::<Launch>()
-        .is_some_and(|launch| launch.screen.is_some())
-    {
+        .is_some_and(|launch| launch.screen.is_some());
+    if !wanted && !(screen && listed) {
+        return;
+    }
+    if screen {
         // No REST from render: switch (and fetch) after this frame.
         cx.defer_in(window, |console, _, cx| {
             launch_screen(console);
@@ -2569,6 +2583,7 @@ pub(super) fn render(
     let inspector_view = editor.inspector_view.clone();
 
     let frame = Frame {
+        content: voltrus_scada_native::mimic::STAGE,
         camera,
         items,
         wires,
@@ -2937,7 +2952,7 @@ fn toolbar(
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.accent)
-                .child("DESIGNER"),
+                .child("Designer"),
         )
         .child(
             div()

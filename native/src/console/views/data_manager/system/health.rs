@@ -371,7 +371,10 @@ pub(super) fn render(
                                             .child(issue.description.clone()),
                                     ),
                             )
-                            .child(pill(issue.severity.id().to_uppercase(), color))
+                            .child(pill(
+                                crate::console::views::capitalized(issue.severity.id()),
+                                color,
+                            ))
                             .child(
                                 div()
                                     .font_family(MONO)

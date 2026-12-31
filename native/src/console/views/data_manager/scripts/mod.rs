@@ -1042,8 +1042,8 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .border_color(theme.border)
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(header_cell("NAME", SortKey::Name, None, cx))
-        .child(header_cell("UPDATED", SortKey::Updated, Some(UPDATED), cx))
+        .child(header_cell("Name", SortKey::Name, None, cx))
+        .child(header_cell("Updated", SortKey::Updated, Some(UPDATED), cx))
         .child(header_cell("ON", SortKey::State, Some(STATE), cx));
 
     let list = keyboard_list(
@@ -1277,7 +1277,7 @@ fn script_row(
                     this.child(div().flex_none().text_color(theme.warning).child("●"))
                 })
                 .when(script.syntax_error.is_some(), |this| {
-                    this.child(pill("ERROR", theme.danger))
+                    this.child(pill("Error", theme.danger))
                 }),
         )
         .child(
@@ -1706,7 +1706,7 @@ fn test_panel(console: &mut Console, id: i64, theme: &Theme) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .child(caption("RESULT", theme))
+                .child(caption("Result", theme))
                 .child(div().flex().flex_col().flex_1().min_h_0().child(result)),
         )
         .into_any_element()
@@ -1775,10 +1775,10 @@ fn history_panel(
         .text_size(FONT_CAPTION)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.fg_dim)
-        .child(cell("TIME", Some(TIME)))
-        .child(cell("STATUS", Some(STATUS)))
-        .child(cell("DURATION", Some(DURATION)))
-        .child(cell("TRIGGER", None));
+        .child(cell("Time", Some(TIME)))
+        .child(cell("Status", Some(STATUS)))
+        .child(cell("Duration", Some(DURATION)))
+        .child(cell("Trigger", None));
 
     let detail = list
         .iter()
@@ -1817,7 +1817,7 @@ fn history_panel(
                     .text_size(FONT_SMALL)
                     .text_color(theme.fg_muted)
                     .child(pill(
-                        execution.status.to_uppercase(),
+                        crate::console::views::capitalized(&execution.status),
                         outcome_color(&execution.status, &theme),
                     ))
                     .child(format!(
@@ -1833,7 +1833,7 @@ fn history_panel(
             );
             if let Some(error) = execution.error_message.clone() {
                 parts.push(
-                    caption("ERROR", &theme)
+                    caption("Error", &theme)
                         .text_color(theme.danger)
                         .into_any_element(),
                 );
@@ -1845,7 +1845,7 @@ fn history_panel(
                 ));
             }
             if let Some(output) = execution.output.clone() {
-                parts.push(caption("OUTPUT", &theme).into_any_element());
+                parts.push(caption("Output", &theme).into_any_element());
                 parts.push(mono_block(
                     format!("eng-run-output-{}", execution.id),
                     output,
@@ -1950,7 +1950,7 @@ fn execution_row(
                 .child(local_time(execution.created_at, zone)),
         )
         .child(div().w(px(STATUS)).flex_none().child(pill(
-            execution.status.to_uppercase(),
+            crate::console::views::capitalized(&execution.status),
             outcome_color(&execution.status, theme),
         )))
         .child(

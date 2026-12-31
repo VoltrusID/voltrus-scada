@@ -34,7 +34,7 @@ fi
 licenses="$app/Contents/Resources/Licenses"
 mkdir -p "$licenses"
 cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD-PARTY-LICENSES.md" "$licenses/"
-cp "$notices/OFL-JetBrainsMono.txt" \
+cp "$notices/OFL-JetBrainsMono.txt" "$notices/OFL-PlusJakartaSans.txt" \
   "$notices/LICENSE-lucide.txt" \
   "$notices/NOTICE-voltrus-tools.md" \
   "$notices/gpui-LICENSE-APACHE.txt" \

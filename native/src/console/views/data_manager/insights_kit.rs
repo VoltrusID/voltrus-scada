@@ -186,7 +186,7 @@ pub(crate) fn figure(label: &'static str, value: String, color: Hsla, theme: &Th
                 .text_size(FONT_CAPTION)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.fg_dim)
-                .child(label.to_uppercase()),
+                .child(crate::console::views::capitalized(label)),
         )
         .child(
             div()
