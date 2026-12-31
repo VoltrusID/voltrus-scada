@@ -305,6 +305,13 @@ async fn handle_reset_admin_password(args: &[String]) -> bool {
                 eprintln!("Error: {e}");
                 std::process::exit(1);
             }
+            // Whoever runs this holds the server: a lost phone must not keep
+            // the last admin out.
+            match storage.remove_two_step("admin").await {
+                Ok(true) => println!("Two-step sign-in of admin is off now."),
+                Ok(false) => {}
+                Err(e) => eprintln!("Could not turn off two-step sign-in: {e}"),
+            }
             // The first-start password file is stale now.
             crate::storage::remove_initial_admin_password(&db_path);
             println!("Admin password reset successfully.");

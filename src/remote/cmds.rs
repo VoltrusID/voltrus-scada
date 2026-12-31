@@ -137,7 +137,17 @@ pub async fn login(g: &Global, a: LoginArgs) -> CliResult<i32> {
             prompt::ask_secret(&format!("Password for {user}: "))?
         };
         let mut c = Client::with(http, server.clone(), Credential::None);
-        let answer = c.sign_in(&user, &password).await?;
+        let mut answer = c.sign_in(&user, &password, None).await?;
+        if super::client::asks_for_code(&answer) {
+            if !prompt::stdin_is_terminal() {
+                return Err(CliError::new(
+                    exit::AUTH,
+                    "this account signs in with a code from a phone too: use an API key for scripts",
+                ));
+            }
+            let code = prompt::ask("Code from your authenticator app: ")?;
+            answer = c.sign_in(&user, &password, Some(code.trim())).await?;
+        }
         if answer.get("must_change_password").and_then(Value::as_bool) == Some(true) {
             if a.password_stdin || !prompt::stdin_is_terminal() {
                 return Err(CliError::new(
@@ -163,9 +173,11 @@ pub async fn login(g: &Global, a: LoginArgs) -> CliResult<i32> {
                 .await?;
             let (acc, rf) = super::client::session_cookies(&resp);
             super::client::check(resp).await?;
-            // Sign in again with the new password for a clean session.
+            // Sign in again with the new password for a clean session. With
+            // two-step sign-in that would take a second code: this session
+            // outlives the change, so it is kept.
             let _ = (acc, rf);
-            c.sign_in(&user, &new1).await?;
+            c.sign_in(&user, &new1, None).await?;
         }
         let Credential::Session { access, refresh } = c.credential().clone() else {
             return Err(CliError::new(exit::ERROR, "the server opened no session"));

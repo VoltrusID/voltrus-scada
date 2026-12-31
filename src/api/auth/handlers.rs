@@ -279,6 +279,72 @@ async fn check_password_and_login(
         );
     }
 
+    // Two-step sign-in: the password alone opens nothing. Its attempt is
+    // taken back without clearing the count, so knowing the password gives no
+    // fresh budget; wrong codes have a limit of their own.
+    if !user.disabled && !shared {
+        match second_step(&state, &user, body.code.as_deref()).await {
+            Ok(SecondStep::Passed(details)) => {
+                if let Some(details) = details {
+                    tracing::warn!("{details}");
+                    log_code_event(
+                        &state,
+                        "login_recovery_code",
+                        client_ip,
+                        &user_agent,
+                        &user,
+                        details,
+                    )
+                    .await;
+                }
+            }
+            Ok(SecondStep::Refused {
+                status,
+                error,
+                event,
+            }) => {
+                if let Some(attempt) = attempt {
+                    let _ = state.storage.cancel_login_attempt(attempt).await;
+                }
+                if let Some(details) = event {
+                    log_code_event(
+                        &state,
+                        "login_failed",
+                        client_ip,
+                        &user_agent,
+                        &user,
+                        details.into(),
+                    )
+                    .await;
+                    state
+                        .intrusion_detector
+                        .record_failed_login(&state, client_ip, Some(&user.username))
+                        .await;
+                }
+                return (
+                    status,
+                    json!({"error": error, "two_step_required": true}),
+                    jar,
+                );
+            }
+            // Unknown is not off: no session without an answer.
+            Err(e) => {
+                tracing::error!(
+                    "Could not check two-step sign-in of {}: {e:#}",
+                    user.username
+                );
+                if let Some(attempt) = attempt {
+                    let _ = state.storage.cancel_login_attempt(attempt).await;
+                }
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"error": "Sign-in could not be checked. Try again."}),
+                    jar,
+                );
+            }
+        }
+    }
+
     // The password was right: take the attempt back and clear this
     // address's count (a disabled account too, its password is not guessed).
     if let Some(attempt) = attempt {
@@ -355,6 +421,81 @@ async fn check_password_and_login(
         }),
         jar,
     )
+}
+
+enum SecondStep {
+    /// Off, or the code was right; with a note for the log when a recovery
+    /// code was spent.
+    Passed(Option<String>),
+    Refused {
+        status: StatusCode,
+        error: &'static str,
+        /// For the security log; none for the first ask.
+        event: Option<&'static str>,
+    },
+}
+
+async fn second_step(
+    state: &AppState,
+    user: &User,
+    code: Option<&str>,
+) -> anyhow::Result<SecondStep> {
+    use crate::storage::CodeCheck;
+    let Some(code) = code.map(str::trim).filter(|code| !code.is_empty()) else {
+        let on = state.storage.two_step_status(&user.username).await?.enabled;
+        return Ok(if on {
+            SecondStep::Refused {
+                status: StatusCode::UNAUTHORIZED,
+                error: "Enter the code of your authenticator app",
+                event: None,
+            }
+        } else {
+            SecondStep::Passed(None)
+        });
+    };
+    let now = crate::timeutil::now_secs();
+    let outcome = state
+        .storage
+        .check_two_step(&user.username, &state.auth_secret, code, now)
+        .await?;
+    Ok(match outcome {
+        None | Some(CodeCheck::Right) => SecondStep::Passed(None),
+        Some(CodeCheck::Recovery { left }) => SecondStep::Passed(Some(format!(
+            "{} signed in with a recovery code ({left} left)",
+            user.username
+        ))),
+        Some(CodeCheck::Wrong) => SecondStep::Refused {
+            status: StatusCode::UNAUTHORIZED,
+            error: "That code is not right",
+            event: Some("Right password, wrong two-step code"),
+        },
+        Some(CodeCheck::Locked) => SecondStep::Refused {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            error: super::two_step::LOCKED,
+            event: Some("Right password, two-step codes locked after too many wrong ones"),
+        },
+    })
+}
+
+async fn log_code_event(
+    state: &AppState,
+    event_type: &str,
+    client_ip: &str,
+    user_agent: &Option<String>,
+    user: &User,
+    details: String,
+) {
+    let _ = state
+        .storage
+        .insert_security_event(&crate::models::CreateSecurityEvent {
+            event_type: event_type.into(),
+            severity: "warning".into(),
+            source_ip: Some(client_ip.to_string()),
+            user_agent: user_agent.clone(),
+            username: Some(user.username.clone()),
+            details: Some(details),
+        })
+        .await;
 }
 
 /// Open a login session for an authenticated user: a signed access token and a

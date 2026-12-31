@@ -78,6 +78,31 @@
       "windows": "Um es zu lesen, starten Sie den Editor (Notepad) als Administrator, wählen Sie Datei > Öffnen und fügen Sie diesen Pfad ein:",
       "macos": "Es steht in dieser Datei auf diesem Computer:",
       "dataFolder": "Es steht in der Datei {{file}} im selben Ordner wie die Datenbank des Servers."
+    },
+    "twoStep": {
+      "title": "Anmeldung in zwei Schritten",
+      "code": "Code",
+      "codeHint": "Öffnen Sie Ihre Authenticator-App und geben Sie den 6-stelligen Code ein. Ein Wiederherstellungscode geht auch.",
+      "codePlaceholder": "123456",
+      "back": "Anderes Konto verwenden",
+      "offDesc": "Zusätzlich zum Passwort fragt die Anmeldung nach einem Code aus einer App auf Ihrem Telefon. Ein gestohlenes Passwort allein genügt dann nicht.",
+      "onDesc": "Ein. Die Anmeldung fragt nach einem Code Ihrer Authenticator-App. Verbleibende Wiederherstellungscodes: {{count}}.",
+      "password": "Ihr Passwort",
+      "turnOn": "Einschalten",
+      "turnOff": "Ausschalten",
+      "scan": "Scannen Sie dies mit einer Authenticator-App (Google Authenticator, Microsoft Authenticator, 1Password oder einer anderen).",
+      "manual": "Scannen geht nicht? Geben Sie diesen Schlüssel in die App ein:",
+      "confirmDesc": "Geben Sie dann den Code ein, den die App zeigt.",
+      "confirm": "Bestätigen",
+      "recovery": "Bewahren Sie diese Wiederherstellungscodes sicher auf, nicht auf dem Telefon. Jeder lässt Sie einmal hinein, wenn Sie es nicht haben. Sie werden nur jetzt gezeigt.",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "saved": "Ich habe sie gespeichert",
+      "offNeeds": "Zum Ausschalten geben Sie Ihr Passwort und einen Code ein.",
+      "failed": "Das hat nicht geklappt. Versuchen Sie es noch einmal.",
+      "reset": "Anmeldung in zwei Schritten ausschalten",
+      "resetConfirm": "Anmeldung in zwei Schritten für {{name}} ausschalten? Nur, wenn Telefon und Wiederherstellungscodes verloren sind. Danach genügt das Passwort, und alle Sitzungen enden.",
+      "qr": "QR-Code für die Authenticator-App"
     }
   },
   "nav": {

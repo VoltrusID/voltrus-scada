@@ -45,7 +45,28 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0003_alarm_list_indexes",
         apply: add_alarm_list_indexes,
     },
+    Migration {
+        name: "0004_user_second_factor",
+        apply: add_user_second_factor,
+    },
 ];
+
+/// Two-step sign-in (`storage::second_factor`): one row per account that has
+/// it on, or has begun to turn it on (`confirmed` 0).
+fn add_user_second_factor(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS user_second_factor (
+             username TEXT PRIMARY KEY,
+             secret TEXT NOT NULL,
+             confirmed INTEGER NOT NULL DEFAULT 0,
+             last_step INTEGER NOT NULL DEFAULT 0,
+             recovery TEXT NOT NULL DEFAULT '[]',
+             wrong INTEGER NOT NULL DEFAULT 0,
+             window_start INTEGER NOT NULL DEFAULT 0,
+             locked_until INTEGER NOT NULL DEFAULT 0
+         );",
+    )
+}
 
 /// One small index per alarm list, newest first, holding only that list's rows.
 /// Without them the open, shelved and acknowledged alarms are found by reading

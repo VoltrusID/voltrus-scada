@@ -66,6 +66,7 @@ mod system;
 mod tag_tree;
 #[cfg(feature = "modbus")]
 mod traffic;
+mod two_step;
 mod ui_preferences;
 mod users;
 mod vertical_templates;

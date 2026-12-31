@@ -51,6 +51,8 @@ pub fn schema_state() -> SchemaState {
     schema::state()
 }
 mod scripts_storage;
+mod second_factor;
+pub use second_factor::{CodeCheck, MAX_WRONG_CODES, TwoStepStatus};
 mod security_events;
 mod security_extras;
 mod settings_audit;

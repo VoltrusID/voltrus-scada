@@ -3,6 +3,7 @@ mod handlers;
 mod providers;
 mod session;
 mod token;
+mod two_step;
 mod users;
 
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub use handlers::*;
 pub use providers::*;
 pub use session::*;
 pub use token::*;
+pub use two_step::*;
 pub use users::*;
 
 use crate::models::*;

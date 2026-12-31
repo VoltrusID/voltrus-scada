@@ -683,18 +683,7 @@ pub(crate) async fn serve(
             );
             secret.clone()
         }
-        None => {
-            use rand::Rng;
-            let secret: String = rand::rng()
-                .sample_iter(&rand::distr::Alphanumeric)
-                .take(32)
-                .map(char::from)
-                .collect();
-            tracing::warn!(
-                "auth_secret not set in config — generated a random secret. Set auth_secret in config.yaml for persistent sessions."
-            );
-            secret
-        }
+        None => crate::security::auth_secret::kept_or_new(&app_config.db_path)?,
     };
 
     match crate::ai_copilot::key_store::migrate_plaintext(&storage, &auth_secret).await {

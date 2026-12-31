@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod auth_secret;
 pub mod headers;
 pub mod history_guard;
 pub mod intrusion;
@@ -11,6 +12,7 @@ pub mod request_id;
 pub mod sanitization;
 pub mod secrets;
 pub mod signing;
+pub mod totp;
 
 // Re-export all public items for backward compatibility
 pub use audit::*;

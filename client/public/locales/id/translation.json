@@ -78,6 +78,31 @@
       "windows": "Untuk membacanya, jalankan Notepad sebagai administrator, pilih File > Open, lalu tempel path ini:",
       "macos": "Kata sandinya ada di file ini di komputer ini:",
       "dataFolder": "Kata sandinya ada di file {{file}}, di folder yang sama dengan database server."
+    },
+    "twoStep": {
+      "title": "Masuk dua langkah",
+      "code": "Kode",
+      "codeHint": "Buka aplikasi autentikator Anda dan ketik kode 6 angka. Kode pemulihan juga bisa.",
+      "codePlaceholder": "123456",
+      "back": "Pakai akun lain",
+      "offDesc": "Selain kata sandi, saat masuk diminta kode dari aplikasi di ponsel Anda. Kata sandi yang dicuri saja tidak cukup untuk masuk.",
+      "onDesc": "Aktif. Saat masuk diminta kode dari aplikasi autentikator. Sisa kode pemulihan: {{count}}.",
+      "password": "Kata sandi Anda",
+      "turnOn": "Aktifkan",
+      "turnOff": "Matikan",
+      "scan": "Pindai dengan aplikasi autentikator (Google Authenticator, Microsoft Authenticator, 1Password, atau lainnya).",
+      "manual": "Tidak bisa memindai? Ketik kunci ini di aplikasi:",
+      "confirmDesc": "Lalu ketik kode yang ditampilkan aplikasi.",
+      "confirm": "Konfirmasi",
+      "recovery": "Simpan kode pemulihan ini di tempat aman, bukan di ponsel Anda. Tiap kode bisa dipakai sekali untuk masuk saat ponsel tidak ada. Kode hanya ditampilkan sekarang.",
+      "copy": "Salin",
+      "copied": "Tersalin",
+      "saved": "Sudah saya simpan",
+      "offNeeds": "Untuk mematikan, ketik kata sandi dan sebuah kode.",
+      "failed": "Tidak berhasil. Coba lagi.",
+      "reset": "Matikan masuk dua langkah",
+      "resetConfirm": "Matikan masuk dua langkah untuk {{name}}? Lakukan hanya jika ponsel dan kode pemulihannya hilang. Setelah itu ia masuk dengan kata sandi saja dan dikeluarkan dari semua perangkat.",
+      "qr": "Kode QR untuk aplikasi autentikator"
     }
   },
   "nav": {
