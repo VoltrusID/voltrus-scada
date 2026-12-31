@@ -1,11 +1,10 @@
 # Machine change to painted frame: Voltrus SCADA, Node-RED + Dashboard 2.0, FUXA and Ignition
 
-Measured on 2026-12-11 on one laptop, in two sessions: a first one with Voltrus SCADA 0.56.2,
-Node-RED and FUXA, and, after a fix to Voltrus' web client, a second one with Voltrus SCADA 0.57.1,
-Node-RED, FUXA and Ignition. The harness, the product setups and every raw result are in this
-repository: [`bench/e2e-latency/`](../../bench/e2e-latency/README.md),
-[`e2e-latency/2026-12-11-v0.57.1/`](e2e-latency/2026-12-11-v0.57.1/) (second session) and
-[`e2e-latency/2026-12-11/`](e2e-latency/2026-12-11/) (first session).
+Latest session: 2026-12-31, the released Voltrus SCADA 0.84.0, Node-RED, FUXA and Ignition, on
+GitHub-hosted machines. The sessions of 2026-12-11 on a laptop (Voltrus 0.56.2 and 0.57.1) follow
+below it. The harness, the product setups and every raw result are in this repository:
+[`bench/e2e-latency/`](../../bench/e2e-latency/README.md) and
+[`e2e-latency/2026-12-31-v0.84.0/`](e2e-latency/2026-12-31-v0.84.0/).
 
 ## What is measured
 
@@ -27,6 +26,66 @@ points:
 
 Every product is measured with the same harness, the same Modbus server, the same browser and the
 same page size (100 tags), on the same machine in the same session.
+
+## Session of 2026-12-31: Voltrus SCADA 0.84.0
+
+Two GitHub-hosted machines (4 threads, ubuntu-26.04), one for the latency and one for the footprint.
+All four products ran on the same machine in each. Compare products within a table, not numbers
+across the two tables or with the laptop sessions below.
+
+| | |
+|---|---|
+| Latency machine | Intel Xeon 6975P-C, 4 threads, 15 GiB, kernel 7.0.0-1021-aws, load average 0.1–1.3 |
+| Footprint machine | AMD EPYC 7763, load average 0.2–0.3 |
+| Browser | Chrome Headless Shell 160.0.8195.19 |
+| Voltrus SCADA | Core v0.84.0, the Linux x86_64 release file, SHA-256 checked |
+| Node-RED | 4.1.18, Dashboard 2.0 1.39.0, node-red-contrib-modbus 5.26.0, Node.js 24 |
+| FUXA | 1.3.7-3157, image digest `sha256:a8f41707…` |
+| Ignition | 8.3.11, Standard edition in trial mode, image digest `sha256:f781028d…` |
+
+The method, the pages and the 100 tags are those described under [Setup](#setup); Voltrus and
+Node-RED ran as systemd services, FUXA and Ignition in containers. The whole session is one workflow
+file: [`github-runner.yml`](../../bench/e2e-latency/github-runner.yml).
+
+### Machine change to painted frame (3 runs × 100 changes per product, interleaved)
+
+| Product | Samples (missed) | Machine → painted p50 / p95 / p99 | Machine → first read p50 | First read → painted p50 / p95 / p99 | CPU, % of one core | Memory MiB |
+|---|---|---|---|---|---|---|
+| Voltrus SCADA 0.84.0 | 300 (0) | **28 / 51 / 57 ms** | 24 ms | 2 / 15 / 17 ms | 1.5–1.6 | 20 |
+| Node-RED 4.1.18 + Dashboard 2.0 | 300 (0) | **28 / 50 / 54 ms** | 26 ms | 2 / 6 / 16 ms | 4.7–5.2 | 100–114 |
+| FUXA 1.3.7 | 300 (0) | **37 / 61 / 62 ms** | 25 ms | 12 / 13 / 13 ms | 1.5–2.0 | 61–74 |
+| Ignition 8.3.11 (trial mode), Perspective | 300 (0) | **53 / 91 / 119 ms** | 23 ms | 27 / 68 / 90 ms | 3.1–5.8 | 1173–1252 |
+
+- **Voltrus and Node-RED are level** in the median, on about a third of Node-RED's CPU. Node-RED's
+  tail is slightly shorter: 1 ms at p95, 3 ms at p99.
+- About 25 ms of every median is the wait for the next 50 ms poll.
+- FUXA has the steadiest path from read to screen, and uses about as much CPU as Voltrus.
+
+### Footprint, session of 2026-12-31
+
+| | Voltrus SCADA 0.84.0 | Node-RED 4.1.18 + Dashboard 2.0 | FUXA 1.3.7 | Ignition 8.3.11 (trial mode) |
+|---|---|---|---|---|
+| Idle: 100 tags polled every 1 s, no browser, 60 s window after 120 s | 0.23 % of one core, 17–18 MiB | 0.19 %, 70–71 MiB | 0.09 %, 57–58 MiB | 2.2 %, 984–988 MiB |
+| Download | 31.4 MB release tarball | npm packages (no single download) | 222 MB compressed image | 2.1 GB compressed image |
+| On disk | 87 MB (one binary with the web UI inside) | 276 MB `node_modules` plus the Node.js runtime | 952 MB image | 4.44 GB image |
+| Start to the operator page answering | 0.14 s first start (new database); restarts 0.03 s, one of five 0.23 s | 0.82–0.90 s | 0.72–0.74 s (`docker start`) | 20–21 s (`docker start`) |
+
+FUXA and Node-RED use less CPU than Voltrus when idle. Voltrus uses the least memory and starts
+fastest of the four.
+
+### What changed in Voltrus since 0.57.1
+
+Live values are painted before the trends beside them, and a device is read every `interval_ms`
+counted from the start of one read to the start of the next (v0.84.0, VoltrusID/voltrus-scada#152).
+
+# Sessions of 2026-12-11
+
+Measured on 2026-12-11 on one laptop, in two sessions: a first one with Voltrus SCADA 0.56.2,
+Node-RED and FUXA, and, after a fix to Voltrus' web client, a second one with Voltrus SCADA 0.57.1,
+Node-RED, FUXA and Ignition. The harness, the product setups and every raw result are in this
+repository: [`bench/e2e-latency/`](../../bench/e2e-latency/README.md),
+[`e2e-latency/2026-12-11-v0.57.1/`](e2e-latency/2026-12-11-v0.57.1/) (second session) and
+[`e2e-latency/2026-12-11/`](e2e-latency/2026-12-11/) (first session).
 
 ## Setup
 

@@ -1,0 +1,13 @@
+{
+  "label": "ignition",
+  "date": "2026-12-31T07:35:08.327Z",
+  "cgroup": "/sys/fs/cgroup/system.slice/docker-270a05cb6e9ab56be91c70e8e7830b98e170ebd879bcc2d11c2228bdac12e41f.scope",
+  "windowS": 60.07,
+  "cpuPctOfOneCore": 2.24,
+  "memMiB": {
+    "min": 984.4,
+    "max": 987.5
+  },
+  "readsPerS": 1,
+  "loadavg1": 0.29
+}

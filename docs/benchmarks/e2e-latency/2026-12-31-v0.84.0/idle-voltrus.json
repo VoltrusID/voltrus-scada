@@ -1,0 +1,13 @@
+{
+  "label": "voltrus",
+  "date": "2026-12-31T07:14:48.494Z",
+  "cgroup": "/sys/fs/cgroup/system.slice/f-v.service",
+  "windowS": 60.038,
+  "cpuPctOfOneCore": 0.23,
+  "memMiB": {
+    "min": 17.3,
+    "max": 18
+  },
+  "readsPerS": 1,
+  "loadavg1": 0.29
+}
