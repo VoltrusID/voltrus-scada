@@ -116,6 +116,8 @@ crc32fast = "=1.5.0"
 tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots = "=1.0.12"
 rustls-pemfile = "=2.2.0"
+# The self-signed certificate of the built-in HTTPS (src/tls_listener.rs).
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem"] }
 tar = "=0.4"
 sysinfo = "=0.34.2"
 time = { version = "=0.3.47", features = ["local-offset", "parsing", "formatting"] }

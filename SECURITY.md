@@ -45,7 +45,8 @@ anyway if we ship a vulnerable version).
 ## Hardening notes for operators
 
 * Set `auth_secret` to a long random value in the config file.
-* Run behind a TLS-terminating reverse proxy and set `cookie_secure` and
+* Turn on HTTPS (`tls:` in the config, [docs/https.md](docs/https.md)), or run
+  behind a TLS-terminating reverse proxy and set `cookie_secure` and
   `cors_origin` accordingly.
 * Change the generated admin password on first sign-in, and restrict who can
   reach the server port. Industrial networks should not be exposed to the

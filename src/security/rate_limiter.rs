@@ -438,6 +438,9 @@ pub fn client_ip_from_parts(peer: Option<SocketAddr>, headers: &axum::http::Head
 /// (`{"scheme":"https"}`). From any other peer the headers are ignored, as in
 /// [`client_ip`].
 pub fn request_is_https(peer: Option<&SocketAddr>, headers: &axum::http::HeaderMap) -> bool {
+    if peer.is_some_and(crate::tls_listener::covers) {
+        return true;
+    }
     if !peer.is_some_and(|p| p.ip().is_loopback()) {
         return false;
     }

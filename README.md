@@ -315,6 +315,10 @@ creates its database on first start).
   Started from the repository, as above, the server serves the `static/`
   folder from step 1 and logs a warning about it. That is expected.
 
+To serve HTTPS, add `tls: {}` to `config.yaml`: Voltrus makes its own
+certificate, or uses yours. No reverse proxy is needed. See
+[docs/https.md](docs/https.md).
+
 If you serve Voltrus over plain HTTP on the LAN (`http://<ip>:3000`) the sign-in
 cookie is set without the `Secure` attribute, so login works. Behind an HTTPS
 reverse proxy or tunnel on the same machine that sends `X-Forwarded-Proto: https`
