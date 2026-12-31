@@ -79,32 +79,9 @@ pub fn resolve(_: &str) -> Option<PathBuf> {
     None
 }
 
-/// Whether process `pid` runs the executable `exe`. `ps` cannot be started
-/// in the sandbox; this can be asked there.
-#[cfg(target_os = "macos")]
-pub fn runs(pid: i32, exe: &Path) -> bool {
-    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    let length =
-        unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
-    let Ok(length @ 1..) = usize::try_from(length) else {
-        return false;
-    };
-    let path = PathBuf::from(String::from_utf8_lossy(&buffer[..length]).into_owned());
-    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    real(&path) == real(exe)
-}
-
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_process_is_known_by_its_executable() {
-        let me = std::process::id() as i32;
-        assert!(runs(me, &std::env::current_exe().unwrap()));
-        assert!(!runs(me, Path::new("/bin/ls")));
-        assert!(!runs(-1, Path::new("/bin/ls")));
-    }
 
     #[test]
     fn a_broken_bookmark_opens_nothing() {

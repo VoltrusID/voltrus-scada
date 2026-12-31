@@ -343,11 +343,10 @@ pub fn simulation_on(config: &str) -> bool {
 /// Whether process `pid` is the runtime of the project in `dir`.
 #[cfg(unix)]
 fn is_runtime(pid: i32, dir: &Path) -> bool {
-    #[cfg(target_os = "macos")]
     if crate::sandbox::active() {
-        // `ps` does not start there. The pid file is this project's own, and
-        // the sandbox only lets the console stop processes of this app.
-        return server().is_some_and(|server| crate::sandbox::runs(pid, &server));
+        // Neither `ps` nor a signal to it is allowed there; the runtime stops
+        // by itself once the console that started it is gone.
+        return false;
     }
     let command = Command::new("ps")
         .args(["-p", &pid.to_string(), "-o", "command="])
@@ -912,6 +911,8 @@ impl Runtime {
         let mut command = Command::new(server);
         command
             .args(os(&[&"service", &"run", &"--dir", &project.runtime_dir()]))
+            // It stops by itself when this console is gone (src/service/mod.rs).
+            .env("VOLTRUS_PARENT_PID", std::process::id().to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
