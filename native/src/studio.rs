@@ -469,6 +469,7 @@ fn execute(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     no_window(&mut command);
+    hears_signals(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| format!("Could not run {}: {error}", server.display()))?;
@@ -518,6 +519,27 @@ fn no_window(command: &mut Command) {
 
 #[cfg(not(windows))]
 fn no_window(_: &mut Command) {}
+
+/// Let the command hear signals. The console starts it on a background
+/// thread, which macOS (GCD) runs with every signal blocked; a child
+/// inherits that, so the runtime never saw SIGTERM: closing a project
+/// waited out the grace period and killed it instead of letting it save.
+#[cfg(unix)]
+fn hears_signals(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // Between fork and exec: only async-signal-safe calls.
+    unsafe {
+        command.pre_exec(|| {
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(unix))]
+fn hears_signals(_: &mut Command) {}
 
 /// Run `voltrus <args>`, at most [`COMMAND_LIMIT`] long; why it failed is
 /// its last output.
@@ -894,6 +916,7 @@ impl Runtime {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         no_window(&mut command);
+        hears_signals(&mut command);
         let child = command
             .spawn()
             .map_err(|error| format!("Could not start {}: {error}", server.display()))?;
@@ -1049,6 +1072,28 @@ mod tests {
             since.elapsed()
         );
         assert!(!pid_file.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_runtime_started_from_a_thread_with_blocked_signals_still_hears_sigterm() {
+        let status = std::thread::spawn(|| {
+            unsafe {
+                let mut all: libc::sigset_t = std::mem::zeroed();
+                libc::sigfillset(&mut all);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+            }
+            let mut command = Command::new("/bin/sleep");
+            command.arg("5");
+            hears_signals(&mut command);
+            let mut child = command.spawn().unwrap();
+            unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+            child.wait().unwrap()
+        })
+        .join()
+        .unwrap();
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(libc::SIGTERM));
     }
 
     #[cfg(unix)]

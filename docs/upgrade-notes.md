@@ -12,6 +12,9 @@ runtime left behind by a crash is still stopped. In that build the local station
 setup and the Voltrus Connect (Pro and AI) features are not offered. The direct
 download, Windows and Linux are unchanged.
 
+Fixed on macOS: closing a Studio project told its runtime to stop, but the runtime
+never heard it and was killed after 5 seconds. It now saves and stops at once.
+
 ## v0.84.0
 
 Nothing to do. Live values are painted before the trends beside them, and
