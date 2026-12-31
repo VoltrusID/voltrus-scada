@@ -60,6 +60,7 @@ async fn try_poll(
         bound.dedup();
     }
 
+    let mut pace = crate::poll_pace::Pace::new(config.interval_ms);
     loop {
         if let Some(sim) = sim_config {
             let elapsed = sim_start.elapsed().as_secs_f64();
@@ -97,7 +98,7 @@ async fn try_poll(
             }
             cache.update(&config.id, metrics, true).await;
             tracing::debug!("Device {} simulated successfully", config.id);
-            tokio::time::sleep(std::time::Duration::from_millis(config.interval_ms)).await;
+            pace.wait().await;
             continue;
         }
 
@@ -173,7 +174,7 @@ async fn try_poll(
         tracing::debug!("Device {} polled successfully", config.id);
 
         pool.return_connection(&config.id, ctx).await;
-        tokio::time::sleep(std::time::Duration::from_millis(config.interval_ms)).await;
+        pace.wait().await;
     }
 }
 

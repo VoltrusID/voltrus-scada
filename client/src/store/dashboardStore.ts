@@ -2,6 +2,7 @@ import { createContext, useContext, useRef, useCallback, useSyncExternalStore } 
 import { isSameReading } from '../liveSample'
 import type { DataPoint, SensorData } from '../types'
 import type { Transport } from '../api/websocket'
+import type { FlushState } from '../liveFlush'
 
 interface DashboardState {
   dataMap: Record<string, DataPoint[]>
@@ -27,6 +28,9 @@ const initialState: DashboardState = {
 // Stable empty array fallback to avoid useSyncExternalStore infinite loops
 const EMPTY_DATA: DataPoint[] = []
 
+/** Live samples kept per tag. */
+export const LIVE_SAMPLES = 300
+
 type Listener = () => void
 
 function createDashboardStore() {
@@ -46,6 +50,54 @@ function createDashboardStore() {
   const subscribe = (listener: Listener) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
+  }
+
+  // Live samples wait here for the frame that shows their values (see liveFlush.ts).
+  let queued = new Map<string, DataPoint[]>()
+
+  /** Live readings: shown at once. Their samples are added to the trends by `flushPoints`. */
+  const mergeLive = (updates: { id: string; samples: DataPoint[]; value: SensorData }[]) => {
+    if (updates.length === 0) return
+    for (const { id, samples } of updates) {
+      if (samples.length === 0) continue
+      const waiting = queued.get(id)
+      if (waiting) waiting.push(...samples)
+      else queued.set(id, [...samples])
+    }
+    setState(prev => {
+      const currentValues = { ...prev.currentValues }
+      for (const { id, value } of updates) currentValues[id] = value
+      return { ...prev, currentValues }
+    })
+  }
+
+  /** The tags of the round under way, as `flushPoints` works through them. */
+  let round: string[] = []
+
+  /**
+   * Adds the queued samples of the next `limit` tags to their trends. A round
+   * covers the tags waiting when it began: `more` while some are left, `later`
+   * when new samples came in meanwhile (they are for the next round), `done`
+   * when nothing waits.
+   */
+  const flushPoints = (limit = Infinity): FlushState => {
+    if (round.length === 0) round = [...queued.keys()]
+    const now = round.slice(0, limit)
+    round = round.slice(now.length)
+    if (now.length > 0) {
+      setState(prev => {
+        const dataMap = { ...prev.dataMap }
+        for (const id of now) {
+          const samples = queued.get(id)
+          if (!samples) continue
+          queued.delete(id)
+          const all = [...(dataMap[id] ?? EMPTY_DATA), ...samples]
+          dataMap[id] = all.length > LIVE_SAMPLES ? all.slice(-LIVE_SAMPLES) : all
+        }
+        return { ...prev, dataMap }
+      })
+    }
+    return round.length > 0 ? 'more' : queued.size > 0 ? 'later' : 'done'
   }
 
   // Properly immutable merge — returns new state only when data actually changed
@@ -99,6 +151,8 @@ function createDashboardStore() {
   }
 
   const clearData = () => {
+    queued = new Map()
+    round = []
     setState(prev => {
       const empty = Object.keys(prev.dataMap).length === 0 && Object.keys(prev.currentValues).length === 0
       return empty ? prev : initialState
@@ -110,6 +164,8 @@ function createDashboardStore() {
     subscribe,
     setState,
     mergeSensorData,
+    mergeLive,
+    flushPoints,
     setHistoryMap,
     setHistoryReady,
     setWsConnected,
@@ -322,6 +378,8 @@ export function useDashboardStoreActions() {
   const store = useStore()
   return useRef({
     mergeSensorData: store.mergeSensorData,
+    mergeLive: store.mergeLive,
+    flushPoints: store.flushPoints,
     setHistoryMap: store.setHistoryMap,
     setHistoryReady: store.setHistoryReady,
     setWsConnected: store.setWsConnected,

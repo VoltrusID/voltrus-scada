@@ -80,6 +80,7 @@ pub mod notification;
 pub mod oee;
 #[cfg(feature = "opcua")]
 pub mod opcua;
+pub mod poll_pace;
 pub mod poller_manager;
 pub mod project_export;
 pub mod project_templates;

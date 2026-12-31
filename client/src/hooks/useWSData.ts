@@ -1,18 +1,32 @@
 import { useEffect, useRef, useCallback } from 'react'
+import { flushSync } from 'react-dom'
 import type { SensorConfig, SensorData } from '../types'
 import { type TagUpdate, onWsReady } from '../api/websocket'
 import { useDashboardStoreActions } from '../store/dashboardStore'
+import { afterFrame, type FlushState } from '../liveFlush'
+import { drawSparklinesNow } from '../sparklineQueue'
 import { alarmStatus } from '../utils'
 import { qualityFamily } from '../quality'
 import { isRepeatSample } from '../liveSample'
 
-const LIVE_PTS = 300
+/** Trends brought up to date in one go: a full page of cards fits, so a round is one frame. */
+const TAGS_AT_ONCE = 200
 
 export function useWSData(authed: boolean, sensors: SensorConfig[]) {
   const actions = useDashboardStoreActions()
   const sensorsRef = useRef(sensors)
   sensorsRef.current = sensors
   const prevKeysRef = useRef<string[]>([])
+
+  // The figures paint first; the trends follow after that frame.
+  const flushRef = useRef<ReturnType<typeof afterFrame> | null>(null)
+  if (flushRef.current === null) flushRef.current = afterFrame(() => {
+    let state: FlushState = 'done'
+    // Rendered and drawn here and now, so the browser shows it all in one frame.
+    flushSync(() => { state = actions.flushPoints(TAGS_AT_ONCE) })
+    drawSparklinesNow()
+    return state
+  })
 
   const handleBatch = useCallback((updates: TagUpdate[]) => {
     const sensorMap = new Map<string, SensorConfig>()
@@ -25,7 +39,7 @@ export function useWSData(authed: boolean, sensors: SensorConfig[]) {
     // Accumulate per-tag within a batch so a burst of samples for one tag does
     // not collapse to only the last point. Preserve the server's sample
     // timestamp (seconds -> ms) instead of clobbering it with Date.now().
-    const dataUpdates = new Map<string, { id: string; points: { value: number; ts: number }[]; value: SensorData }>()
+    const dataUpdates = new Map<string, { id: string; samples: { value: number; ts: number }[]; value: SensorData }>()
 
     for (const u of updates) {
       const sensor = sensorMap.get(u.tag_id)
@@ -51,14 +65,14 @@ export function useWSData(authed: boolean, sensors: SensorConfig[]) {
       }
       if (isRepeatSample(dataUpdates.get(k)?.value ?? state.currentValues[k], value)) continue
 
-      const prevArr = dataUpdates.has(k) ? dataUpdates.get(k)!.points : (state.dataMap[k] ?? [])
-      const appended = fresh ? [...prevArr, { value: u.value, ts }] : prevArr
-      const trimmed = appended.length > LIVE_PTS ? appended.slice(-LIVE_PTS) : appended
-      dataUpdates.set(k, { id: k, points: trimmed, value })
+      const samples = dataUpdates.get(k)?.samples ?? []
+      if (fresh) samples.push({ value: u.value, ts })
+      dataUpdates.set(k, { id: k, samples, value })
     }
 
     if (dataUpdates.size > 0) {
-      actions.mergeSensorData(Array.from(dataUpdates.values()))
+      actions.mergeLive(Array.from(dataUpdates.values()))
+      flushRef.current!.request()
     }
   }, [actions])
 
@@ -90,6 +104,6 @@ export function useWSData(authed: boolean, sensors: SensorConfig[]) {
       actions.setLiveTransport(ws.getTransport())
       actions.setWsConnected(true)
     })
-    return () => { stop(); markDisconnected() }
+    return () => { stop(); flushRef.current?.cancel(); markDisconnected() }
   }, [authed, handleBatch, actions])
 }

@@ -38,6 +38,7 @@ pub async fn poll_bacnet_device(config: BacnetDeviceConfig, cache: DeviceCache) 
     let device_id = config.id.clone();
     let mut backoff = Backoff::new();
 
+    let mut pace = crate::poll_pace::Pace::new(config.interval_ms);
     loop {
         match try_poll_cycle(&config).await {
             Ok(metrics) => {
@@ -57,7 +58,7 @@ pub async fn poll_bacnet_device(config: BacnetDeviceConfig, cache: DeviceCache) 
             }
         }
 
-        tokio::time::sleep(Duration::from_millis(config.interval_ms)).await;
+        pace.wait().await;
     }
 }
 
