@@ -106,9 +106,10 @@
 .vt-attention header { display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 18px; font-size: 13.5px; color: var(--text-dim); }
 .vt-attention header strong { font-size: 16px; font-weight: 700; letter-spacing: -.015em; color: var(--text); }
 .vt-attention .row { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px 0 18px; border-top: 1px solid var(--border); font-size: 14px; }
-.vt-attention .row b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.vt-attention .row .d { flex: 1; min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vt-attention .row .when { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.vt-attention .worst { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding-left: 14px; border-left: 1px solid var(--border); font-size: 14px; }
+.vt-attention :is(.row, .worst) b { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.vt-attention :is(.row, .worst) .d { flex: 1; min-width: 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt-attention :is(.row, .worst) .when { color: var(--text-muted); font-size: 13px; white-space: nowrap; }
 .vt-link { color: var(--cyan); font-weight: 600; font-size: 13.5px; }
 .vt-link:hover { text-decoration: underline; }
 @media (pointer: coarse) { .vt-seg button, .vt-btn.sm { min-height: 36px; } }
