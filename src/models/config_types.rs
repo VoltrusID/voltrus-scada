@@ -50,6 +50,9 @@ pub struct AppConfig {
     /// `Secure` attribute of the login cookies: `true`, `false` or `auto` (default).
     #[serde(default)]
     pub cookie_secure: CookieSecure,
+    /// Built-in HTTPS on `server_port` (docs/https.md); plain HTTP without it.
+    #[serde(default)]
+    pub tls: Option<crate::tls_listener::TlsConfig>,
     /// Usernames shared with many people (a public demo's `guest`): their
     /// password and preferences can't be changed and wrong passwords never lock them.
     #[serde(default)]

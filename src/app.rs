@@ -885,9 +885,19 @@ pub(crate) async fn serve(
     api::ui::log_source().await;
 
     let addr = format!("{}:{}", app_config.server_host, app_config.server_port);
-    tracing::info!("Server listening on {addr}");
+    // TCP_NODELAY on every accepted socket: live-data frames are small and sent
+    // right after a request or response, so Nagle's algorithm plus the browser's
+    // delayed ACK would hold them back by tens of milliseconds.
+    let listener =
+        crate::tls_listener::bind(&addr, app_config.tls.as_ref(), &app_config.db_path).await?;
+    let scheme = if app_config.tls.is_some() {
+        crate::tls_listener::mark_serving();
+        "https"
+    } else {
+        "http"
+    };
+    tracing::info!("Server listening on {scheme}://{addr}");
 
-    let listener = bind_listener(&addr).await?;
     if let Some(ready) = ready {
         let _ = ready.send(());
     }
@@ -934,7 +944,8 @@ pub(crate) async fn serve(
     // The make-service form hands each connection a cheap `Arc` clone of the router,
     // and records the peer address as `ConnectInfo` for `security::client_ip`.
     let server = axum::serve(
-        listener,
+        // The tap is what gives the peer address for any listener.
+        listener.tap_io(|_| {}),
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
@@ -987,23 +998,6 @@ async fn flush_before_exit(
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-}
-
-/// Listen on `addr`, with TCP_NODELAY on every accepted socket: live-data frames are
-/// small and sent right after a request or response, so Nagle's algorithm plus the
-/// browser's delayed ACK would hold them back by tens of milliseconds.
-async fn bind_listener(
-    addr: &str,
-) -> anyhow::Result<axum::serve::TapIo<tokio::net::TcpListener, fn(&mut tokio::net::TcpStream)>> {
-    Ok(tokio::net::TcpListener::bind(addr)
-        .await?
-        .tap_io(set_nodelay as fn(&mut tokio::net::TcpStream)))
-}
-
-fn set_nodelay(tcp_stream: &mut tokio::net::TcpStream) {
-    if let Err(err) = tcp_stream.set_nodelay(true) {
-        tracing::debug!("failed to set TCP_NODELAY on accepted socket: {err}");
     }
 }
 
@@ -1071,11 +1065,16 @@ mod tests {
 
     #[tokio::test]
     async fn accepted_sockets_have_tcp_nodelay() {
-        let mut listener = bind_listener("127.0.0.1:0").await.unwrap();
+        let mut listener = crate::tls_listener::bind("127.0.0.1:0", None, "")
+            .await
+            .unwrap();
         let addr = listener.local_addr().unwrap();
         let client =
             tokio::spawn(async move { tokio::net::TcpStream::connect(addr).await.unwrap() });
         let (accepted, _) = listener.accept().await;
+        let crate::tls_listener::Stream::Plain(accepted) = accepted else {
+            panic!("plain without a tls block");
+        };
         assert!(
             accepted.nodelay().unwrap(),
             "the server side of the connection must not use Nagle"

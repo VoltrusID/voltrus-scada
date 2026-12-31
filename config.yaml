@@ -3,6 +3,14 @@ db_path: "data.db"
 persist_interval_secs: 5
 # auth_secret: "change-me-to-a-strong-random-string"
 
+# HTTPS on server_port (docs/https.md). An empty block makes a self-signed
+# certificate in tls/ beside the database; or name your own. A renewed file is
+# used without a restart. Plain HTTP then answers this computer only.
+# tls: {}
+# tls:
+#   cert_file: "/etc/voltrus/scada.crt"
+#   key_file: "/etc/voltrus/scada.key"
+
 # Secure attribute of the sign-in cookies: auto (default), true or false.
 # auto sets it when the request came over HTTPS through a reverse proxy or tunnel on
 # this machine that sends X-Forwarded-Proto: https (or Cloudflare's CF-Visitor), and

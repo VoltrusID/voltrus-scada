@@ -4,6 +4,15 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.82.0
+
+Nothing to do: HTTPS is off until `tls:` is in the config. With `tls: {}` the
+server makes its own certificate and serves HTTPS on the same port, or uses the
+certificate and key you name. Plain HTTP then works from the server's own
+computer only; from the network, pages are sent on to `https://` and anything
+carrying data is refused with 426, so change scripts, gateways and consoles to
+`https://` when you turn it on. See [HTTPS](https.md).
+
 ## v0.81.0
 
 Nothing to do for the server. The native operator console gets the look the
