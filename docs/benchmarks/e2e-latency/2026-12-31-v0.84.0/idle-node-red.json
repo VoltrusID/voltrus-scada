@@ -1,0 +1,13 @@
+{
+  "label": "node-red",
+  "date": "2026-12-31T07:24:07.541Z",
+  "cgroup": "/sys/fs/cgroup/system.slice/f-nr.service",
+  "windowS": 60.049,
+  "cpuPctOfOneCore": 0.19,
+  "memMiB": {
+    "min": 70.4,
+    "max": 71.2
+  },
+  "readsPerS": 1,
+  "loadavg1": 0.23
+}

@@ -1,0 +1,13 @@
+{
+  "label": "fuxa",
+  "date": "2026-12-31T07:28:49.073Z",
+  "cgroup": "/sys/fs/cgroup/system.slice/docker-68669a1767e6c09fc684ac328f338cb4025c0cb9b16f555bb7980654eb68e016.scope",
+  "windowS": 60.075,
+  "cpuPctOfOneCore": 0.09,
+  "memMiB": {
+    "min": 57.4,
+    "max": 57.9
+  },
+  "readsPerS": 1,
+  "loadavg1": 0.23
+}

@@ -1,0 +1,146 @@
+# Measures the released Voltrus 0.84.0, Node-RED, FUXA and Ignition on one machine, in turns
+# (bench/e2e-latency). A copy of the workflow of the 2026-12-31 session: to run it, put it in .github/workflows on a branch named bench/<name>. Nothing is published.
+name: Latency bench
+on:
+  push:
+    branches: ["bench/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Set up the products
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -x
+          B=$PWD/bench/e2e-latency; S=$B/setups; W=$HOME/w; mkdir -p $W/after $W/ig $W/nr $W/fuxa
+          mkdir -p bin/after $W/rel && gh release download v0.84.0 -R $GITHUB_REPOSITORY -p 'voltrus-core-v0.84.0-linux-x86_64.tar.gz*' -D $W/rel && (cd $W/rel && sha256sum -c *.sha256) && tar xzf $W/rel/*.tar.gz -C $W/rel && cp $(find $W/rel -type f -name voltrus | head -1) bin/after/voltrus && chmod +x bin/after/voltrus && bin/after/voltrus --version
+          (cd $B && npm install && npx playwright-core install --with-deps chromium-headless-shell)
+          python3 $S/voltrus-config.py $W/after
+          for v in after; do sudo systemd-run --unit=b-$v --uid=$(id -u) -p WorkingDirectory=$W/$v $PWD/bin/$v/voltrus voltrus.yaml; done
+          (cd $W/nr && npm init -y && npm i node-red@4.1.18 @flowfuse/node-red-dashboard@1.39.0 node-red-contrib-modbus@5.26.0)
+          python3 $S/nodered-flows.py $W/nr
+          sudo systemd-run --unit=b-nr --uid=$(id -u) -p WorkingDirectory=$W/nr $(which node) node_modules/node-red/red.js -s settings.js -u $W/nr
+          docker run -d --name fuxa --network host frangoteam/fuxa:latest
+          sleep 25
+          for p in 3200:after; do
+            u=http://127.0.0.1:${p%:*}; o=$(tr -d '\n' < $W/${p#*:}/initial-admin-password); j=$(mktemp)
+            curl -sf -c $j -H 'content-type: application/json' -d "{\"username\":\"admin\",\"password\":\"$o\"}" $u/api/v1/auth/login
+            curl -sf -b $j -H 'content-type: application/json' -d "{\"old_password\":\"$o\",\"new_password\":\"Bench-lat-2027\"}" $u/api/v1/auth/change-password
+          done
+          curl -s http://127.0.0.1:1881/api/plugins | tee /tmp/plugins.json | head -c 1500; echo
+          python3 -c "import json;d=json.load(open('/tmp/plugins.json'));p=[x for x in d if x.get('name')=='modbus-serial'][0];p['pkg']=True;json.dump({'params':p},open('/tmp/p.json','w'));print(p)" || true
+          curl -s -m 180 -w ' plugin %{http_code}\n' -X POST -H 'Content-Type: application/json' --data-binary @/tmp/p.json http://127.0.0.1:1881/api/plugins || true
+          docker restart fuxa; sleep 15
+          (cd $W/fuxa && python3 $S/fuxa-project.py && curl -s -X POST -H 'Content-Type: application/json' --data-binary @bench.fuxap http://127.0.0.1:1881/api/project -w ' project %{http_code}\n'); docker logs --tail 20 fuxa
+          sleep 5; curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:1880/dashboard/page1
+          P=Bench-lat-2027; H=http://127.0.0.1:8088
+          up() { python3 -c "import sys,time,urllib.request as u
+          t=time.time()
+          while time.time()-t<240:
+              try:
+                  if u.urlopen(sys.argv[1],timeout=5).status==200: print('up',round(time.time()-t)); break
+              except Exception: time.sleep(1)
+          else: print('never')" "$1"; }
+          docker run -d --name ig --network host -e ACCEPT_IGNITION_EULA=Y -e IGNITION_EDITION=standard -e GATEWAY_ADMIN_USERNAME=admin -e GATEWAY_ADMIN_PASSWORD=$P inductiveautomation/ignition:8.3
+          up $H/app/home; sleep 45
+          python3 $S/ignition/ignition-setup.py $W/ig
+          docker exec ig mkdir -p data/config/resources/core/ignition/tag-group/default; docker cp $W/ig/Fast50 ig:/usr/local/bin/ignition/data/config/resources/core/ignition/tag-group/default/; docker exec -u 0 ig chown -R ignition:ignition data/config/resources/core/ignition/tag-group || true
+          docker restart ig; up $H/app/home; sleep 45
+          IGNITION_PASSWORD=$P MAX=200 node $S/ignition/ignition-api.mjs $W/ig/calls.json; up $H/data/perspective/client/bench; sleep 30
+          lscpu | grep 'Model name'
+          docker images --digests
+      - name: Measure, in turns
+        run: |
+          cd bench/e2e-latency; mkdir -p out; C=/sys/fs/cgroup/system.slice; F=$(docker inspect -f '{{.Id}}' fuxa)
+          for r in 1 2 3; do
+            node e2e-latency.mjs --product voltrus --password Bench-lat-2027 --changes 100 --version 0.84.0 --cgroup $C/b-after.service --out out/voltrus-r$r.json > /dev/null || echo "voltrus failed"
+            node e2e-latency.mjs --product node-red --changes 100 --cgroup $C/b-nr.service --out out/node-red-r$r.json > /dev/null || echo "node-red failed"
+            node e2e-latency.mjs --product fuxa --changes 100 --cgroup $C/docker-$F.scope --out out/fuxa-r$r.json > /dev/null || { echo "fuxa failed"; docker logs --tail 15 fuxa; }
+            node e2e-latency.mjs --product ignition --changes 100 --cgroup $C/docker-$(docker inspect -f '{{.Id}}' ig).scope --out out/ignition-r$r.json > /dev/null || { echo "ignition failed"; docker logs --tail 15 ig; }
+          done
+          for p in voltrus node-red fuxa ignition; do echo "## $p"; node summarize.mjs out/$p-r?.json || true; done | tee -a $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: latency, path: bench/e2e-latency/out }
+  footprint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Set up
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          B=$PWD/bench/e2e-latency; S=$B/setups; W=$HOME/w; mkdir -p $W/v $W/nr $W/fuxa $W/ig $B/out
+          mkdir -p bin/after $W/rel && gh release download v0.84.0 -R $GITHUB_REPOSITORY -p 'voltrus-core-v0.84.0-linux-x86_64.tar.gz*' -D $W/rel && (cd $W/rel && sha256sum -c *.sha256) && tar xzf $W/rel/*.tar.gz -C $W/rel && cp $(find $W/rel -type f -name voltrus | head -1) bin/after/voltrus && chmod +x bin/after/voltrus && bin/after/voltrus --version
+          (cd $B && npm install && npx playwright-core install --with-deps chromium-headless-shell) > /dev/null
+          python3 $S/voltrus-config.py $W/v 1000; python3 $S/nodered-flows.py $W/nr 1000
+          (cd $W/nr && npm init -y && npm i node-red@4.1.18 @flowfuse/node-red-dashboard@1.39.0 node-red-contrib-modbus@5.26.0) > /dev/null
+          docker pull -q frangoteam/fuxa:latest; docker pull -q inductiveautomation/ignition:8.3
+          { lscpu | grep 'Model name'; du -h bin/after/voltrus; du -sh $W/nr/node_modules; docker images; } | tee $B/out/disk.txt
+      - name: Voltrus
+        run: |
+          B=$PWD/bench/e2e-latency; W=$HOME/w; C=/sys/fs/cgroup/system.slice/f-v.service; cd $B
+          ms() { python3 .start.py "$1"; }
+          cat > .start.py <<'P'
+          import sys,time,urllib.request
+          t=time.time()
+          while time.time()-t<240:
+              try:
+                  if urllib.request.urlopen(sys.argv[1],timeout=5).status==200: print(round(time.time()-t,2)); break
+              except Exception: time.sleep(0.01)
+          else: print('never')
+          P
+          run() { sudo systemd-run --quiet --unit=f-v --uid=$(id -u) -p WorkingDirectory=$W/v $GITHUB_WORKSPACE/bin/after/voltrus voltrus.yaml; }
+          st() { echo "$1 current=$(( $(cat $C/memory.current)/1048576 )) $(awk '/^(anon|file|kernel|slab|inactive_file|active_file|file_mapped) /{printf "%s=%.1f ",$1,$2/1048576}' $C/memory.stat) $(awk '/^(Rss|Pss_Anon|Pss_File):/{printf "%s%.1f ",$1,$2/1024}' /proc/$(cat $C/cgroup.procs | head -1)/smaps_rollup)"; }
+          { run; echo "start first $(ms http://127.0.0.1:3200/)"
+            for i in 1 2 3 4 5; do sudo systemctl stop f-v; sleep 1; run; echo "start again $(ms http://127.0.0.1:3200/)"; done
+            node idle.mjs --cgroup $C --port 5502 --label voltrus --out out/idle-voltrus.json; st idle
+            u=http://127.0.0.1:3200; o=$(tr -d '\n' < $W/v/initial-admin-password); j=$(mktemp)
+            curl -sf -o /dev/null -c $j -H 'content-type: application/json' -d "{\"username\":\"admin\",\"password\":\"$o\"}" $u/api/v1/auth/login; st sign-in-1
+            curl -sf -o /dev/null -b $j -H 'content-type: application/json' -d "{\"old_password\":\"$o\",\"new_password\":\"Bench-lat-2027\"}" $u/api/v1/auth/change-password; st password
+            for i in 1 2 3 4 5 6; do node e2e-latency.mjs --product voltrus --password Bench-lat-2027 --changes 10 --cgroup $C --out /tmp/x.json > /dev/null || echo failed; st "browser-$i"; done
+            for i in 1 2 3; do sleep 60; st "later-$i"; done; } 2>&1 | tee out/voltrus.txt
+          sudo systemctl stop f-v
+      - name: Node-RED
+        if: always()
+        run: |
+          B=$PWD/bench/e2e-latency; W=$HOME/w; cd $B
+          run() { sudo systemd-run --quiet --unit=f-nr --uid=$(id -u) -p WorkingDirectory=$W/nr $(which node) node_modules/node-red/red.js -s settings.js -u $W/nr; }
+          { for i in 1 2 3 4 5 6; do sudo systemctl stop f-nr 2>/dev/null || true; sleep 1; run; echo "start $(python3 .start.py http://127.0.0.1:1880/dashboard/page1)"; done
+            node idle.mjs --cgroup /sys/fs/cgroup/system.slice/f-nr.service --port 5503 --label node-red --out out/idle-node-red.json; } 2>&1 | tee out/node-red.txt
+          sudo systemctl stop f-nr
+      - name: FUXA
+        if: always()
+        run: |
+          B=$PWD/bench/e2e-latency; W=$HOME/w; cd $B; docker run -d --name fuxa --network host frangoteam/fuxa:latest; sleep 20
+          curl -s http://127.0.0.1:1881/api/plugins > /tmp/plugins.json
+          python3 -c "import json;p=[x for x in json.load(open('/tmp/plugins.json')) if x.get('name')=='modbus-serial'][0];p['pkg']=True;json.dump({'params':p},open('/tmp/p.json','w'))"
+          curl -s -m 180 -w ' plugin %{http_code}\n' -X POST -H 'Content-Type: application/json' --data-binary @/tmp/p.json http://127.0.0.1:1881/api/plugins
+          docker restart fuxa; sleep 10; (cd $W/fuxa && python3 $B/setups/fuxa-project.py 1000 && curl -s -w ' project %{http_code}\n' -X POST -H 'Content-Type: application/json' --data-binary @bench.fuxap http://127.0.0.1:1881/api/project)
+          { for i in 1 2 3 4 5; do docker stop fuxa > /dev/null; sleep 1; docker start fuxa > /dev/null & python3 .start.py http://127.0.0.1:1881/home; wait; done
+            node idle.mjs --cgroup /sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' fuxa).scope --port 5504 --label fuxa --out out/idle-fuxa.json; } 2>&1 | tee out/fuxa.txt
+          docker stop fuxa
+      - name: Ignition (trial mode)
+        if: always()
+        run: |
+          B=$PWD/bench/e2e-latency; W=$HOME/w; cd $B; P=Bench-lat-2027; H=http://127.0.0.1:8088
+          docker run -d --name ig --network host -e ACCEPT_IGNITION_EULA=Y -e IGNITION_EDITION=standard -e GATEWAY_ADMIN_USERNAME=admin -e GATEWAY_ADMIN_PASSWORD=$P inductiveautomation/ignition:8.3
+          python3 .start.py $H/app/home; sleep 45
+          python3 setups/ignition/ignition-setup.py $W/ig; sed -i 's/"rate": 50/"rate": 1000/' $W/ig/Fast50/config.json
+          docker exec ig mkdir -p data/config/resources/core/ignition/tag-group/default; docker cp $W/ig/Fast50 ig:/usr/local/bin/ignition/data/config/resources/core/ignition/tag-group/default/; docker exec -u 0 ig chown -R ignition:ignition data/config/resources/core/ignition/tag-group || true
+          docker restart ig; python3 .start.py $H/app/home; sleep 45
+          IGNITION_PASSWORD=$P MAX=200 node setups/ignition/ignition-api.mjs $W/ig/calls.json
+          { for i in 1 2 3; do docker stop ig > /dev/null; sleep 1; docker start ig > /dev/null & python3 .start.py $H/data/perspective/client/bench; wait; done
+            node idle.mjs --cgroup /sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' ig).scope --port 5505 --label ignition --out out/idle-ignition.json; } 2>&1 | tee out/ignition.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: footprint, path: bench/e2e-latency/out }
