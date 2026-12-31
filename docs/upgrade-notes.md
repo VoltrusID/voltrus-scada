@@ -4,6 +4,16 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.84.0
+
+Nothing to do. Live values are painted before the trends beside them, and
+Modbus, S7, EtherNet/IP, BACnet and Voltrus PLC devices are read every
+`interval_ms`, counted from the start of one read to the start of the next.
+Before, the pause came after each read, so the real interval was longer by the
+time the read took. A slow device can therefore be read more often than before;
+between two reads there is always a pause of at least a tenth of the interval.
+Raise `interval_ms` for a device that cannot keep up.
+
 ## v0.83.0
 
 - **Two-step sign-in.** Each user can turn on a code from an authenticator app
