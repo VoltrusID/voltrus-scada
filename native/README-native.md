@@ -625,6 +625,13 @@ command is in the palette and on its keys).
   with `SERVER=target/release/voltrus` it carries the server as
   `Contents/MacOS/voltrus`, which the console can set up as a local station.
 
+- **Mac App Store package** (`native/scripts/build-mas.sh`): the same bundle signed
+  for the App Sandbox (`packaging/entitlements.mas*.plist`), the server inheriting
+  the console's access. `sandbox` makes an ad hoc copy to try on this Mac,
+  `package` the signed `.pkg`. The binaries are the direct download's:
+  `src/sandbox.rs` asks at run time, keeps a bookmark per recent project folder,
+  and hides the local station setup and what Voltrus Connect sells.
+
 ## Layout
 
 ```

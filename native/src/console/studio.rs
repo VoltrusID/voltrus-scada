@@ -12,6 +12,7 @@
 //! stopping the server, `project export`) runs off the UI thread
 //! (`voltrus_scada_native::studio`).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{Context, PathPromptOptions, Window};
 use serde::{Deserialize, Serialize};
-use voltrus_scada_native::connect;
 use voltrus_scada_native::studio::{self, Cancel, Prepared, Project, Runtime};
+use voltrus_scada_native::{connect, sandbox};
 
 use super::{Console, Page, station};
 
@@ -81,6 +82,8 @@ pub struct Studio {
     pub notice: Option<String>,
     /// Recently opened project folders, newest first.
     pub recent: Vec<PathBuf>,
+    /// The bookmarks of `recent` in the App Sandbox (`sandbox`).
+    bookmarks: BTreeMap<PathBuf, String>,
     /// The station directory before a project took its place.
     station_dir: Option<PathBuf>,
     /// The open project's last inspection, or why it failed.
@@ -211,6 +214,9 @@ pub struct Open {
 struct Prefs {
     #[serde(default)]
     recent: Vec<PathBuf>,
+    /// In the App Sandbox, the bookmark that opens each recent folder again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bookmarks: BTreeMap<PathBuf, String>,
 }
 
 fn prefs_path() -> Option<PathBuf> {
@@ -219,18 +225,32 @@ fn prefs_path() -> Option<PathBuf> {
 
 impl Studio {
     pub fn new() -> Self {
-        let recent = prefs_path()
+        let Prefs {
+            recent,
+            mut bookmarks,
+        } = prefs_path()
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|text| toml::from_str::<Prefs>(&text).ok())
-            .map(|prefs| prefs.recent)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let mut opened = BTreeMap::new();
+        let recent = recent
             .into_iter()
+            .map(|path| {
+                // Access to the folder first, or its manifest cannot be seen.
+                let Some(bookmark) = bookmarks.remove(&path) else {
+                    return path;
+                };
+                let path = sandbox::resolve(&bookmark).unwrap_or(path);
+                opened.insert(path.clone(), bookmark);
+                path
+            })
             .filter(|path| path.join(studio::MANIFEST).is_file())
             .take(RECENT)
             .collect();
         Self {
             server: studio::server(),
             recent,
+            bookmarks: opened,
             ..Self::default()
         }
     }
@@ -245,11 +265,19 @@ impl Studio {
         self.recent.retain(|path| path != root);
         self.recent.insert(0, root.to_owned());
         self.recent.truncate(RECENT);
+        if sandbox::active()
+            && let Some(bookmark) = sandbox::bookmark(root)
+        {
+            self.bookmarks.insert(root.to_owned(), bookmark);
+        }
+        let recent = &self.recent;
+        self.bookmarks.retain(|path, _| recent.contains(path));
         let Some(path) = prefs_path() else {
             return;
         };
         let prefs = Prefs {
             recent: self.recent.clone(),
+            bookmarks: self.bookmarks.clone(),
         };
         if let (Some(dir), Ok(text)) = (path.parent(), toml::to_string(&prefs)) {
             let _ = std::fs::create_dir_all(dir);

@@ -340,6 +340,23 @@ pub fn simulation_on(config: &str) -> bool {
     })
 }
 
+/// Whether process `pid` is the runtime of the project in `dir`.
+#[cfg(unix)]
+fn is_runtime(pid: i32, dir: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    if crate::sandbox::active() {
+        // `ps` does not start there. The pid file is this project's own, and
+        // the sandbox only lets the console stop processes of this app.
+        return server().is_some_and(|server| crate::sandbox::runs(pid, &server));
+    }
+    let command = Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    command.contains("service run") && command.contains(&*dir.to_string_lossy())
+}
+
 /// Stop a runtime of this project that outlived the console that started it
 /// (the console was killed or crashed): its `runtime.pid` names a process
 /// that is still this project's `voltrus service run`. Unix only; elsewhere
@@ -354,12 +371,7 @@ fn stop_stale(dir: &Path) {
     };
     #[cfg(unix)]
     {
-        let command = Command::new("ps")
-            .args(["-p", &pid.to_string(), "-o", "command="])
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-            .unwrap_or_default();
-        if command.contains("service run") && command.contains(&*dir.to_string_lossy()) {
+        if is_runtime(pid, dir) {
             unsafe {
                 libc::kill(pid, libc::SIGTERM);
             }

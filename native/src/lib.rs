@@ -26,6 +26,7 @@
 //! - [`designer`]: the Designer's document rules shared with the web
 //!   Designer: binding expressions, property bindings, its edits and the
 //!   rows it saves.
+//! - [`sandbox`]: what differs in the Mac App Store build (App Sandbox).
 //! - [`station`]: the local station (the server installed on this computer
 //!   as a service): its directory, its credential and its setup commands.
 //! - [`connect`]: Voltrus Connect sign-in and the Tools Pro AI, for Studio's
@@ -67,6 +68,7 @@ pub mod mimic;
 pub mod onoff;
 pub mod perf;
 pub mod runtime;
+pub mod sandbox;
 pub mod scale;
 pub mod screens;
 pub mod signature;

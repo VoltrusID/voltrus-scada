@@ -340,7 +340,9 @@ fn main() -> ExitCode {
         appearance: options.dark,
         keys: options.keys,
         station_dir,
-        bundled_server: station::bundled_server(),
+        // The App Sandbox lets no app install the station's LaunchAgent.
+        bundled_server: station::bundled_server()
+            .filter(|_| !voltrus_scada_native::sandbox::active()),
         local_station,
         project: options.project,
     };

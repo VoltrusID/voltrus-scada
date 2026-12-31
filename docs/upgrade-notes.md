@@ -4,6 +4,14 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.85.0
+
+Nothing to do. The macOS console can run in Apple's App Sandbox, which a Mac App
+Store build needs: recent Studio projects open again there, and a project
+runtime left behind by a crash is still stopped. In that build the local station
+setup and the Voltrus Connect (Pro and AI) features are not offered. The direct
+download, Windows and Linux are unchanged.
+
 ## v0.84.0
 
 Nothing to do. Live values are painted before the trends beside them, and

@@ -12,7 +12,7 @@ use gpui::{AnyElement, Context, Entity, FontWeight, SharedString, Subscription, 
 use voltrus_scada_native::api::VoltrusApi;
 use voltrus_scada_native::api::studio::{Action, Mode, Plan};
 use voltrus_scada_native::runtime::{Call, CallKey, Reply};
-use voltrus_scada_native::{connect, studio};
+use voltrus_scada_native::{connect, sandbox, studio};
 use vt_ui::Icon;
 use vt_ui::components::{Button, Segment, field, pill, section_label, segmented};
 use vt_ui::text_input::{InputEvent, TextInput};
@@ -157,7 +157,7 @@ pub fn on_show(console: &mut Console, _: &mut Window, cx: &mut Context<Console>)
 /// A saved Connect account signs in again (its refresh token rotates).
 pub(crate) fn restore_connect(console: &mut Console, cx: &mut Context<Console>) {
     let pro = &console.studio.pro;
-    if pro.access.is_some() || pro.busy.is_some() || pro.pending.is_some() {
+    if sandbox::active() || pro.access.is_some() || pro.busy.is_some() || pro.pending.is_some() {
         return;
     }
     let Some(saved) = connect::load() else { return };
@@ -809,7 +809,7 @@ pub fn start_card(console: &mut Console, cx: &mut Context<Console>) -> Option<An
                             })),
                     ),
             )
-            .child(
+            .when(!sandbox::active(), |this| this.child(
                 div().child(
                     Button::new("studio-new-manuals", "New project from manuals…")
                         .icon(Icon::File)
@@ -819,7 +819,7 @@ pub fn start_card(console: &mut Console, cx: &mut Context<Console>) -> Option<An
                             actions::new_project_from_manuals(console, cx);
                         })),
                 ),
-            )
+            ))
             .when(!recent.is_empty(), |this| {
                 this.child(section_label("Recent", cx)).child(
                     div().flex().flex_col().gap(SPACE_1).children(
@@ -1647,7 +1647,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                                 .on_click(cx.listener(|console, _, _, cx| apply(console, cx)));
                             if deletes { button.danger() } else { button.primary() }
                         })
-                        .child(
+                        .when(!sandbox::active(), |this| this.child(
                             Button::new("studio-rollback", "Roll back last deploy · Pro")
                                 .ghost()
                                 .icon(Icon::Lock)
@@ -1656,7 +1656,7 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                                     console.state::<State>().pro = Some(2);
                                     cx.notify();
                                 })),
-                        ),
+                        )),
                 )
                 .when_some(deploy_busy, |this, busy| {
                     this.child(div().text_size(FONT_SMALL).text_color(theme.fg_muted).child(busy))
@@ -1860,7 +1860,9 @@ pub fn render(console: &mut Console, _: &mut Window, cx: &mut Context<Console>) 
                         .flex_none()
                         .child(simulation_card)
                         .children(report.map(|report| div().mt(SPACE_8).child(report)))
-                        .child(div().mt(SPACE_8).child(pro_card)),
+                        .when(!sandbox::active(), |this| {
+                            this.child(div().mt(SPACE_8).child(pro_card))
+                        }),
                 ),
         )
         .into_any_element()
