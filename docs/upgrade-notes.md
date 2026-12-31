@@ -4,6 +4,17 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.83.0
+
+- **Two-step sign-in.** Each user can turn on a code from an authenticator app
+  for their own account; nobody has to. The native console and the pairing of
+  the phone app do not ask for a code: an account that has it on cannot sign in
+  to the native console yet. See [Two-step sign-in](two-step.md).
+- **The server keeps its secret.** Without `auth_secret` in the config the server
+  used to make a new one at every start, which signed everyone out. It now keeps
+  it in `auth-secret` beside the database: back that file up with the database.
+  Hot-standby pairs need the same `auth_secret` in both configs.
+
 ## v0.82.0
 
 Nothing to do: HTTPS is off until `tls:` is in the config. With `tls: {}` the

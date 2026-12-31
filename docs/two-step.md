@@ -48,6 +48,8 @@ pair need the same `auth_secret` in both configs.
 
 - It cannot be required for everyone or for a role yet; the user list shows who
   has it on.
+- The native console has no field for the code yet: an account that has two-step
+  sign-in on cannot sign in there.
 - The station account of a local station signs in by itself, without a code.
 - Electronic signatures ask for the password, not for a code.
 - The phone apps are paired with a QR code of their own and do not ask for one.
