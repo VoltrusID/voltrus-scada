@@ -1,6 +1,7 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { tagScale } from '../../tagScale'
 import { shownValue } from '../../valueStyle'
 
 const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
@@ -11,8 +12,6 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
 
   const min = sensor?.min_val ?? 0
   const max = sensor?.max_val ?? 100
-  const warn = sensor?.warn_val ?? min + (max - min) * 0.75
-  const crit = sensor?.crit_val ?? min + (max - min) * 0.9
   const decimals = sensor?.decimals ?? 1
   const unit = sensor?.unit ?? ''
 
@@ -26,9 +25,7 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
   const output: number | null = config.output ?? shown
   const outputPct = output != null ? Math.max(0, Math.min(1, (output - min) / range)) : null
 
-  const valueColor = shown == null ? 'var(--muted)' : pct >= (crit - min) / range
-    ? 'var(--crit)' : pct >= (warn - min) / range
-    ? 'var(--warn)' : 'var(--ok)'
+  const valueColor = shown == null ? 'var(--muted)' : tagScale(sensor, data).color
 
   const barH = 8
   const barW = 160
@@ -38,11 +35,10 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
     <div style={{
       width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
       alignItems: 'center', justifyContent: 'center', gap: 4,
-      padding: 6, fontSize: 10, fontFamily: 'monospace',
+      padding: 6, fontSize: 10, 
     }}>
       <div style={{
-        fontSize: 9, fontWeight: 700, color: 'var(--muted)',
-        letterSpacing: 1, textTransform: 'uppercase', width: '100%',
+        fontSize: 13, fontWeight: 700, color: 'var(--text-dim)', width: '100%',
         textAlign: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 3,
       }}>
         PID
@@ -50,15 +46,15 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
 
       <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 3 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ color: 'var(--muted)', fontSize: 8 }}>PV</span>
-          <span style={{ color: valueColor, fontWeight: 700, fontSize: 14 }}>
+          <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>PV</span>
+          <span style={{ color: valueColor, fontWeight: 700, fontSize: 18, letterSpacing: '-.02em' }}>
             {shown != null ? value.toFixed(decimals) : '--'}
           </span>
-          <span style={{ color: 'var(--muted)', fontSize: 8 }}>{unit}</span>
+          <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{unit}</span>
         </div>
 
         {showBars && (
-          <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--border)', borderRadius: barH / 2 }}>
+          <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--surface)', borderRadius: barH / 2 }}>
             <div style={{
               position: 'absolute', top: 0, left: 0, height: barH,
               width: `${pct * 100}%`, backgroundColor: valueColor,
@@ -73,13 +69,13 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
         )}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ color: 'var(--muted)', fontSize: 8 }}>SP</span>
-          <span style={{ color: 'var(--fg)', fontWeight: 600 }}>{setpoint.toFixed(decimals)}</span>
-          <span style={{ color: 'var(--muted)', fontSize: 8 }}>{unit}</span>
+          <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>SP</span>
+          <span style={{ color: 'var(--fg)', fontWeight: 600, fontSize: 14 }}>{setpoint.toFixed(decimals)}</span>
+          <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>{unit}</span>
         </div>
 
         {showBars && (
-          <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--border)', borderRadius: barH / 2 }}>
+          <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--surface)', borderRadius: barH / 2 }}>
             <div style={{
               position: 'absolute', top: 0, left: 0, height: barH,
               width: `${setpointPct * 100}%`, backgroundColor: 'var(--fg)',
@@ -91,13 +87,13 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
         {showOutput && (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ color: 'var(--muted)', fontSize: 8 }}>OUT</span>
+              <span style={{ color: 'var(--muted)', fontSize: 11.5 }}>OUT</span>
               <span style={{ color: 'var(--cyan)', fontWeight: 600 }}>
                 {outputPct != null ? `${(outputPct * 100).toFixed(1)}%` : '--'}
               </span>
             </div>
             {showBars && (
-              <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--border)', borderRadius: barH / 2 }}>
+              <div style={{ position: 'relative', height: barH, backgroundColor: 'var(--surface)', borderRadius: barH / 2 }}>
                 <div style={{
                   position: 'absolute', top: 0, left: 0, height: barH,
                   width: `${(outputPct ?? 0) * 100}%`, backgroundColor: 'var(--cyan)',
@@ -108,7 +104,7 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
           </>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 7, color: 'var(--muted)', marginTop: 2 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
           <span>Mode: {config.mode ?? 'AUTO'}</span>
           <span>P: {config.pGain ?? '1.0'} I: {config.iGain ?? '0.1'} D: {config.dGain ?? '0.0'}</span>
         </div>
@@ -118,17 +114,17 @@ const PIDFaceplateWidget: React.FC<WidgetProps> = (props) => {
         display: 'flex', gap: 6, marginTop: 2, width: '100%', justifyContent: 'center',
       }}>
         <span style={{
-          padding: '1px 6px', borderRadius: 3, fontSize: 7, fontWeight: 600,
+          padding: '2px 9px', borderRadius: 999, fontSize: 11, fontWeight: 600,
           backgroundColor: (config.mode ?? 'AUTO') === 'AUTO' ? 'var(--ok)' : 'var(--border)',
           color: (config.mode ?? 'AUTO') === 'AUTO' ? 'var(--bg)' : 'var(--muted)',
         }}>AUTO</span>
         <span style={{
-          padding: '1px 6px', borderRadius: 3, fontSize: 7, fontWeight: 600,
+          padding: '2px 9px', borderRadius: 999, fontSize: 11, fontWeight: 600,
           backgroundColor: config.mode === 'MAN' ? 'var(--warn)' : 'var(--border)',
           color: config.mode === 'MAN' ? 'var(--bg)' : 'var(--muted)',
         }}>MAN</span>
         <span style={{
-          padding: '1px 6px', borderRadius: 3, fontSize: 7, fontWeight: 600,
+          padding: '2px 9px', borderRadius: 999, fontSize: 11, fontWeight: 600,
           backgroundColor: config.mode === 'CAS' ? 'var(--cyan)' : 'var(--border)',
           color: config.mode === 'CAS' ? 'var(--bg)' : 'var(--muted)',
         }}>CAS</span>

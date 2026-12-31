@@ -43,19 +43,19 @@ const SliderWidget: React.FC<WidgetProps> = (props) => {
       padding: '4px 10px', gap: 2, overflow: 'hidden',
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '60%' }}>
+        <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-dim)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '60%' }}>
           {sensor?.name ?? ''}
         </span>
         {showValue && (
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--fg)', fontVariantNumeric: 'tabular-nums' }}>
-            {(localValue ?? shown)?.toFixed(decimals) ?? '--'}{unit ? ` ${unit}` : ''}
+          <span style={{ fontSize: 16, fontWeight: 700, letterSpacing: '-.02em', color: 'var(--fg)' }}>
+            {(localValue ?? shown)?.toFixed(decimals) ?? '—'}{unit ? ` ${unit}` : ''}
           </span>
         )}
       </div>
       <div style={{ position: 'relative', width: '100%', height: 22 }}>
         <div style={{
           position: 'absolute', left: 0, top: '50%', width: '100%', height: 6,
-          transform: 'translateY(-50%)', borderRadius: 3, background: 'var(--border)',
+          transform: 'translateY(-50%)', borderRadius: 3, background: 'var(--surface)',
         }} />
         <div style={{
           position: 'absolute', left: 0, top: '50%', width: `${pct * 100}%`, height: 6,
@@ -82,13 +82,13 @@ const SliderWidget: React.FC<WidgetProps> = (props) => {
           background: onWriteValue ? sliderColor : 'var(--muted)',
           transform: 'translate(-50%, -50%)',
           transition: localValue === null ? 'left 0.3s' : 'none',
-          boxShadow: '0 1px 4px rgba(0,0,0,.3)',
+          boxShadow: '0 0 0 3px var(--card)',
           pointerEvents: 'none',
         }} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <span style={{ fontSize: 9, color: 'var(--muted)' }}>{min}</span>
-        <span style={{ fontSize: 9, color: 'var(--muted)' }}>{max}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{min}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{max}</span>
       </div>
     </div>
   )

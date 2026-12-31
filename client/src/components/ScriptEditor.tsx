@@ -104,7 +104,7 @@ function ConfirmDialog({
               background: confirmColor === 'var(--crit)'
                 ? 'rgba(239,68,68,.15)'
                 : confirmColor === 'var(--ok)'
-                  ? 'rgba(34,197,94,.15)'
+                  ? 'color-mix(in srgb, var(--ok) 15%, transparent)'
                   : 'rgba(34,211,238,.15)',
               color: confirmColor,
               cursor: loading ? 'not-allowed' : 'pointer',
@@ -553,7 +553,7 @@ export function ScriptEditor() {
                   ...btnStyle,
                   alignSelf: 'flex-start',
                   border: '1px solid var(--ok)',
-                  background: 'rgba(34,197,94,.15)',
+                  background: 'color-mix(in srgb, var(--ok) 15%, transparent)',
                   color: 'var(--ok)',
                   cursor: testing ? 'not-allowed' : 'pointer',
                   opacity: testing ? 0.5 : 1,
@@ -566,8 +566,8 @@ export function ScriptEditor() {
               {testResult && (
                 <div style={{
                   padding: '12px', borderRadius: 6,
-                  background: testResult.success ? 'rgba(34,197,94,.06)' : 'rgba(239,68,68,.06)',
-                  border: `1px solid ${testResult.success ? 'rgba(34,197,94,.2)' : 'rgba(239,68,68,.2)'}`,
+                  background: testResult.success ? 'color-mix(in srgb, var(--ok) 6%, transparent)' : 'rgba(239,68,68,.06)',
+                  border: `1px solid ${testResult.success ? 'color-mix(in srgb, var(--ok) 20%, transparent)' : 'rgba(239,68,68,.2)'}`,
                   display: 'flex', flexDirection: 'column', gap: 6,
                 }}>
                   <div style={{

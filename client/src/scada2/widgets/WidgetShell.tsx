@@ -248,7 +248,7 @@ function WidgetShellInner({
           touchAction: slider ? 'none' : undefined,
           ...(blink === 'flash' ? { animationDuration: `${blinkPeriod(cfg)}ms` } : {}),
           background: instance.type === 'data_table' ? 'var(--card)' : 'transparent',
-          borderRadius: instance.type === 'data_table' ? 6 : 0,
+          borderRadius: instance.type === 'data_table' || framed ? 10 : 0,
         }}
       >
         {framed && framed.marker && (

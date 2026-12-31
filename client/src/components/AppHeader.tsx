@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { btnStyle, displayShortcut } from '../styles'
-import { ShortcutsConfigPanel } from '../ShortcutsConfigPanel'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { displayShortcut } from '../styles'
+import { fitTabs } from '../fitTabs'
+import { useTheme } from '../ThemeContext'
 import type { BrandingSettings } from '../edition'
 import type { Screen } from '../types'
 import { UnifiedBell } from './UnifiedBell'
@@ -17,91 +19,12 @@ const useIsMobile = () => {
   return mobile
 }
 
-/* ── Shared styles ── */
-const SEGMENT_BTN: React.CSSProperties = {
-  fontFamily: 'var(--font-ui)',
-  fontSize: 12,
-  fontWeight: 600,
-  padding: '5px 12px',
-  border: 'none',
-  cursor: 'pointer',
-  display: 'flex',
-  alignItems: 'center',
-  gap: 4,
-  background: 'transparent',
-  color: 'var(--muted)',
-  transition: 'color 0.15s, background 0.15s',
-  whiteSpace: 'nowrap',
-}
-
-const SEGMENT_ACTIVE_CYAN: React.CSSProperties = {
-  ...SEGMENT_BTN,
-  color: 'var(--cyan)',
-  background: 'var(--card)',
-  boxShadow: 'inset 0 0 0 1px var(--border)',
-  borderRadius: 6,
-}
-
-const SEGMENT_ACTIVE_WARN: React.CSSProperties = {
-  ...SEGMENT_BTN,
-  color: 'var(--warn)',
-  background: 'var(--card)',
-  boxShadow: 'inset 0 0 0 1px var(--border)',
-  borderRadius: 6,
-}
-
-const SEGMENT_GROUP: React.CSSProperties = {
-  display: 'flex',
-  borderRadius: 8,
-  overflow: 'hidden',
-  border: '1px solid var(--border)',
-  background: 'var(--bg)',
-}
-
-const ICON_BTN: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 32,
-  height: 32,
-  borderRadius: 6,
-  border: '1px solid var(--border)',
-  background: 'var(--card)',
-  color: 'var(--muted)',
-  cursor: 'pointer',
-  position: 'relative' as const,
-  transition: 'border-color 0.15s, color 0.15s, background 0.15s',
-}
-
-const DIVIDER_V: React.CSSProperties = {
-  width: 1,
-  height: 18,
-  background: 'var(--border)',
-  margin: '0 4px',
-  flexShrink: 0,
-}
-
+/** Phone screen tabs. */
 const INLINE_TAB: React.CSSProperties = {
-  padding: '6px 12px',
-  fontSize: 12,
-  fontWeight: 600,
-  border: 'none',
-  borderBottom: '2px solid transparent',
-  color: 'var(--muted)',
-  background: 'transparent',
-  cursor: 'pointer',
-  whiteSpace: 'nowrap',
-  transition: 'color 0.15s, border-color 0.15s',
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
+  padding: '0 14px', height: 44, fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0,
+  color: 'var(--text-dim)', borderBottom: '3px solid transparent', display: 'flex', alignItems: 'center', gap: 6,
 }
-
-const INLINE_TAB_ACTIVE: React.CSSProperties = {
-  ...INLINE_TAB,
-  borderBottom: '2px solid var(--cyan)',
-  color: 'var(--cyan)',
-}
+const INLINE_TAB_ACTIVE: React.CSSProperties = { ...INLINE_TAB, borderBottomColor: 'var(--cyan)', color: 'var(--text)', fontWeight: 600 }
 
 interface MenuItem {
   label: string
@@ -109,8 +32,7 @@ interface MenuItem {
   onClick: () => void
   shortcut?: string
   danger?: boolean
-  active?: boolean
-  activeColor?: string
+  current?: boolean
 }
 
 interface Props {
@@ -124,7 +46,8 @@ interface Props {
   showShortcutsPanel: boolean
   onToggleShortcutsPanel: () => void
   shortcutsPanel: React.ReactNode
-  mode: 'live' | 'history' | 'system' | 'flows' | 'tags' | 'assets' | 'scripts'
+  /** First path segment of the open page ('' for the screens). */
+  page: string
   onSettingsClick: () => void
   onDataManagerClick: () => void
   onFlowsClick: () => void
@@ -159,84 +82,48 @@ interface Props {
   onAddSource: () => void
   canAddSource: boolean
   onAutoArrange?: () => void
-  editLabel: string
   onToggleEditMode: () => void
+  /** Leave the open page for the current screen. */
+  onScreensClick: () => void
+  /** View and mode controls, at the right of the screen tabs. */
+  controls?: React.ReactNode
+  /** The 2D and 3D views edit their screen with their own button: here Edit only changes the list of screens. */
+  editsScreenListOnly?: boolean
 }
 
-/* ── Action Menu (dropdown) ── */
-function ActionMenu({ items, trigger }: { items: MenuItem[]; trigger: React.ReactNode }) {
+/* ── Dropdown menu ── */
+function ActionMenu({ items, label, className, children, align = 'right', header }: {
+  items: MenuItem[]
+  label: string
+  className: string
+  children: React.ReactNode
+  align?: 'left' | 'right'
+  header?: React.ReactNode
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
+    const away = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', away)
+    window.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc) }
   }, [open])
 
   return (
-    <div style={{ position: 'relative' }} ref={ref}>
-      <button onClick={() => setOpen(o => !o)} aria-haspopup="true" aria-expanded={open} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', display: 'contents' }}>{trigger}</button>
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }} ref={ref}>
+      <button className={className} onClick={() => setOpen(o => !o)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}>{children}</button>
       {open && (
-        <div role="menu" style={{
-          position: 'absolute',
-          top: 'calc(100% + 6px)',
-          right: 0,
-          minWidth: 200,
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: 8,
-          boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
-          zIndex: 200,
-          padding: '4px 0',
-          overflow: 'hidden',
-        }}>
-          {items.map((item, i) => (
-            <button
-              key={i}
-              role="menuitem"
-              onClick={() => { setOpen(false); item.onClick() }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                width: '100%',
-                padding: '9px 14px',
-                fontSize: 13,
-                fontWeight: 500,
-                border: 'none',
-                background: item.active ? `rgba(${item.activeColor === 'purple' ? '168,85,247' : item.activeColor === 'amber' ? '245,158,11' : '34,197,94'},.1)` : 'none',
-                color: item.danger ? 'var(--crit)' : item.active
-                  ? item.activeColor === 'purple' ? '#a855f7'
-                  : item.activeColor === 'amber' ? '#f59e0b'
-                  : 'var(--cyan)'
-                  : 'var(--fg)',
-                cursor: 'pointer',
-                textAlign: 'left' as const,
-                fontFamily: 'var(--font-ui)',
-                transition: 'background 0.1s',
-              }}
-              onMouseEnter={e => { if (!item.active) (e.currentTarget.style.background = 'var(--hover-overlay)') }}
-              onMouseLeave={e => { if (!item.active) (e.currentTarget.style.background = 'none') }}
-            >
-              <span style={{ width: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{item.icon}</span>
-              <span style={{ flex: 1 }}>{item.label}</span>
-              {item.shortcut && (
-                <kbd style={{
-                  fontFamily: "var(--font-mono)", fontSize: 10, padding: '1px 5px',
-                  borderRadius: 3, background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--muted)',
-                }}>{displayShortcut(item.shortcut)}</kbd>
-              )}
+        <div role="menu" className="vt-menu" style={align === 'left' ? { left: 0 } : { right: 0 }}>
+          {header}
+          {items.map(item => (
+            <button key={item.label} role="menuitem" className={item.danger ? 'danger' : undefined} aria-current={item.current ? 'page' : undefined}
+              onClick={() => { setOpen(false); item.onClick() }}>
+              {item.icon && <span className="ico">{item.icon}</span>}
+              <span>{item.label}</span>
+              {item.shortcut && <kbd>{displayShortcut(item.shortcut)}</kbd>}
             </button>
           ))}
         </div>
@@ -245,8 +132,65 @@ function ActionMenu({ items, trigger }: { items: MenuItem[]; trigger: React.Reac
   )
 }
 
+const Chevron = () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
+
+/** Screen tabs that fit in the bar; the rest open from a menu. The open screen always keeps its tab. */
+function ScreenTabs({ tabs, active, onSelect, extra, moreLabel }: {
+  tabs: { id: string; label: string; shortcut?: string }[]
+  active: string
+  onSelect: (id: string) => void
+  extra?: React.ReactNode
+  moreLabel: (n: number) => string
+}) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState<{ widths: number[]; room: number }>({ widths: [], room: Infinity })
+  const names = tabs.map(x => x.label).join('\n')
+
+  useLayoutEffect(() => {
+    const box = boxRef.current, row = measureRef.current
+    if (!box || !row) return
+    const measure = () => setFit({ widths: [...row.children].map(c => (c as HTMLElement).offsetWidth), room: box.clientWidth })
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    // The row changes width when the web font arrives, the box when the window does.
+    const ro = new ResizeObserver(measure)
+    ro.observe(box); ro.observe(row)
+    return () => ro.disconnect()
+  }, [names])
+
+  const shown = fitTabs(fit.widths, tabs.findIndex(x => x.id === active), fit.room - (extra ? 90 : 0), tabs.length)
+  const hidden = tabs.filter((_, i) => !shown.has(i))
+  return (
+    <div className="vt-tabs" ref={boxRef}>
+      <div className="vt-tabs-measure" ref={measureRef} aria-hidden>
+        {tabs.map(x => <span key={x.id} className="vt-tab" style={{ fontWeight: 600 }}>{x.label}</span>)}
+      </div>
+      <div role="tablist" style={{ display: 'flex' }}>
+        {tabs.map((x, i) => shown.has(i) && (
+          <button key={x.id} role="tab" className="vt-tab" aria-selected={x.id === active} onClick={() => onSelect(x.id)}
+            title={x.shortcut ? `${x.label}  ${displayShortcut(x.shortcut)}` : undefined}>{x.label}</button>
+        ))}
+      </div>
+      {hidden.length > 0 && (
+        <ActionMenu className="vt-tab" align="left" label={moreLabel(hidden.length)}
+          items={hidden.map(x => ({ label: x.label, icon: null, shortcut: x.shortcut, onClick: () => onSelect(x.id) }))}>
+          {moreLabel(hidden.length)}<Chevron />
+        </ActionMenu>
+      )}
+      {extra}
+    </div>
+  )
+}
+
 /* ── Inline SVG icons (small, 14px) ── */
 const Icons = {
+  moon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></svg>,
+  sun: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>,
+  keyboard: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" /></svg>,
+  gear: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>,
+  plus: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden><path d="M5 12h14M12 5v14" /></svg>,
+  trash: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" /></svg>,
   bell: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>,
   tag: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>,
   layers: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>,
@@ -271,15 +215,17 @@ export function AppHeader({
   branding, editMode, onBrandingClick,
   activeAlarmCount, alarmsUnavailable = false, effectiveNavShortcuts,
   showShortcutsPanel, onToggleShortcutsPanel, shortcutsPanel,
-  mode, onSettingsClick, onDataManagerClick, onFlowsClick, onTagsClick, isAdmin, canOperate = isAdmin,
+  page, onSettingsClick, onDataManagerClick, onFlowsClick, onTagsClick, isAdmin, canOperate = isAdmin,
   username, onLogout, onAlarmPanelToggle, onCommandPanelToggle, onExportClick, onShiftHandoverToggle,
   onSnapshotsClick, onAuditPanelToggle, onImportWizardClick, onNodeRedWizardClick, onInTouchWizardClick, onMqttPanelClick, onEdrPanelClick, onAssetsClick, onScriptsClick, onSystemClick,
   // Screen tabs
   screens, activeScreen, onTabClick,
   onRenameScreen, onDeleteScreen, onAddScreen,
   onAddSource, canAddSource, onAutoArrange,
-  editLabel, onToggleEditMode,
+  onToggleEditMode, onScreensClick, controls, editsScreenListOnly = false,
 }: Props) {
+  const { t } = useTranslation()
+  const { resolvedTheme, setTheme } = useTheme()
   // `isAdmin` above is any role that configures; the audit log is for admins only.
   const { isAdmin: isStrictAdmin } = useRole()
   const isMobile = useIsMobile()
@@ -293,34 +239,36 @@ export function AppHeader({
     return () => window.removeEventListener('keydown', handler)
   }, [drawerOpen, closeDrawer])
 
-  /* ── Build action menu items ── */
-  const actionItems: MenuItem[] = [
-    { label: 'Data Manager', icon: Icons.db, onClick: onDataManagerClick },
-    { label: 'Export Data', icon: Icons.download, onClick: onExportClick },
-    ...(isAdmin ? [{ label: 'Config Snapshots', icon: Icons.save, onClick: onSnapshotsClick }] : []),
+  /* ── Pages in the top bar; the rest go under More ── */
+  const pages = [
+    { id: '', label: t('nav.screens'), onClick: onScreensClick },
+    { id: 'alarms', label: t('nav.alarms'), onClick: onAlarmPanelToggle },
+    ...(isAdmin ? [{ id: 'tags', label: t('nav.tags'), onClick: onTagsClick }] : []),
     // Shift handovers are read and written by operators (the server refuses viewers).
-    ...(canOperate ? [{ label: 'Shift Handover', icon: Icons.clipboard, onClick: onShiftHandoverToggle }] : []),
-    { label: 'Commands', icon: Icons.pen, onClick: onCommandPanelToggle },
+    ...(canOperate ? [{ id: 'shift', label: t('nav.shift'), onClick: onShiftHandoverToggle }] : []),
   ]
-
-  const flowsItem: MenuItem = { label: 'Flows', icon: Icons.layers, onClick: onFlowsClick, active: true, activeColor: 'amber' }
-  if (isAdmin) {
-    actionItems.push(
-      { label: 'Tags', icon: Icons.tag, onClick: onTagsClick, active: true, activeColor: 'green' },
-      { label: 'Assets', icon: Icons.briefcase, onClick: onAssetsClick, active: true, activeColor: 'purple' },
-      flowsItem,
-      { label: 'Scripts', icon: Icons.code, onClick: onScriptsClick, active: true, activeColor: 'green' },
-      { label: 'System', icon: Icons.settings, onClick: onSystemClick, active: true, activeColor: 'green' },
+  const current = page === 'sensor' ? '' : page
+  const actionItems: MenuItem[] = [
+    { label: t('nav.dataManager'), icon: Icons.db, onClick: onDataManagerClick, current: page === 'data' },
+    { label: t('nav.commands'), icon: Icons.pen, onClick: onCommandPanelToggle, current: page === 'commands' },
+    ...(canOperate || isAdmin ? [{ label: t('nav.flows'), icon: Icons.layers, onClick: onFlowsClick, current: page === 'flows' }] : []),
+    ...(isAdmin ? [
+      { label: t('nav.assets'), icon: Icons.briefcase, onClick: onAssetsClick, current: page === 'assets' },
+      { label: 'Scripts', icon: Icons.code, onClick: onScriptsClick, current: page === 'scripts' },
+      { label: t('nav.system'), icon: Icons.settings, onClick: onSystemClick, current: page === 'system' },
+    ] : []),
+    { label: t('nav.export'), icon: Icons.download, onClick: onExportClick },
+    ...(isAdmin ? [
+      { label: t('nav.snapshots'), icon: Icons.save, onClick: onSnapshotsClick },
       { label: 'Import Data', icon: Icons.upload, onClick: onImportWizardClick },
       { label: 'Node-RED Import', icon: Icons.layers, onClick: onNodeRedWizardClick },
       { label: 'InTouch Import', icon: Icons.upload, onClick: onInTouchWizardClick },
       { label: 'MQTT Broker', icon: Icons.mail, onClick: onMqttPanelClick },
       { label: 'EDR Compat', icon: Icons.shield, onClick: onEdrPanelClick },
-    )
-    if (isStrictAdmin) actionItems.push({ label: 'Audit Log', icon: Icons.audit, onClick: onAuditPanelToggle })
-  } else if (canOperate) {
-    actionItems.push(flowsItem)
-  }
+    ] : []),
+    ...(isStrictAdmin ? [{ label: 'Audit Log', icon: Icons.audit, onClick: onAuditPanelToggle }] : []),
+    ...(isAdmin && editsScreenListOnly ? [{ label: editMode ? t('nav.screenListDone') : t('nav.screenListEdit'), icon: Icons.pen, onClick: onToggleEditMode }] : []),
+  ]
 
   const drawerItemStyle: React.CSSProperties = {
     display: 'flex', alignItems: 'center', gap: 12,
@@ -331,209 +279,87 @@ export function AppHeader({
   }
 
   /* ── Render screen tab (inline in header) ── */
-  const renderTab = (id: string, label: string, isActive: boolean, shortcut?: string) => (
-    <button
-      key={id}
-      role="tab"
-      aria-selected={isActive}
-      style={isActive ? INLINE_TAB_ACTIVE : INLINE_TAB}
-      onClick={() => onTabClick(id)}
-    >
-      {label}
-      {shortcut && (
-        <kbd style={{
-          fontFamily: "var(--font-mono)", fontSize: 9, padding: '1px 4px',
-          borderRadius: 3, background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--muted)',
-        }}>{displayShortcut(shortcut)}</kbd>
-      )}
-    </button>
+  const renderTab = (id: string, label: string, isActive: boolean) => (
+    <button key={id} role="tab" aria-selected={isActive} style={isActive ? INLINE_TAB_ACTIVE : INLINE_TAB} onClick={() => onTabClick(id)}>{label}</button>
   )
+
+  const openScreen = screens.find(s => s.id === activeScreen)
+  const bell = <UnifiedBell authed={true} activeAlarmCount={activeAlarmCount} alarmsUnavailable={alarmsUnavailable} onOpenAlarmPanel={onAlarmPanelToggle} countAlarms={isMobile} />
 
   return (
     <>
-      {/* ── Main header bar ── */}
-      <nav role="navigation" aria-label="Main navigation" style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: isMobile ? '0 10px' : '0 16px',
-        height: isMobile ? 48 : 48,
-        flexShrink: 0,
-        borderBottom: '1px solid var(--border)',
-        background: 'var(--card)',
-      }}>
-        {/* ── Left: Branding + screen tabs ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 0, minWidth: 0, overflow: 'hidden' }}>
-          <div
-            style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: editMode ? 'pointer' : 'default', flexShrink: 0 }}
-            onClick={onBrandingClick}
-          >
-            <img src={branding.logo || '/favicon-32.png'} alt={branding.title} style={{ width: isMobile ? 20 : 22, height: isMobile ? 20 : 22, borderRadius: 4, objectFit: 'contain' }} />
-            <span style={{ fontSize: isMobile ? 14 : 14, fontWeight: 700, color: 'var(--fg)', whiteSpace: 'nowrap', letterSpacing: '-.01em' }}>
-              {branding.title}
-            </span>
-            {!isMobile && branding.subtitle && (
-              <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 400, whiteSpace: 'nowrap' }}>
-                {branding.subtitle}
-              </span>
-            )}
-            {editMode && (
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="2" style={{ marginLeft: -2, flexShrink: 0 }}>
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-            )}
-          </div>
-
-          {/* Divider between branding and tabs */}
-          {!isMobile && (
-            <div style={{ width: 1, height: 20, background: 'var(--border)', margin: '0 8px', flexShrink: 0 }} />
-          )}
-
-          {/* Screen tabs (desktop only) */}
-          {!isMobile && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 0, overflow: 'hidden' }}>
-              {renderTab('all', 'Overview', activeScreen === 'all', effectiveNavShortcuts['screen:all'])}
-              {screens.map(s => (
-                <div key={s.id} style={{ position: 'relative' }}>
-                  {renderTab(s.id, s.name, activeScreen === s.id, effectiveNavShortcuts[`screen:${s.id}`])}
-                  {editMode && (
-                    <div style={{ position: 'absolute', top: 2, right: 2, display: 'flex', gap: 2 }}>
-                      <button aria-label={`Rename ${s.name}`} onClick={e => { e.stopPropagation(); onRenameScreen(s.id, s.name); }} style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: 10, padding: '0 2px', lineHeight: 1 }}>&#9998;</button>
-                      <button aria-label={`Delete ${s.name}`} onClick={e => { e.stopPropagation(); onDeleteScreen(s.id, s.name); }} style={{ background: 'none', border: 'none', color: 'var(--crit)', cursor: 'pointer', fontSize: 10, padding: '0 2px', lineHeight: 1 }}>&times;</button>
-                    </div>
-                  )}
-                </div>
-              ))}
-              {editMode && (
-                <button onClick={onAddScreen} style={{ ...INLINE_TAB, color: 'var(--green)', borderBottom: 'none' }}>+</button>
-              )}
-            </div>
-          )}
+      {/* ── Top bar: product, pages, account ── */}
+      <nav role="navigation" aria-label="Main navigation" className="vt-bar" style={isMobile ? { padding: '0 12px' } : undefined}>
+        <div className="vt-brand" style={{ cursor: editMode ? 'pointer' : 'default' }} onClick={onBrandingClick} title={branding.subtitle || undefined}>
+          <img src={branding.logo || '/favicon-32.png'} alt="" />
+          <span>{branding.title}</span>
+          {editMode && <span style={{ color: 'var(--text-muted)' }}>{Icons.pen}</span>}
         </div>
 
-        {/* ── Right: actions ── */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 4, justifyContent: 'flex-end', flexShrink: 0 }}>
-          {/* Edit mode controls (desktop only) */}
-          {!isMobile && isAdmin && (
-            <button style={{
-              ...btnStyle,
-              fontSize: 11,
-              padding: '4px 10px',
-              borderColor: editMode ? 'var(--cyan)' : 'var(--border)',
-              color: editMode ? 'var(--cyan)' : 'var(--muted)',
-            }} onClick={onToggleEditMode}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-              <span>{editLabel}</span>
-            </button>
-          )}
-          {!isMobile && editMode && canAddSource && (
-            <button style={{ ...btnStyle, fontSize: 11, padding: '4px 10px', borderColor: 'var(--green)', color: 'var(--green)' }} onClick={onAddSource}>+ Source</button>
-          )}
-          {!isMobile && editMode && onAutoArrange && (
-            <button style={{ ...btnStyle, fontSize: 11, padding: '4px 10px', borderColor: '#a78bfa', color: '#a78bfa' }} onClick={onAutoArrange}>Arrange</button>
-          )}
-
-          {!isMobile && <div style={DIVIDER_V} />}
-
-          {/* Unified bell */}
-          <UnifiedBell authed={true} activeAlarmCount={activeAlarmCount} alarmsUnavailable={alarmsUnavailable} onOpenAlarmPanel={onAlarmPanelToggle} />
-
-          {/* Keyboard shortcuts (desktop only) */}
-          {!isMobile && (
-            <div style={{ position: 'relative' }}>
-              <button
-                onClick={onToggleShortcutsPanel}
-                aria-label="Keyboard shortcuts"
-                title="Keyboard shortcuts"
-                style={{
-                  ...ICON_BTN,
-                  color: showShortcutsPanel ? 'var(--cyan)' : 'var(--muted)',
-                  borderColor: showShortcutsPanel ? 'var(--cyan)' : 'var(--border)',
-                  background: showShortcutsPanel ? 'rgba(34,197,94,.1)' : 'var(--card)',
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h8"/></svg>
+        {!isMobile && (
+          <div className="vt-pages">
+            {pages.map(p => (
+              <button key={p.id} className="vt-page" aria-current={current === p.id ? 'page' : undefined} onClick={p.onClick}>
+                {p.label}
+                {p.id === 'alarms' && activeAlarmCount > 0 && <span className="vt-count">{activeAlarmCount > 999 ? '999+' : activeAlarmCount}</span>}
               </button>
-              {shortcutsPanel}
-            </div>
-          )}
+            ))}
+            <ActionMenu className="vt-page" align="left" label={t('nav.more')} items={actionItems}>{t('nav.more')}<Chevron /></ActionMenu>
+          </div>
+        )}
 
-          {!isMobile && <div style={DIVIDER_V} />}
-
-          {/* Settings (desktop only) */}
-          {!isMobile && (
-            <button
-              onClick={onSettingsClick}
-              aria-label="Settings"
-              title="Settings"
-              style={ICON_BTN}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <div className="vt-actions">
+          {bell}
+          {isMobile ? (
+            <button className="vt-icon hamburger-menu" onClick={() => setDrawerOpen(true)} aria-label="Open menu">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M3 6h18M3 12h18M3 18h18" /></svg>
             </button>
-          )}
-
-          {/* Action Menu (desktop only) */}
-          {!isMobile && (
-            <ActionMenu
-              items={actionItems}
-              trigger={
-                <button
-                  aria-label="More actions"
-                  title="More actions"
-                  style={ICON_BTN}
-                >
-                  {Icons.more}
-                </button>
-              }
-            />
-          )}
-
-          {/* User badge + Logout (desktop only) */}
-          {!isMobile && username && (
-            <ActionMenu
-              items={[
-                { label: `Logged in as ${username}`, icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>, onClick: () => {} },
-                { label: 'Logout', icon: Icons.logout, onClick: onLogout, danger: true },
-              ]}
-              trigger={
-                <button
-                  aria-label={`User: ${username}`}
-                  title={username}
-                  style={{
-                    ...ICON_BTN,
-                    width: 'auto',
-                    padding: '0 8px',
-                    gap: 5,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: 'var(--fg)',
-                  }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                  <span style={{ maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }}>{username}</span>
-                </button>
-              }
-            />
-          )}
-
-          {/* Hamburger (mobile only) */}
-          {isMobile && (
-            <button
-              className="hamburger-menu"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open menu"
-              style={{ ...ICON_BTN, width: 36, height: 36 }}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <line x1="3" y1="6" x2="21" y2="6" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-                <line x1="3" y1="18" x2="21" y2="18" />
-              </svg>
-            </button>
+          ) : (
+            <>
+              <button className="vt-icon" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+                aria-label={t(resolvedTheme === 'dark' ? 'nav.lightMode' : 'nav.darkMode')} title={t(resolvedTheme === 'dark' ? 'nav.lightMode' : 'nav.darkMode')}>
+                {resolvedTheme === 'dark' ? Icons.moon : Icons.sun}
+              </button>
+              <div style={{ position: 'relative' }}>
+                <button className={`vt-icon${showShortcutsPanel ? ' on' : ''}`} onClick={onToggleShortcutsPanel} aria-label="Keyboard shortcuts" title="Keyboard shortcuts">{Icons.keyboard}</button>
+                {shortcutsPanel}
+              </div>
+              <button className="vt-icon" onClick={onSettingsClick} aria-label={t('nav.settings')} title={t('nav.settings')}>{Icons.gear}</button>
+              {username && (
+                <ActionMenu className="vt-user" label={`User: ${username}`} header={<div className="who">{username}</div>}
+                  items={[{ label: 'Logout', icon: Icons.logout, onClick: onLogout, danger: true }]}>{username.slice(0, 2)}</ActionMenu>
+              )}
+            </>
           )}
         </div>
       </nav>
+
+      {/* ── Second bar: this plant's screens and how to view them ── */}
+      {!isMobile && current === '' && (
+        <div className="vt-bar2">
+          <ScreenTabs
+            tabs={[{ id: 'all', label: t('footer.overview'), shortcut: effectiveNavShortcuts['screen:all'] }, ...screens.map(s => ({ id: s.id, label: s.name, shortcut: effectiveNavShortcuts[`screen:${s.id}`] }))]}
+            active={activeScreen}
+            onSelect={onTabClick}
+            moreLabel={n => t('nav.moreScreens', { count: n })}
+            extra={editMode && (
+              <div style={{ display: 'flex', alignItems: 'center' }}>
+                {openScreen && <button className="vt-icon" aria-label={`Rename ${openScreen.name}`} title={`Rename ${openScreen.name}`} onClick={() => onRenameScreen(openScreen.id, openScreen.name)}>{Icons.pen}</button>}
+                {openScreen && <button className="vt-icon" style={{ color: 'var(--crit)' }} aria-label={`Delete ${openScreen.name}`} title={`Delete ${openScreen.name}`} onClick={() => onDeleteScreen(openScreen.id, openScreen.name)}>{Icons.trash}</button>}
+                <button className="vt-icon" aria-label={t('dashboard.newScreen')} title={t('dashboard.newScreen')} onClick={onAddScreen}>{Icons.plus}</button>
+              </div>
+            )}
+          />
+          <div className="vt-controls">
+            {controls}
+            {editMode && canAddSource && <button className="vt-btn sm" onClick={onAddSource}>{t('nav.addTags')}</button>}
+            {editMode && onAutoArrange && !editsScreenListOnly && <button className="vt-btn sm" onClick={onAutoArrange}>{t('nav.arrange')}</button>}
+            {isAdmin && (!editsScreenListOnly || editMode) && (
+              <button className={`vt-btn sm${editMode ? ' go' : ''}`} onClick={onToggleEditMode}>{editMode ? t('nav.done') : t('nav.edit')}</button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Mobile sub-bar: screen tabs + view mode ── */}
       {isMobile && (

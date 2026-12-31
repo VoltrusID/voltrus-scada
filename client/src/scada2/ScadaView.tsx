@@ -447,27 +447,13 @@ export const ScadaView: React.FC<Props> = ({
             }}>{Math.round(scale * 100)}%</button>
             <IconBtn title="Zoom in (Ctrl++)" onClick={() => zoomBy(1)}><path d="M12 5v14M5 12h14" /></IconBtn>
             {sep}
-            <button onClick={handleSave} disabled={!dirty || saving} title="Save (Ctrl+S)" style={{
-              padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 600,
-              border: `1px solid ${dirty ? 'var(--cyan)' : 'var(--border)'}`,
-              background: dirty ? 'color-mix(in srgb, var(--cyan) 14%, transparent)' : 'transparent',
-              color: dirty ? 'var(--cyan)' : 'var(--muted)', cursor: dirty ? 'pointer' : 'default',
-            }}>{saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}</button>
+            <button className={`vt-btn sm${dirty ? ' on' : ''}`} onClick={handleSave} disabled={!dirty || saving} title="Save (Ctrl+S)">{saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}</button>
           </>
         )}
-        {sep}
         {onOpenDesigner && !editMode && (
-          <button onClick={onOpenDesigner} disabled={!loaded} title="Open this screen in the Voltrus Designer (beta)" data-testid="open-designer" style={{
-            padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: 'pointer',
-            border: '1px solid var(--cyan)', background: 'color-mix(in srgb, var(--cyan) 12%, transparent)', color: 'var(--cyan)',
-          }}>Designer</button>
+          <button className="vt-btn sm" onClick={onOpenDesigner} disabled={!loaded} title="Open this screen in the Voltrus Designer (beta)" data-testid="open-designer">Designer</button>
         )}
-        <button onClick={toggleEdit} disabled={!loaded || saving} title={editMode ? 'Save and leave edit mode' : loaded ? 'Edit screen' : 'Loading screen…'} style={{
-          padding: '3px 10px', borderRadius: 5, fontSize: 11, fontWeight: 600, cursor: 'pointer',
-          border: `1px solid ${editMode ? 'var(--warn)' : 'var(--border)'}`,
-          background: editMode ? 'color-mix(in srgb, var(--warn) 12%, transparent)' : 'transparent',
-          color: editMode ? 'var(--warn)' : 'var(--fg)',
-        }}>{editMode ? 'Done' : 'Edit'}</button>
+        <button className={`vt-btn sm${editMode ? ' go' : ''}`} style={{ marginLeft: 4 }} onClick={toggleEdit} disabled={!loaded || saving} title={editMode ? 'Save and leave edit mode' : loaded ? 'Edit screen' : 'Loading screen…'}>{editMode ? 'Done' : 'Edit'}</button>
       </div>,
     )
     return () => toolbarSlotSetter(null)

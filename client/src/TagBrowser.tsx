@@ -40,7 +40,7 @@ function TreeNode({ node, parentPath, selectedPath, onSelect, dragPath, onDragSt
           padding: '4px 8px',
           borderRadius: 6,
           cursor: 'pointer',
-          background: isSelected ? 'rgba(34,197,94,.1)' : 'transparent',
+          background: isSelected ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'transparent',
           border: isSelected ? '1px solid var(--cyan)' : '1px solid transparent',
           opacity: isDragging ? 0.4 : 1,
           transition: 'background .15s, opacity .15s',

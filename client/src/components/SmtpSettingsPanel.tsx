@@ -63,7 +63,7 @@ export function SmtpSettingsPanel() {
         <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--muted)' }}>Status</span>
         <span style={{
           fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 4,
-          background: configured ? 'rgba(34,197,94,0.15)' : 'rgba(249,115,22,0.15)',
+          background: configured ? 'color-mix(in srgb, var(--ok) 15%, transparent)' : 'rgba(249,115,22,0.15)',
           color: configured ? 'var(--ok)' : 'var(--warn)',
         }}>
           {configured ? 'Configured' : 'Not Configured'}

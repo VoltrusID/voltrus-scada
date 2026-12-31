@@ -127,7 +127,7 @@ function HandoverLogTab({ showCreate, onCreateToggle }: { showCreate: boolean; o
       {showCreate && (
         <div style={{
           padding: '16px 24px', borderBottom: '1px solid var(--border)',
-          background: 'rgba(34,197,94,.04)', flexShrink: 0,
+          background: 'color-mix(in srgb, var(--ok) 4%, transparent)', flexShrink: 0,
         }}>
           <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>New Handover Log</div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -205,7 +205,7 @@ function HandoverLogTab({ showCreate, onCreateToggle }: { showCreate: boolean; o
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{
                     display: 'inline-block', padding: '2px 8px', borderRadius: 4,
-                    fontSize: 11, fontWeight: 600, background: 'rgba(34,197,94,.12)',
+                    fontSize: 11, fontWeight: 600, background: 'color-mix(in srgb, var(--ok) 12%, transparent)',
                     color: 'var(--ok)', fontFamily: 'var(--font-mono)',
                   }}>{h.shift_date}</span>
                   <span style={{
@@ -352,7 +352,7 @@ function AutoReportTab() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
           <span style={{
             display: 'inline-block', padding: '2px 8px', borderRadius: 4,
-            fontSize: 11, fontWeight: 600, background: 'rgba(34,197,94,.12)',
+            fontSize: 11, fontWeight: 600, background: 'color-mix(in srgb, var(--ok) 12%, transparent)',
             color: 'var(--ok)', fontFamily: 'var(--font-mono)',
           }}>{report.shift_date}</span>
           <span style={{

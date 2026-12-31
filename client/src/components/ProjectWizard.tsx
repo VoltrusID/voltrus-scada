@@ -127,12 +127,12 @@ export function ProjectWizard() {
 
   const btn = (label: string, primary?: boolean) => ({
     padding: '8px 20px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600,
-    background: primary ? '#f97316' : 'var(--border)', color: primary ? '#fff' : 'var(--fg)',
+    background: primary ? 'var(--cyan)' : 'var(--border)', color: primary ? 'var(--on-accent)' : 'var(--fg)',
   } as React.CSSProperties)
 
   const cardBase = { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 10, padding: 20 } as React.CSSProperties
   const stepper = { width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700 } as React.CSSProperties
-  const stepperActive = { ...stepper, background: '#f97316', color: '#fff' }
+  const stepperActive = { ...stepper, background: 'var(--cyan)', color: 'var(--on-accent)' }
   const stepperDone = { ...stepper, background: '#16a34a', color: '#fff' }
   const stepperNext = { ...stepper, background: 'var(--border)', color: 'var(--muted)' }
 
@@ -149,8 +149,8 @@ export function ProjectWizard() {
     cursor: 'pointer',
     fontSize: 13,
     fontWeight: active ? 600 : 400,
-    background: active ? '#f97316' : 'var(--border)',
-    color: active ? '#fff' : 'var(--fg)',
+    background: active ? 'var(--cyan)' : 'var(--border)',
+    color: active ? 'var(--on-accent)' : 'var(--fg)',
   })
 
   return (
@@ -205,7 +205,7 @@ export function ProjectWizard() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
               {industries.map(ind => (
                 <div key={ind.id} onClick={() => { setIndustry(ind.id); setStep('template') }} style={{
-                  ...cardBase, cursor: 'pointer', borderColor: industry === ind.id ? '#f97316' : undefined, padding: 16,
+                  ...cardBase, cursor: 'pointer', borderColor: industry === ind.id ? 'var(--cyan)' : undefined, padding: 16,
                 }}>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>{ind.name}</div>
                 </div>
@@ -233,7 +233,7 @@ export function ProjectWizard() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
               {templates.map(t => (
                 <div key={t.id} onClick={() => { setSelectedTemplate(t.id); loadFeedDetail(t.id) }} style={{
-                  ...cardBase, cursor: 'pointer', borderColor: selectedTemplate === t.id ? '#f97316' : undefined,
+                  ...cardBase, cursor: 'pointer', borderColor: selectedTemplate === t.id ? 'var(--cyan)' : undefined,
                 }}>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>{t.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{t.description}</div>
@@ -271,7 +271,7 @@ export function ProjectWizard() {
                 <div><strong>{feedDetail.alarm_strategy.length}</strong> alarm strategies</div>
                 <div><strong>{feedDetail.equipment_units.length}</strong> equipment units</div>
               </div>
-              <div style={{ fontSize: 12, color: '#f97316', marginTop: 8, fontWeight: 600 }}>
+              <div style={{ fontSize: 12, color: 'var(--cyan)', marginTop: 8, fontWeight: 600 }}>
                 FEED templates are reference designs. Use the I/O list to guide manual configuration, or switch to a Vertical Template for one-click setup.
               </div>
             </div>
@@ -414,7 +414,7 @@ export function ProjectWizard() {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12, marginTop: 20 }}>
               {[
-                ['Tags Created', result.tags_created, '#f97316'],
+                ['Tags Created', result.tags_created, 'var(--cyan)'],
                 ['Alarms Created', result.alarms_created, '#3b82f6'],
                 ['Flows Created', result.flows_created, '#8b5cf6'],
                 ['Dashboards', result.screens_created, '#06b6d4'],

@@ -504,7 +504,7 @@ export function SimProfileManager() {
             ...btnStyle,
             border: '1px solid var(--cyan)',
             background: showForm ? 'transparent' : 'var(--cyan)',
-            color: showForm ? 'var(--muted)' : '#fff',
+            color: showForm ? 'var(--muted)' : 'var(--on-accent)',
             cursor: showForm ? 'not-allowed' : 'pointer',
             opacity: showForm ? 0.5 : 1,
             fontSize: 12, padding: '5px 12px',
@@ -632,7 +632,7 @@ export function SimProfileManager() {
                   ...btnStyle,
                   border: '1px solid var(--cyan)',
                   background: saving ? 'transparent' : 'var(--cyan)',
-                  color: saving ? 'var(--muted)' : '#fff',
+                  color: saving ? 'var(--muted)' : 'var(--on-accent)',
                   cursor: saving ? 'not-allowed' : 'pointer',
                   opacity: saving ? 0.5 : 1,
                 }}

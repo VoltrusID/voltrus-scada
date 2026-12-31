@@ -99,7 +99,22 @@
     "annotations": "Anmerkungen",
     "shiftHandover": "Schichtübergabe",
     "snapshots": "Konfigurationssnapshots",
-    "assets": "Anlagen"
+    "assets": "Anlagen",
+    "screens": "Bilder",
+    "tags": "Tags",
+    "shift": "Schicht",
+    "more": "Mehr",
+    "moreScreens_one": "{{count}} weiteres",
+    "moreScreens_other": "{{count}} weitere",
+    "view": "Ansicht",
+    "time": "Zeit",
+    "lightMode": "Heller Modus",
+    "darkMode": "Dunkler Modus",
+    "done": "Fertig",
+    "addTags": "Tags hinzufügen",
+    "arrange": "Anordnen",
+    "screenListEdit": "Bilderliste bearbeiten",
+    "screenListDone": "Bilderliste fertig bearbeitet"
   },
   "dashboard": {
     "newScreen": "Neuer Bildschirm",
@@ -119,7 +134,12 @@
       "screenReadOnly": "Dieser Bildschirm hat keine Tags in den Ansichten Grid und Canvas. Ein Administrator kann sie hinzufügen.",
       "quickStart": "Quick Start",
       "addDevice": "Gerät hinzufügen"
-    }
+    },
+    "tagCount_one": "{{count}} Tag.",
+    "tagCount_other": "{{count}} Tags.",
+    "outsideLimits_one": "{{count}} außerhalb der Grenzen.",
+    "outsideLimits_other": "{{count}} außerhalb der Grenzen.",
+    "allWithinLimits": "Alle innerhalb der Grenzen."
   },
   "alarms": {
     "title": "Alarme",
@@ -172,7 +192,41 @@
     "ackAlarm": "Alarm quittieren: {{name}}",
     "toggleHistory": "Verlauf ein/aus: {{name}}",
     "filterLabel": "Filter: {{name}}",
-    "tabLabel": "Tab: {{name}}"
+    "tabLabel": "Tab: {{name}}",
+    "open": "Offen",
+    "toAcknowledge": "Zu quittieren",
+    "isHigh": "{{name}} ist hoch",
+    "isLow": "{{name}} ist niedrig",
+    "limitHigh": "Grenze {{limit}}",
+    "limitLow": "Untere Grenze {{limit}}",
+    "above": "Über {{limit}}",
+    "below": "Unter {{limit}}",
+    "limit": "Grenze",
+    "valueThen": "Wert beim Auslösen",
+    "raised": "Ausgelöst",
+    "lastRaised": "Zuletzt ausgelöst",
+    "cleared": "Behoben",
+    "shelvedUntil": "Zurückgestellt bis",
+    "whatToDo": "Was zu tun ist",
+    "openTrend": "Trend",
+    "now": "jetzt",
+    "justNow": "gerade eben",
+    "durationDay": "{{count}} T",
+    "times_one": "{{count}} Mal",
+    "times_other": "{{count}} Mal",
+    "acknowledgeCount": "Alle {{count}} quittieren",
+    "needYou_one": "{{count}} Alarm braucht Sie",
+    "needYou_other": "{{count}} Alarme brauchen Sie",
+    "noneNeedYou": "Nichts zu tun",
+    "moreAcknowledged_one": "{{count}} weiterer ist offen und bereits quittiert.",
+    "moreAcknowledged_other": "{{count}} weitere sind offen und bereits quittiert.",
+    "needsAttention": "Handlungsbedarf",
+    "waitingCount": "{{count}} zu quittieren",
+    "allOpen_one": "{{count}} offener Alarm",
+    "allOpen_other": "Alle {{count}} offenen Alarme",
+    "criticalCount": "{{count}} kritisch",
+    "raisedInAll_one": "Insgesamt {{count}} Mal ausgelöst.",
+    "raisedInAll_other": "Insgesamt {{count}} Mal ausgelöst."
   },
   "commands": {
     "title": "Befehle",
@@ -416,14 +470,14 @@
     "renewFailed": "Der Server war nicht erreichbar, um die Sitzung zu verlängern"
   },
   "footer": {
-    "live": "LIVE",
-    "liveSse": "LIVE (SSE)",
-    "connecting": "VERBINDE",
+    "live": "Live",
+    "liveSse": "Live (SSE)",
+    "connecting": "Verbinde",
     "overview": "Übersicht",
     "alarmCount_one": "{{count}} Alarm",
     "alarmCount_other": "{{count}} Alarme",
-    "alarmsUnavailable": "ALARME NICHT VERFÜGBAR",
-    "viewCards": "Raster",
+    "alarmsUnavailable": "Alarme nicht verfügbar",
+    "viewCards": "Karten",
     "viewCanvas": "Arbeitsfläche",
     "viewTwin": "3D",
     "viewScada": "SCADA"
@@ -521,5 +575,19 @@
       "control": "Bedienelement",
       "note": "Beschriftung"
     }
+  },
+  "tagState": {
+    "running": "Läuft",
+    "stopped": "Steht",
+    "open": "Offen",
+    "closed": "Geschlossen",
+    "tripped": "Ausgelöst",
+    "ok": "OK",
+    "on": "Ein",
+    "off": "Aus",
+    "offline": "Offline",
+    "noData": "Keine Daten",
+    "bad": "Schlechte Qualität",
+    "uncertain": "Unsicher"
   }
 }

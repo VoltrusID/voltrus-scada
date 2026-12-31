@@ -116,7 +116,7 @@ function ExpressionBuilder({ registers, value, onChange }: { registers: { name: 
       )}
 
       {value && (
-        <div style={{ marginTop: 6, padding: '4px 8px', background: 'rgba(34,197,94,.05)', borderRadius: 4, fontFamily: "var(--font-mono)", fontSize: 11, color: 'var(--fg)' }}>
+        <div style={{ marginTop: 6, padding: '4px 8px', background: 'color-mix(in srgb, var(--ok) 5%, transparent)', borderRadius: 4, fontFamily: "var(--font-mono)", fontSize: 11, color: 'var(--fg)' }}>
           = {value}
         </div>
       )}
@@ -164,8 +164,8 @@ export function SourceConfigFields({ sourceType, config, onChange }: { sourceTyp
         {config.modbus_device_id && (
           <div style={{ marginTop: 8 }}>
             <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
-              <button type="button" onClick={() => setMode('single')} style={{ padding: '4px 12px', borderRadius: 4, border: `1px solid ${modbusMode === 'single' ? 'var(--cyan)' : 'var(--border)'}`, background: modbusMode === 'single' ? 'rgba(34,197,94,.1)' : 'transparent', color: modbusMode === 'single' ? 'var(--cyan)' : 'var(--muted)', cursor: 'pointer', fontSize: 11 }}>Single Register</button>
-              <button type="button" onClick={() => setMode('expression')} style={{ padding: '4px 12px', borderRadius: 4, border: `1px solid ${modbusMode === 'expression' ? 'var(--cyan)' : 'var(--border)'}`, background: modbusMode === 'expression' ? 'rgba(34,197,94,.1)' : 'transparent', color: modbusMode === 'expression' ? 'var(--cyan)' : 'var(--muted)', cursor: 'pointer', fontSize: 11 }}>Expression</button>
+              <button type="button" onClick={() => setMode('single')} style={{ padding: '4px 12px', borderRadius: 4, border: `1px solid ${modbusMode === 'single' ? 'var(--cyan)' : 'var(--border)'}`, background: modbusMode === 'single' ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'transparent', color: modbusMode === 'single' ? 'var(--cyan)' : 'var(--muted)', cursor: 'pointer', fontSize: 11 }}>Single Register</button>
+              <button type="button" onClick={() => setMode('expression')} style={{ padding: '4px 12px', borderRadius: 4, border: `1px solid ${modbusMode === 'expression' ? 'var(--cyan)' : 'var(--border)'}`, background: modbusMode === 'expression' ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'transparent', color: modbusMode === 'expression' ? 'var(--cyan)' : 'var(--muted)', cursor: 'pointer', fontSize: 11 }}>Expression</button>
             </div>
 
             {modbusMode === 'single' ? (

@@ -2,21 +2,6 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUserNotifications, useMarkNotificationRead, useDismissNotification, type UserNotification } from '../queries'
 
-const ICON_BTN: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 36,
-  height: 36,
-  borderRadius: 6,
-  border: '1px solid var(--border)',
-  background: 'var(--card)',
-  color: 'var(--fg)',
-  cursor: 'pointer',
-  position: 'relative' as const,
-  transition: 'border-color 0.15s, color 0.15s',
-}
-
 const TAB_STYLE = (active: boolean): React.CSSProperties => ({
   flex: 1,
   padding: '10px 0',
@@ -27,7 +12,7 @@ const TAB_STYLE = (active: boolean): React.CSSProperties => ({
   cursor: 'pointer',
   border: 'none',
   borderBottom: active ? '2px solid var(--cyan)' : '2px solid transparent',
-  color: active ? 'var(--cyan)' : 'var(--muted)',
+  color: active ? 'var(--fg)' : 'var(--muted)',
   background: 'none',
   transition: 'color 0.15s',
 })
@@ -38,9 +23,11 @@ interface Props {
   /** The alarm count could not be fetched: the 0 above means "unknown", not "no alarms". */
   alarmsUnavailable?: boolean
   onOpenAlarmPanel: () => void
+  /** Off where the alarm count is shown beside the bell already: the badge then counts notifications only. */
+  countAlarms?: boolean
 }
 
-export function UnifiedBell({ authed, activeAlarmCount, alarmsUnavailable = false, onOpenAlarmPanel }: Props) {
+export function UnifiedBell({ authed, activeAlarmCount, alarmsUnavailable = false, onOpenAlarmPanel, countAlarms = true }: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'notifications' | 'alarms'>('alarms')
@@ -75,8 +62,9 @@ export function UnifiedBell({ authed, activeAlarmCount, alarmsUnavailable = fals
     return () => window.removeEventListener('keydown', handler)
   }, [open, closeDropdown])
 
-  const totalCount = activeAlarmCount + unreadCount
-  const hasAlarm = activeAlarmCount > 0
+  const badgeAlarms = countAlarms ? activeAlarmCount : 0
+  const totalCount = badgeAlarms + unreadCount
+  const hasAlarm = badgeAlarms > 0
   const hasNotif = unreadCount > 0 || alarmsUnavailable
 
   const formatTime = (ts: number) => {
@@ -92,28 +80,26 @@ export function UnifiedBell({ authed, activeAlarmCount, alarmsUnavailable = fals
       <button
         onClick={() => setOpen(o => !o)}
         aria-label={`Notifications & alarms${totalCount > 0 ? ` (${totalCount})` : ''}${alarmsUnavailable ? `, ${t('alarms.unavailable')}` : ''}`}
-        style={{
-          ...ICON_BTN,
-          borderColor: hasAlarm ? 'var(--crit)' : hasNotif ? 'var(--warn)' : 'var(--border)',
-          color: hasAlarm ? 'var(--crit)' : hasNotif ? 'var(--warn)' : 'var(--fg)',
-        }}
+        className="vt-icon"
+        aria-expanded={open}
+        style={hasAlarm || hasNotif ? { color: hasAlarm ? 'var(--crit)' : 'var(--warn)' } : undefined}
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
           <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
         </svg>
         {alarmsUnavailable && totalCount === 0 && (
           <span title={t('alarms.unavailable')} style={{
-            position: 'absolute', top: -4, right: -4,
+            position: 'absolute', top: 0, right: 0,
             background: 'var(--warn)', color: 'var(--on-accent)', borderRadius: '50%', minWidth: 16, height: 16,
             fontSize: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800,
           }}>!</span>
         )}
         {totalCount > 0 && (
           <span style={{
-            position: 'absolute', top: -4, right: -4,
+            position: 'absolute', top: 0, right: 0,
             background: hasAlarm ? 'var(--crit)' : 'var(--warn)',
-            color: '#fff', borderRadius: '50%', minWidth: 16, height: 16,
+            color: hasAlarm ? 'var(--bar)' : 'var(--on-accent)', borderRadius: 999, minWidth: 16, height: 16,
             fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontWeight: 700, padding: '0 3px',
           }}>
@@ -131,7 +117,7 @@ export function UnifiedBell({ authed, activeAlarmCount, alarmsUnavailable = fals
           maxHeight: 440,
           background: 'var(--card)',
           border: '1px solid var(--border)',
-          borderRadius: 8,
+          borderRadius: 14,
           boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
           zIndex: 200,
           overflow: 'hidden',
@@ -180,10 +166,10 @@ export function UnifiedBell({ authed, activeAlarmCount, alarmsUnavailable = fals
                       style={{
                         width: '100%',
                         padding: '9px 0',
-                        borderRadius: 6,
-                        border: '1px solid var(--crit)',
-                        background: 'rgba(239,68,68,.08)',
-                        color: 'var(--crit)',
+                        borderRadius: 999,
+                        border: '1px solid var(--cyan)',
+                        background: 'var(--cyan)',
+                        color: 'var(--on-accent)',
                         fontSize: 13,
                         fontWeight: 600,
                         cursor: 'pointer',

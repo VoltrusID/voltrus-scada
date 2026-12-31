@@ -101,7 +101,7 @@ function ToolsPanel() {
           <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
             Drag-and-drop HMI builder for industrial PLCs. Design operator dashboards, deploy as standalone HTML.
           </div>
-          <button style={{ ...launchBtn, background: '#f97316' }} onClick={() => openDeepLink('voltrus-hmi', { scada: scadaUrl })}>
+          <button style={{ ...launchBtn, background: 'var(--cyan)' }} onClick={() => openDeepLink('voltrus-hmi', { scada: scadaUrl })}>
             Open Voltrus HMI
           </button>
         </div>
@@ -152,13 +152,13 @@ function SystemOverview({ systemInfo }: { systemInfo: SystemInfo | null | undefi
         <div style={{ fontSize: 28, fontWeight: 700, color: systemInfo.db_size_mb > 512 ? 'var(--warn)' : 'var(--cyan)' }}>{systemInfo.db_size_mb > 1024 ? `${(systemInfo.db_size_mb / 1024).toFixed(1)} GB` : `${systemInfo.db_size_mb.toFixed(1)} MB`}</div>
         <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>{systemInfo.db_size_mb > 1024 ? `${systemInfo.db_size_mb.toFixed(0)} MB` : 'SQLite file'}</div>
       </div>
-      <div style={{ background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)', border: '1px solid #22c55e', borderRadius: 10, padding: 20, gridColumn: 'span 2' }}>
-        <div style={{ fontSize: 11, color: '#22c55e', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12, fontWeight: 700 }}>Rust Service (PID {systemInfo.process.pid})</div>
+      <div style={{ background: 'var(--card)', border: '1px solid var(--cyan)', borderRadius: 10, padding: 20, gridColumn: 'span 2' }}>
+        <div style={{ fontSize: 11, color: 'var(--cyan)', textTransform: 'uppercase', letterSpacing: '.08em', marginBottom: 12, fontWeight: 700 }}>Rust Service (PID {systemInfo.process.pid})</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
-          <div><div style={{ fontSize: 24, fontWeight: 700, color: '#22c55e' }}>{systemInfo.process.memory_mb.toFixed(1)} MB</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>RSS Memory</div></div>
-          <div><div style={{ fontSize: 24, fontWeight: 700, color: '#22c55e' }}>{systemInfo.process.cpu_percent.toFixed(1)}%</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>CPU Usage</div></div>
-          <div><div style={{ fontSize: 24, fontWeight: 700, color: '#22c55e' }}>{Math.floor(systemInfo.process.uptime_secs / 86400)}d {Math.floor((systemInfo.process.uptime_secs % 86400) / 3600)}h {Math.floor((systemInfo.process.uptime_secs % 3600) / 60)}m</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>Uptime</div></div>
-          <div><div style={{ fontSize: 24, fontWeight: 700, color: '#22c55e' }}>{systemInfo.process.binary_size_mb.toFixed(1)} MB</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>Binary Size</div></div>
+          <div><div style={{ fontSize: 24, fontWeight: 700, color: 'var(--cyan)' }}>{systemInfo.process.memory_mb.toFixed(1)} MB</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>RSS Memory</div></div>
+          <div><div style={{ fontSize: 24, fontWeight: 700, color: 'var(--cyan)' }}>{systemInfo.process.cpu_percent.toFixed(1)}%</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>CPU Usage</div></div>
+          <div><div style={{ fontSize: 24, fontWeight: 700, color: 'var(--cyan)' }}>{Math.floor(systemInfo.process.uptime_secs / 86400)}d {Math.floor((systemInfo.process.uptime_secs % 86400) / 3600)}h {Math.floor((systemInfo.process.uptime_secs % 3600) / 60)}m</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>Uptime</div></div>
+          <div><div style={{ fontSize: 24, fontWeight: 700, color: 'var(--cyan)' }}>{systemInfo.process.binary_size_mb.toFixed(1)} MB</div><div style={{ fontSize: 11, color: 'var(--muted)' }}>Binary Size</div></div>
         </div>
       </div>
     </div>

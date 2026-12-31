@@ -1,50 +1,27 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
+import { shownValue, valueStyle } from '../../valueStyle'
+import { isOnOffTag } from '../../tagKind'
 
-const StatusLightWidget: React.FC<WidgetProps> = (props) => {
-  const { instance, sensor, data } = props
-  const config = instance.config ?? {}
-  const onThreshold = config.onThreshold ?? 0.5
-
-  const value = data?.value
-  const status = data?.status ?? ''
-  const isDigital = sensor?.source_type === 'digital'
-  const hasData = value !== undefined && value !== null
-
-  let color: string
-  if (!hasData) {
-    color = 'var(--muted)'
-  } else if (isDigital) {
-    color = value > onThreshold ? 'var(--ok)' : 'var(--muted)'
-  } else {
-    color = status === 'crit' ? 'var(--crit)' : status === 'warn' ? 'var(--warn)' : 'var(--ok)'
-  }
-
+const StatusLightWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
+  const onThreshold = instance.config?.onThreshold ?? 0.5
+  const value = shownValue(data)
+  const vs = valueStyle(data)
+  // Alarm and quality first. An on/off tag is lit when it is on; any other is lit while it reads normally.
+  const digital = sensor?.source_type === 'digital' || (sensor !== undefined && isOnOffTag(sensor))
+  const lit = vs.color !== undefined ? value !== null : digital ? value !== null && value > onThreshold : value !== null
+  const color = vs.color ?? (lit ? 'var(--ok)' : 'var(--text-muted)')
   const size = Math.min(instance.width, instance.height) * 0.6
-
-  const containerStyle: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    height: '100%',
-  }
-
-  const circleStyle: React.CSSProperties = {
-    width: size,
-    height: size,
-    borderRadius: '50%',
-    backgroundColor: color,
-    boxShadow: hasData
-      ? `0 0 ${size * 0.4}px ${size * 0.15}px ${color}`
-      : 'none',
-    transition: 'background-color 0.3s ease, box-shadow 0.3s ease',
-  }
-
   return (
-    <div style={containerStyle}>
-      <div style={circleStyle} />
+    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{
+        width: size, height: size, borderRadius: '50%', boxSizing: 'border-box',
+        // Lit is filled with a soft rim, unlit is hollow: told apart without colour.
+        border: `${Math.max(2, size * 0.1)}px solid ${lit ? `color-mix(in srgb, ${color} 35%, transparent)` : color}`,
+        background: lit ? color : 'transparent', backgroundClip: 'padding-box',
+        transition: 'background-color .3s ease, border-color .3s ease',
+      }} />
     </div>
   )
 }

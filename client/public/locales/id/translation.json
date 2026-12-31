@@ -99,7 +99,21 @@
     "annotations": "Anotasi",
     "shiftHandover": "Serah Terima Shift",
     "snapshots": "Snapshot Konfigurasi",
-    "assets": "Aset"
+    "assets": "Aset",
+    "screens": "Layar",
+    "tags": "Tag",
+    "shift": "Shift",
+    "more": "Lainnya",
+    "moreScreens_other": "{{count}} lainnya",
+    "view": "Tampilan",
+    "time": "Waktu",
+    "lightMode": "Mode terang",
+    "darkMode": "Mode gelap",
+    "done": "Selesai",
+    "addTags": "Tambah tag",
+    "arrange": "Rapikan",
+    "screenListEdit": "Ubah daftar layar",
+    "screenListDone": "Selesai mengubah daftar layar"
   },
   "dashboard": {
     "newScreen": "Layar Baru",
@@ -119,7 +133,10 @@
       "screenReadOnly": "Layar ini belum punya tag di tampilan Grid dan Canvas. Administrator dapat menambahkannya.",
       "quickStart": "Quick Start",
       "addDevice": "Tambah perangkat"
-    }
+    },
+    "tagCount_other": "{{count}} tag.",
+    "outsideLimits_other": "{{count}} di luar batas.",
+    "allWithinLimits": "Semua dalam batas."
   },
   "alarms": {
     "title": "Alarm",
@@ -172,7 +189,36 @@
     "ackAlarm": "Konfirmasi alarm: {{name}}",
     "toggleHistory": "Tampilkan riwayat: {{name}}",
     "filterLabel": "Filter: {{name}}",
-    "tabLabel": "Tab: {{name}}"
+    "tabLabel": "Tab: {{name}}",
+    "open": "Terbuka",
+    "toAcknowledge": "Perlu dikonfirmasi",
+    "isHigh": "{{name}} tinggi",
+    "isLow": "{{name}} rendah",
+    "limitHigh": "Batas {{limit}}",
+    "limitLow": "Batas bawah {{limit}}",
+    "above": "Di atas {{limit}}",
+    "below": "Di bawah {{limit}}",
+    "limit": "Batas",
+    "valueThen": "Nilai saat muncul",
+    "raised": "Muncul",
+    "lastRaised": "Terakhir muncul",
+    "cleared": "Sudah normal",
+    "shelvedUntil": "Ditunda sampai",
+    "whatToDo": "Yang harus dilakukan",
+    "openTrend": "Tren",
+    "now": "sekarang",
+    "justNow": "baru saja",
+    "durationDay": "{{count}} hari",
+    "times_other": "{{count}} kali",
+    "acknowledgeCount": "Konfirmasi semua {{count}}",
+    "needYou_other": "{{count}} alarm perlu Anda",
+    "noneNeedYou": "Tidak ada yang perlu Anda",
+    "moreAcknowledged_other": "{{count}} lagi masih terbuka dan sudah dikonfirmasi.",
+    "needsAttention": "Perlu perhatian",
+    "waitingCount": "{{count}} perlu dikonfirmasi",
+    "allOpen_other": "Semua {{count}} alarm terbuka",
+    "criticalCount": "{{count}} kritis",
+    "raisedInAll_other": "Muncul {{count}} kali seluruhnya."
   },
   "commands": {
     "title": "Perintah",
@@ -415,13 +461,13 @@
     "renewFailed": "Tidak dapat menghubungi server untuk memperpanjang sesi"
   },
   "footer": {
-    "live": "LANGSUNG",
-    "liveSse": "LANGSUNG (SSE)",
-    "connecting": "MENYAMBUNG",
+    "live": "Langsung",
+    "liveSse": "Langsung (SSE)",
+    "connecting": "Menyambung",
     "overview": "Ringkasan",
     "alarmCount_other": "{{count}} Alarm",
-    "alarmsUnavailable": "ALARM TIDAK TERSEDIA",
-    "viewCards": "Kisi",
+    "alarmsUnavailable": "Alarm tidak tersedia",
+    "viewCards": "Kartu",
     "viewCanvas": "Kanvas",
     "viewTwin": "3D",
     "viewScada": "SCADA"
@@ -518,5 +564,19 @@
       "control": "kontrol",
       "note": "label"
     }
+  },
+  "tagState": {
+    "running": "Berjalan",
+    "stopped": "Berhenti",
+    "open": "Terbuka",
+    "closed": "Tertutup",
+    "tripped": "Trip",
+    "ok": "OK",
+    "on": "Hidup",
+    "off": "Mati",
+    "offline": "Offline",
+    "noData": "Tidak ada data",
+    "bad": "Kualitas buruk",
+    "uncertain": "Tidak pasti"
   }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { edition, brandAccent, brandAccentText, type BrandingSettings, type LoginProvidersProps } from './edition'
+import { DEFAULT_ACCENT, edition, brandAccent, brandAccentText, type BrandingSettings, type LoginProvidersProps } from './edition'
 import { loginHintFrom } from './sharedAccount'
 import { firstSignInFrom, PASSWORD_FILE, PASSWORD_PATHS, type PasswordPlace } from './firstSignIn'
 
@@ -95,7 +95,7 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
         {/* Form */}
         <form onSubmit={submit} style={{ padding: '28px 36px 32px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label htmlFor="login-username" style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{t('auth.username')}</label>
+            <label htmlFor="login-username" style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', letterSpacing: '.04em' }}>{t('auth.username')}</label>
             <input
               id="login-username"
               value={user}
@@ -111,7 +111,7 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label htmlFor="login-password" style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.04em' }}>{t('auth.password')}</label>
+            <label htmlFor="login-password" style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', letterSpacing: '.04em' }}>{t('auth.password')}</label>
             <div style={{ position: 'relative' }}>
               <input
                 id="login-password"
@@ -168,8 +168,9 @@ export function LoginScreen({ onLogin, onExternalLogin, error, branding }: { onL
               padding: '12px 20px',
               borderRadius: 8,
               border: 'none',
-              background: accent,
-              color: brandAccentText(branding),
+              // Without a brand colour of its own, the site follows the theme's green.
+              background: accent === DEFAULT_ACCENT ? 'var(--cyan)' : accent,
+              color: accent === DEFAULT_ACCENT ? 'var(--on-accent)' : brandAccentText(branding),
               fontSize: 14,
               fontWeight: 600,
               cursor: 'pointer',

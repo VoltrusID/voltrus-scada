@@ -49,7 +49,7 @@ function TopicTreeNode({ name, data, path, selected, onSelect, topicsMap }: Tree
           padding: '5px 8px',
           borderRadius: 6,
           cursor: leaf ? 'pointer' : 'default',
-          background: isSelected ? 'rgba(34,197,94,.1)' : 'transparent',
+          background: isSelected ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'transparent',
           border: isSelected ? '1px solid var(--cyan)' : '1px solid transparent',
           transition: 'background .15s',
         }}
@@ -285,7 +285,7 @@ function TopicsTab() {
                     padding: '4px 8px',
                     borderRadius: 4,
                     cursor: 'pointer',
-                    background: selectedTopic === t.topic ? 'rgba(34,197,94,.1)' : 'transparent',
+                    background: selectedTopic === t.topic ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'transparent',
                     borderLeft: selectedTopic === t.topic ? '2px solid var(--cyan)' : '2px solid transparent',
                     marginBottom: 2,
                   }}

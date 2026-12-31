@@ -84,7 +84,7 @@ export function TemplateAddresses({ deviceId }: { deviceId: string }) {
       </div>
       {invalid && <div role="alert" style={{ color: 'var(--crit)', fontSize: 12, marginTop: 8 }}>Addresses are whole numbers from 0 to 65535.</div>}
       {save.isError && <div role="alert" style={{ color: 'var(--crit)', fontSize: 12, marginTop: 8 }}>{save.error.message}</div>}
-      <button onClick={submit} disabled={filled.length === 0 || invalid || save.isPending} style={{ marginTop: 12, padding: '8px 20px', borderRadius: 6, border: 'none', background: '#f97316', color: '#fff', fontWeight: 600, fontSize: 13, cursor: 'pointer', opacity: filled.length === 0 || invalid || save.isPending ? 0.6 : 1 }}>
+      <button onClick={submit} disabled={filled.length === 0 || invalid || save.isPending} style={{ marginTop: 12, padding: '8px 20px', borderRadius: 6, border: 'none', background: 'var(--cyan)', color: 'var(--on-accent)', fontWeight: 600, fontSize: 13, cursor: 'pointer', opacity: filled.length === 0 || invalid || save.isPending ? 0.6 : 1 }}>
         Save {filled.length || ''} address{filled.length === 1 ? '' : 'es'}
       </button>
     </div>

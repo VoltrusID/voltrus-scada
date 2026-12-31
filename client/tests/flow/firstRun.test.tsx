@@ -101,48 +101,40 @@ describe('a dashboard without tags', () => {
 })
 
 describe('a tag without a reading', () => {
-  /** Renders a gauge card with a canvas that records what is drawn on it. */
+  /** Renders a gauge card: what it says, and how many arcs it draws (the track, and the value's). */
   function drawCard(value: SensorData | undefined) {
-    const text: string[] = []
-    const lines = { count: 0 }
-    const ctx = new Proxy({}, {
-      get: (_, k) => k === 'fillText' ? (s: string) => { text.push(s) } : k === 'lineTo' ? () => { lines.count++ } : () => {},
-      set: () => true,
-    })
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never)
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 150 } as DOMRect)
     const store = createDashboardStore()
     // The trend still holds points from before the device went offline.
     if (value) store.mergeSensorData([{ id: 1, points: [{ value: 41, ts: 1 }, { value: 42, ts: 2 }], value }])
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={new QueryClient()}><DashboardStoreProvider value={store}>{children}</DashboardStoreProvider></QueryClientProvider>
     )
-    render(<SensorCard sensor={sensor} editMode={false} activeScreen="all" editingId={null} shortcut={undefined} loadSensorsForScreen={() => {}} setEditingId={() => {}} mode="live" />, { wrapper })
-    return { text, needles: lines.count }
+    const { container } = render(<SensorCard sensor={sensor} editMode={false} activeScreen="all" editingId={null} shortcut={undefined} loadSensorsForScreen={() => {}} setEditingId={() => {}} mode="live" />, { wrapper })
+    return { text: [...container.querySelectorAll('svg text')].map(e => e.textContent), arcs: container.querySelectorAll('svg path[stroke-linecap="round"]').length, knobs: container.querySelectorAll('svg circle').length }
   }
 
-  it('the gauge draws the needle and the number of a reading', () => {
-    const { text, needles } = drawCard(reading({}))
-    expect(needles).toBe(1)
+  it('the gauge draws the arc and the number of a reading', () => {
+    const { text, arcs, knobs } = drawCard(reading({}))
+    expect([arcs, knobs]).toEqual([2, 1])
     expect(text).toContain('42.00')
   })
 
-  it.each([['offline', OFFLINE], ['never read', undefined]] as const)('the gauge has no needle and no number: %s', (_, value) => {
-    const { text, needles } = drawCard(value)
-    expect(needles).toBe(0)
-    expect(text).toEqual(['—', '0', '100'])
+  it.each([['offline', OFFLINE], ['never read', undefined]] as const)('the gauge has no arc and no number: %s', (_, value) => {
+    const { text, arcs, knobs } = drawCard(value)
+    expect([arcs, knobs]).toEqual([1, 0])
+    expect(text.filter(Boolean)).toEqual(['—', ...(sensor.unit ? [sensor.unit] : []), '0', '100'])
   })
 
-  it.each(['gauge', 'semicircle_gauge', 'meter', 'donut', 'bar', 'progress_bar', 'big_number', 'pid_faceplate', 'slider'] as const)('the SCADA %s shows dashes, not the minimum', type => {
+  it.each(['gauge', 'semicircle_gauge', 'meter', 'donut', 'bar', 'progress_bar', 'big_number', 'pid_faceplate', 'slider'] as const)('the SCADA %s shows a dash, not the minimum', type => {
     const Widget = getWidgetComponent(type) as React.ComponentType<WidgetProps>
     const props = (data?: SensorData) => ({
       instance: { id: 'w', type, sensorId: 1, sensorIds: [], x: 0, y: 0, width: 100, height: 100, config: {} },
       sensor: { ...sensor, min_val: 5 }, data, sensors: [sensor], currentValues: {}, editMode: false,
     }) as unknown as WidgetProps
     const { container, rerender } = render(<Widget {...props(OFFLINE)} />)
-    expect(container.textContent).toContain('--')
+    expect(container.textContent).toMatch(/—|--/)
     expect(container.textContent).not.toContain('5.00')
-    expect(container.querySelector('polygon')).toBeNull()
+    expect(container.querySelector('circle')).toBeNull()
     rerender(<Widget {...props(reading({}))} />)
     expect(container.textContent).toContain('42.00')
   })

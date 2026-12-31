@@ -21,7 +21,7 @@ function riskColor(score: number): string {
 }
 
 const CRITICALITY_COLORS: Record<string, { bg: string; fg: string }> = {
-  low:      { bg: 'rgba(34,197,94,.15)',   fg: '#22c55e' },
+  low:      { bg: 'color-mix(in srgb, var(--ok) 15%, transparent)',   fg: '#22c55e' },
   medium:   { bg: 'rgba(59,130,246,.15)',  fg: '#3b82f6' },
   high:     { bg: 'rgba(249,115,22,.15)',  fg: '#f97316' },
   critical: { bg: 'rgba(239,68,68,.15)',   fg: '#ef4444' },

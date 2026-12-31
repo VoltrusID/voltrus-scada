@@ -124,7 +124,7 @@ export function DataImportWizard({ onClose, embedded }: { onClose: () => void; e
     borderRadius: 10,
     padding: 40,
     textAlign: 'center',
-    background: dragOver ? 'rgba(34,197,94,.05)' : 'var(--card)',
+    background: dragOver ? 'color-mix(in srgb, var(--ok) 5%, transparent)' : 'var(--card)',
     transition: 'background .2s, border-color .2s',
     cursor: 'pointer',
   };
@@ -135,7 +135,7 @@ export function DataImportWizard({ onClose, embedded }: { onClose: () => void; e
         width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontSize: 11, fontWeight: 700,
         background: completed ? 'var(--green)' : active ? 'var(--cyan)' : 'var(--border)',
-        color: completed || active ? '#fff' : 'var(--muted)',
+        color: completed || active ? 'var(--on-accent)' : 'var(--muted)',
       }}>
         {completed ? '✓' : s === 'upload' ? '1' : s === 'mapping' ? '2' : s === 'preview' ? '3' : s === 'import' ? '4' : '5'}
       </div>
@@ -304,7 +304,7 @@ export function DataImportWizard({ onClose, embedded }: { onClose: () => void; e
               </div>
             )}
             {reportResult.errors.length === 0 && (
-              <div style={{ marginTop: 12, padding: '10px 12px', background: 'rgba(34,197,94,.08)', borderRadius: 6, color: 'var(--green)', fontSize: 13, fontWeight: 600 }}>
+              <div style={{ marginTop: 12, padding: '10px 12px', background: 'color-mix(in srgb, var(--ok) 8%, transparent)', borderRadius: 6, color: 'var(--green)', fontSize: 13, fontWeight: 600 }}>
                 Import completed successfully with no errors.
               </div>
             )}

@@ -1,9 +1,14 @@
 import React from 'react'
+import { useTranslation } from 'react-i18next'
+import { onOffWord } from '../../alarmText'
+import { isOnOffTag } from '../../tagKind'
+import { alarmLevel } from '../../valueStyle'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
 
 const AnnunciatorWidget: React.FC<WidgetProps> = (props) => {
   const { instance, sensors, currentValues } = props
+  const { t } = useTranslation()
   const config = instance.config ?? {}
   const maxItems = config.maxItems ?? 12
 
@@ -28,13 +33,13 @@ const AnnunciatorWidget: React.FC<WidgetProps> = (props) => {
 
   const items = displaySensors.map(s => {
     const d = currentValues[String(s.id)]
-    const isAlarm = d?.status === 'crit' || d?.status === 'warn'
+    const level = alarmLevel(d?.status)
+    const severity = level === 'crit' || level === 'warn' ? level : null
     return {
       sensor: s,
       value: d?.value,
-      status: d?.status ?? '',
-      isAlarm,
-      severity: d?.status === 'crit' ? 'crit' as const : d?.status === 'warn' ? 'warn' as const : null,
+      isAlarm: severity !== null,
+      severity,
     }
   })
 
@@ -45,28 +50,28 @@ const AnnunciatorWidget: React.FC<WidgetProps> = (props) => {
   return (
     <div style={{
       width: '100%', height: '100%', overflow: 'auto', display: 'grid',
-      gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 4, alignContent: 'start',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6, alignContent: 'start',
     }}>
       {items.map((item, i) => {
         const color = severityColor(item.severity)
         return (
           <div key={i} className={item.severity === 'crit' ? 'hmi-blink' : undefined} style={{
             display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2, minHeight: 40,
-            padding: '5px 8px', borderRadius: 3, border: `1px solid ${color}`,
-            background: item.isAlarm ? `color-mix(in srgb, ${color} 20%, transparent)` : 'var(--hmi-badge)',
+            padding: '6px 10px', borderRadius: 8, border: `1px solid ${color}`,
+            background: item.isAlarm ? `color-mix(in srgb, ${color} 20%, transparent)` : 'var(--card)',
             transition: 'border-color 0.3s ease, background-color 0.3s ease',
           }}>
             <div style={{
-              fontSize: 11, fontWeight: 600, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              fontSize: 12, fontWeight: 600, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               color: item.isAlarm ? 'var(--fg)' : 'var(--text-dim)',
             }}>
               {item.sensor.name}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 11, fontFamily: 'var(--font-mono)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 12.5, fontWeight: 600 }}>
               <span style={{ color: item.isAlarm ? 'var(--fg)' : 'var(--text-muted)' }}>
-                {item.value !== undefined ? `${item.value.toFixed(item.sensor.decimals ?? 1)} ${item.sensor.unit ?? ''}` : '----'}
+                {item.value === undefined ? '—' : isOnOffTag(item.sensor) ? onOffWord(t, item.sensor.name, item.value > 0.5) : `${item.value.toFixed(item.sensor.decimals ?? 1)} ${item.sensor.unit ?? ''}`}
               </span>
-              {item.isAlarm && <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: '.08em', color }}>{item.severity === 'crit' ? 'ALARM' : 'WARN'}</span>}
+              {item.isAlarm && <span style={{ fontSize: 11.5, fontWeight: 700, color }}>{t(item.severity === 'crit' ? 'alarms.critical' : 'alarms.warning')}</span>}
             </div>
           </div>
         )

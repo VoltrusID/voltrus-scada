@@ -2,9 +2,11 @@ import { useRef, useEffect, lazy, Suspense } from 'react';
 import { safeMinMax, toHexColor, themeColor } from './styles';
 import { useCanvasSize } from './hooks/useCanvasSize';
 import { useInView } from './hooks/useInView';
-import { gaugeBands } from './gaugeMath';
+import { limitBands, tagLimits, type TagScale } from './tagScale';
+import { Dial, DialFigure, ScaleEnds } from './scada2/widgets/Dial';
 import { gapsAfter, splitAtGaps } from './trendGaps';
 import type { DataPoint } from './types';
+import { useTheme } from './ThemeContext';
 import { sparklineAxis } from './sparklineAxis';
 
 /** Size the backing store only when it changed: assigning width reallocates and clears the canvas. */
@@ -62,12 +64,12 @@ function cancelSparkline(ref: DrawRef) {
   pendingDraws.delete(ref);
 }
 
-function SparklineChart({ points, silenceMs, color: rawColor, warn, crit, min, max, simulated, stale }: { points: DataPoint[]; silenceMs?: number; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean; stale?: boolean }) {
-  const color = toHexColor(rawColor.replace(/"/g, ''));
+export function SparklineChart({ points, silenceMs, color: rawColor, warn, crit, min, max, simulated, stale }: { points: DataPoint[]; silenceMs?: number; color: string; warn: number; crit: number; min?: number; max?: number; simulated?: boolean; stale?: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const size = useCanvasSize(containerRef)
   const inView = useInView(containerRef)
+  const { resolvedTheme } = useTheme()
 
   // Drawing is off the path of the live value: the value text paints first, the trend follows right after
   // that frame, at most every SPARKLINE_MIN_MS per card. Each poll re-sends every tag, so a grid of 100 cards
@@ -81,20 +83,19 @@ function SparklineChart({ points, silenceMs, color: rawColor, warn, crit, min, m
     if (W <= 0 || H <= 0) return
 
     fitCanvas(cv, W, H, dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const pL = 40, pR = 10, pT = 10, pB = 24, cW = W - pL - pR, cH = H - pT - pB;
+    const color = toHexColor(canvasColor(rawColor.replace(/"/g, '')));
+    // The shape and the limits; the figures are the value above and the full chart one click away.
+    const pL = 8, pR = 10, pT = 8, pB = 6, cW = W - pL - pR, cH = H - pT - pB;
     ctx.clearRect(0, 0, W, H);
-    ctx.strokeStyle = '#1a1a1e'; ctx.lineWidth = 1;
-    for (let i = 0; i <= 4; i++) { const y = pT + (cH / 4) * i; ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(W - pR, y); ctx.stroke(); }
+    ctx.lineWidth = 1;
     const [rawMin, rawMax] = safeMinMax(points.map(p => p.value));
-    const { yMin, yMax, decimals: axisDp } = sparklineAxis(rawMin, rawMax, min, max);
+    const { yMin, yMax } = sparklineAxis(rawMin, rawMax, min, max);
     const t0 = points[0].ts, span = points[points.length - 1].ts - t0 || 1;
     const toX = (ts: number) => pL + ((ts - t0) / span) * cW;
     const toY = (v: number) => pT + cH - ((v - yMin) / (yMax - yMin)) * cH;
-    ctx.fillStyle = themeColor('--text-muted', '#85858e'); ctx.font = "10px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right';
-    for (let i = 0; i <= 4; i++) { const v = yMin + ((yMax - yMin) / 4) * (4 - i); ctx.fillText(v.toFixed(axisDp), pL - 6, pT + (cH / 4) * i + 3); }
     ctx.setLineDash([4, 4]);
-    if (warn >= yMin && warn <= yMax) { ctx.strokeStyle = 'rgba(234,179,8,0.3)'; ctx.beginPath(); ctx.moveTo(pL, toY(warn)); ctx.lineTo(W - pR, toY(warn)); ctx.stroke(); }
-    if (crit >= yMin && crit <= yMax) { ctx.strokeStyle = 'rgba(239,68,68,0.3)'; ctx.beginPath(); ctx.moveTo(pL, toY(crit)); ctx.lineTo(W - pR, toY(crit)); ctx.stroke(); }
+    if (warn >= yMin && warn <= yMax) { ctx.strokeStyle = toHexColor(themeColor('--warn', '#ffb340')) + '99'; ctx.beginPath(); ctx.moveTo(pL, toY(warn)); ctx.lineTo(W - pR, toY(warn)); ctx.stroke(); }
+    if (crit >= yMin && crit <= yMax) { ctx.strokeStyle = toHexColor(themeColor('--crit', '#ff6b6b')) + '99'; ctx.beginPath(); ctx.moveTo(pL, toY(crit)); ctx.lineTo(W - pR, toY(crit)); ctx.stroke(); }
     ctx.setLineDash([]);
     if (simulated) ctx.setLineDash([6, 4]);
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -108,17 +109,15 @@ function SparklineChart({ points, silenceMs, color: rawColor, warn, crit, min, m
       ctx.stroke();
       ctx.lineTo(ex, pT + cH); ctx.lineTo(fx, pT + cH); ctx.closePath(); ctx.fill();
     }
-    // The dot and figure mark the current value: none while there is no reading.
+    // The dot marks the current value: none while there is no reading.
     if (stale) return;
-    const last = points[points.length - 1], lx = toX(last.ts), lv = last.value, cy = toY(lv);
+    const last = points[points.length - 1], lx = toX(last.ts), cy = toY(last.value);
     ctx.beginPath(); ctx.arc(lx, cy, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-    ctx.beginPath(); ctx.arc(lx, cy, 7, 0, Math.PI * 2); ctx.strokeStyle = color + '40'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = color; ctx.font = "bold 11px 'SF Mono','JetBrains Mono',Menlo,monospace"; ctx.textAlign = 'right'; ctx.fillText(lv.toFixed(axisDp), W - pR - 2, cy - 8);
   };
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const lastDrawRef = useRef(0);
-  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [points, silenceMs, color, warn, crit, min, max, size, simulated, stale, inView]);
+  useEffect(() => scheduleSparkline(drawRef, lastDrawRef), [points, silenceMs, rawColor, resolvedTheme, warn, crit, min, max, size, simulated, stale, inView]);
   useEffect(() => () => cancelSparkline(drawRef), []);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
@@ -149,117 +148,25 @@ function BigNumberChart({ value, valueColor, unit, color: rawColor, warn, crit, 
 
 // ── Gauge ──
 
-function GaugeChart({ value, valueColor, min, max, warn, crit, color: rawColor, decimals, unit }: {
+function GaugeChart({ value, valueColor, min, max, warn, crit, color, decimals, unit }: {
   value: number | null; valueColor?: string; min: number; max: number; warn: number; crit: number; color: string; decimals: number; unit: string;
 }) {
-  const color = valueColor ?? rawColor.replace(/"/g, '');
-  const containerRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const size = useCanvasSize(containerRef)
-  const inView = useInView(containerRef)
-
-  useEffect(() => {
-    const cv = canvasRef.current; if (!cv || !inView) return;
-    const ctx = cv.getContext('2d')!
-    const { width: W, height: H, dpr } = size
-    if (W <= 0 || H <= 0) return
-
-    fitCanvas(cv, W, H, dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cx = W / 2, cy = H * 0.78;
-    const r = Math.min(W, H) * 0.38;
-    ctx.clearRect(0, 0, W, H);
-
-    const startAngle = Math.PI;
-    const endAngle = 2 * Math.PI;
-    const range = max - min || 1;
-    const drawColor = canvasColor(color);
-
-    // Background arc
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, startAngle, endAngle);
-    ctx.strokeStyle = '#1a1a1e';
-    ctx.lineWidth = 12;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // Colored arc segments; a tag without limits (warn=crit=0) keeps only the neutral track.
-    const bands = gaugeBands(min, max, warn, crit);
-    if (bands) {
-      const { warnPct, critPct } = bands;
-
-      // Green arc
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, startAngle, startAngle + warnPct * Math.PI);
-      ctx.strokeStyle = '#22c55e';
-      ctx.lineWidth = 12;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      // Yellow arc
-      if (warnPct < critPct) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, startAngle + warnPct * Math.PI, startAngle + critPct * Math.PI);
-        ctx.strokeStyle = '#eab308';
-        ctx.lineWidth = 12;
-        ctx.lineCap = 'butt';
-        ctx.stroke();
-      }
-
-      // Red arc
-      if (critPct < 1) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, startAngle + critPct * Math.PI, endAngle);
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = 12;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-      }
-    }
-
-    // Needle and figure; without a reading only a dash, as a needle at the minimum looks like a real 0.
-    if (value != null) {
-      const pct = Math.max(0, Math.min(1, (value - min) / range));
-      const valueAngle = startAngle + pct * Math.PI;
-      const needleLen = r * 0.7;
-      const nx = cx + Math.cos(valueAngle) * needleLen;
-      const ny = cy + Math.sin(valueAngle) * needleLen;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(nx, ny);
-      ctx.strokeStyle = drawColor;
-      ctx.lineWidth = 2.5;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-
-      // Center dot
-      ctx.beginPath();
-      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-      ctx.fillStyle = drawColor;
-      ctx.fill();
-    }
-
-    // Value text
-    ctx.fillStyle = value != null ? drawColor : themeColor('--text-muted', '#85858e');
-    ctx.font = "bold 20px 'SF Mono','JetBrains Mono',Menlo,monospace";
-    ctx.textAlign = 'center';
-    ctx.fillText(value != null ? value.toFixed(decimals) : '—', cx, cy + 24);
-
-    // Unit text
-    if (unit) {
-      ctx.fillStyle = themeColor('--text-muted', '#85858e');
-      ctx.font = "11px 'SF Pro Text',-apple-system,sans-serif";
-      ctx.fillText(unit, cx, cy + 40);
-    }
-
-    // Min/max labels
-    ctx.fillStyle = themeColor('--text-muted', '#85858e');
-    ctx.font = "10px 'SF Mono','JetBrains Mono',Menlo,monospace";
-    ctx.textAlign = 'center';
-    ctx.fillText(min.toFixed(0), cx - r - 4, cy + 14);
-    ctx.fillText(max.toFixed(0), cx + r + 4, cy + 14);
-  }, [value, min, max, warn, crit, color, decimals, unit, size, inView]);
-
-  return <div ref={containerRef} style={{ width: '100%', height: '100%' }}><canvas ref={canvasRef} style={{ display: 'block', width: '100%', height: '100%' }} /></div>;
+  const scale: TagScale = {
+    min, max, unit,
+    text: value == null ? '—' : value.toFixed(decimals),
+    hasValue: value != null,
+    pct: value == null ? 0 : Math.max(0, Math.min(1, (value - min) / (max - min || 1))),
+    bands: limitBands(min, max, tagLimits({ warn_val: warn, crit_val: crit })),
+    color: valueColor ?? color.replace(/"/g, ''),
+  };
+  return (
+    <svg viewBox="0 0 200 118" style={{ width: '100%', height: '100%', display: 'block' }} preserveAspectRatio="xMidYMid meet">
+      <Dial scale={scale} cx={100} cy={94} r={80} width={14} start={180} sweep={180} ticks />
+      <DialFigure text={scale.text} x={100} y={88} size={38} room={116} />
+      <text x={100} y={107} textAnchor="middle" fontSize={13} fill="var(--text-muted)">{unit}</text>
+      <ScaleEnds scale={scale} x1={20} x2={180} y={114} />
+    </svg>
+  );
 }
 
 // ── Image Card ──

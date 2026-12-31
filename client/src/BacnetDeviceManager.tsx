@@ -195,7 +195,7 @@ export function BacnetDeviceManager({ onClose, embedded, isStrictAdmin }: { onCl
                     <td style={{ ...tdStyle, fontFamily: "var(--font-mono)", fontSize: 12 }}>{d.interval_ms}ms</td>
                     <td style={tdStyle}>
                       {d.cov_enabled ? (
-                        <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: 'rgba(34,197,94,.12)', color: '#4ade80' }}>On</span>
+                        <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: 'color-mix(in srgb, var(--ok) 12%, transparent)', color: '#4ade80' }}>On</span>
                       ) : (
                         <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: 'rgba(239,68,68,.12)', color: '#f87171' }}>Off</span>
                       )}
@@ -411,7 +411,7 @@ function ExpandedBacnetObjects({ deviceId }: { deviceId: number }) {
   }
 
   const TYPE_COLORS: Record<string, { bg: string; fg: string }> = {
-    analogInput:      { bg: 'rgba(34,197,94,.12)', fg: '#4ade80' },
+    analogInput:      { bg: 'color-mix(in srgb, var(--ok) 12%, transparent)', fg: '#4ade80' },
     analogOutput:     { bg: 'rgba(59,130,246,.12)', fg: '#60a5fa' },
     analogValue:      { bg: 'rgba(0,200,200,.08)', fg: 'var(--cyan)' },
     binaryInput:      { bg: 'rgba(251,191,36,.12)', fg: '#fbbf24' },

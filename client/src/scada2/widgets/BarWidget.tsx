@@ -1,87 +1,24 @@
 import React from 'react'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
-import { shownValue } from '../../valueStyle'
+import { tagScale } from '../../tagScale'
+import { ScaleBar } from './ScaleBar'
 
-const BarWidget: React.FC<WidgetProps> = (props) => {
-  const { instance, sensor, data } = props
+const BarWidget: React.FC<WidgetProps> = ({ instance, sensor, data }) => {
   const config = instance.config ?? {}
-  const showValue = config.showValue !== false
-
-  const min = sensor?.min_val ?? 0
-  const max = sensor?.max_val ?? 100
-  const warn = sensor?.warn_val ?? min + (max - min) * 0.75
-  const crit = sensor?.crit_val ?? min + (max - min) * 0.9
-  const decimals = sensor?.decimals ?? 1
-  const unit = sensor?.unit ?? ''
-
-  const shown = shownValue(data)
-  const value = shown ?? min
-  const range = max - min || 1
-  const pct = Math.max(0, Math.min(1, (value - min) / range))
-
-  const fillColor = pct >= (crit - min) / range
-    ? 'var(--crit)'
-    : pct >= (warn - min) / range
-      ? 'var(--warn)'
-      : 'var(--ok)'
-
-  const containerStyle: React.CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    width: '100%',
-    height: '100%',
-    padding: '6px 10px',
-    boxSizing: 'border-box',
-    overflow: 'hidden',
-  }
-
-  const trackStyle: React.CSSProperties = {
-    position: 'relative',
-    width: '100%',
-    height: '100%',
-    minHeight: 20,
-    backgroundColor: 'var(--border)',
-    borderRadius: 6,
-    overflow: 'hidden',
-  }
-
-  const fillStyle: React.CSSProperties = {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    height: '100%',
-    width: `${pct * 100}%`,
-    backgroundColor: fillColor,
-    borderRadius: 6,
-    transition: 'width 0.3s ease',
-    minWidth: pct > 0 ? 2 : 0,
-  }
-
-  const textStyle: React.CSSProperties = {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: 'translate(-50%, -50%)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--fg)',
-    whiteSpace: 'nowrap',
-    textShadow: '0 0 4px var(--bg), 0 0 4px var(--bg)',
-    pointerEvents: 'none',
-  }
-
+  const s = tagScale(sensor, data, config.fillColor || undefined)
+  // Beside the bar when the widget is a strip, above it when there is room.
+  const strip = instance.height < 44
+  const figure = config.showValue !== false && (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, whiteSpace: 'nowrap', lineHeight: 1.1 }}>
+      <span style={{ fontSize: strip ? 14 : Math.min(26, instance.height * 0.38), fontWeight: 700, letterSpacing: '-.03em' }}>{s.text}</span>
+      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{s.unit}</span>
+    </div>
+  )
   return (
-    <div style={containerStyle}>
-      <div style={trackStyle}>
-        <div style={fillStyle} />
-        {showValue && (
-          <div style={textStyle}>
-            {shown != null ? `${value.toFixed(decimals)} ${unit}`.trim() : '--'}
-          </div>
-        )}
-      </div>
+    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: strip ? 'row-reverse' : 'column', alignItems: strip ? 'center' : 'stretch', justifyContent: 'center', gap: strip ? 10 : 6, padding: '4px 8px', overflow: 'hidden' }}>
+      {figure}
+      <div style={{ flex: strip ? 1 : undefined, minWidth: 0 }}><ScaleBar scale={s} thick={Math.max(6, Math.min(14, instance.height * 0.22))} /></div>
     </div>
   )
 }

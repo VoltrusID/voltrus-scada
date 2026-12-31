@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { ledSegmentLines } from '../src/scada2/widgets/ledSegments.ts'
+import { LED_DIGIT_H, LED_DIGIT_W, LED_SEGMENTS, ledLayout, ledSegmentLines } from '../src/scada2/widgets/ledSegments.ts'
 
 test('a digit has seven distinct segment lines', () => {
   const lines = ledSegmentLines(28)
@@ -22,4 +22,27 @@ test('segment a is the top bar and moves with the digit offset', () => {
 test('the widget draws the segment lines once, with no extra conditional copy', async () => {
   const src = await readFile(new URL('../src/scada2/widgets/LEDDisplayWidget.tsx', import.meta.url), 'utf8')
   assert.equal((src.match(/<line\b/g) ?? []).length, 1, 'one <line> element, mapped over ledSegmentLines')
+})
+
+test('digits light the segments people read as that digit', () => {
+  const lines = ledSegmentLines(0)
+  /** Where a segment is, from its drawn position. */
+  const place = (l: (typeof lines)[number]) => (l.y1 === l.y2
+    ? l.y1 < 5 ? 'top' : l.y1 > LED_DIGIT_H - 5 ? 'bottom' : 'middle'
+    : `${l.y1 < LED_DIGIT_H / 2 ? 'upper' : 'lower'} ${l.x1 < LED_DIGIT_W / 2 ? 'left' : 'right'}`)
+  const lit = (c: string) => lines.filter((_, i) => LED_SEGMENTS[c][i] === '1').map(place).sort()
+  assert.deepEqual(lit('1'), ['lower right', 'upper right'])
+  assert.deepEqual(lit('7'), ['lower right', 'top', 'upper right'])
+  assert.deepEqual(lit('2'), ['bottom', 'lower left', 'middle', 'top', 'upper right'])
+  assert.deepEqual(lit('5'), ['bottom', 'lower right', 'middle', 'top', 'upper left'])
+  assert.deepEqual(lit('4'), ['lower right', 'middle', 'upper left', 'upper right'])
+  assert.deepEqual(lit('6'), ['bottom', 'lower left', 'lower right', 'middle', 'top', 'upper left'])
+  assert.deepEqual(lit('9'), ['bottom', 'lower right', 'middle', 'top', 'upper left', 'upper right'])
+  assert.equal(lit('0').includes('middle'), false)
+  assert.equal(lit('8').length, 7)
+  assert.equal(new Set(Object.values(LED_SEGMENTS)).size, 11, 'every character looks different')
+})
+
+test('a decimal point takes less room than a digit', () => {
+  assert.deepEqual(ledLayout('7.3').at, [0, 31, 40])
 })

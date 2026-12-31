@@ -77,7 +77,7 @@ function ShortcutCell({ shortcut, onSet, onClear, readOnly }: { shortcut: string
       {!readOnly && <button onClick={() => setRecording(true)} style={{
         padding: '1px 5px', borderRadius: 3, fontSize: 9, cursor: 'pointer',
         border: recording ? '1px solid var(--cyan)' : '1px solid var(--border)',
-        background: recording ? 'rgba(34,197,94,.1)' : 'transparent',
+        background: recording ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'transparent',
         color: recording ? 'var(--cyan)' : 'var(--muted)',
         whiteSpace: 'nowrap',
       }}>{recording ? '...' : 'rec'}</button>}
@@ -272,7 +272,7 @@ export function SensorManager({ sensors, onSave, onDelete, onAdd, onDuplicate, o
           cursor: readOnly ? 'default' : 'grab',
           borderTop: isDragOver ? '2px solid var(--cyan)' : undefined,
           borderBottom: isDragOver ? 'none' : undefined,
-          background: isDragOver ? 'rgba(34,197,94,.05)' : undefined,
+          background: isDragOver ? 'color-mix(in srgb, var(--ok) 5%, transparent)' : undefined,
           transition: 'background .15s, opacity .15s',
         }}
       >

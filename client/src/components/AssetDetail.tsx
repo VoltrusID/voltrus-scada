@@ -163,8 +163,8 @@ export function AssetDetail({ assetId, onBack }: Props) {
             fontSize: 11,
             fontWeight: 500,
             color: 'var(--ok)',
-            background: 'rgba(34,197,94,.1)',
-            border: '1px solid rgba(34,197,94,.25)',
+            background: 'color-mix(in srgb, var(--ok) 10%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--ok) 25%, transparent)',
             borderRadius: 4,
             padding: '2px 8px',
           }}>

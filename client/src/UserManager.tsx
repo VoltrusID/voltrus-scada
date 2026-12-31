@@ -7,7 +7,7 @@ import { disableRefused, toggleDisabledBody } from './userStatus'
 const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
   admin: { bg: 'rgba(168,85,247,.15)', color: '#a855f7' },
   demo: { bg: 'rgba(59,130,246,.15)', color: '#3b82f6' },
-  operator: { bg: 'rgba(34,197,94,.1)', color: 'var(--green)' },
+  operator: { bg: 'color-mix(in srgb, var(--ok) 10%, transparent)', color: 'var(--green)' },
   viewer: { bg: 'rgba(156,163,175,.1)', color: 'var(--muted)' },
 }
 
@@ -93,8 +93,8 @@ export function UserManager({ onClose, embedded }: { onClose: () => void; embedd
                 <td style={tdStyle}>
                   <span style={{
                     display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-                    ...(ROLE_COLORS[u.role] || { bg: 'rgba(34,197,94,.1)', color: 'var(--green)' }),
-                    background: (ROLE_COLORS[u.role] || { bg: 'rgba(34,197,94,.1)' }).bg,
+                    ...(ROLE_COLORS[u.role] || { bg: 'color-mix(in srgb, var(--ok) 10%, transparent)', color: 'var(--green)' }),
+                    background: (ROLE_COLORS[u.role] || { bg: 'color-mix(in srgb, var(--ok) 10%, transparent)' }).bg,
                     color: (ROLE_COLORS[u.role] || { color: 'var(--green)' }).color,
                   }}>
                     {u.role}

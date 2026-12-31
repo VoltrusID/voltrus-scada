@@ -51,14 +51,13 @@ const NumberInputWidget: React.FC<WidgetProps> = (props) => {
     width: '100%',
     background: 'var(--bg)',
     border: '1px solid var(--cyan)',
-    borderRadius: 4,
+    borderRadius: 8,
     color: 'var(--fg)',
     fontSize: 18,
     fontWeight: 700,
     textAlign: 'center',
     padding: '4px 6px',
     outline: 'none',
-    fontVariantNumeric: 'tabular-nums',
   }
 
   return (
@@ -68,7 +67,7 @@ const NumberInputWidget: React.FC<WidgetProps> = (props) => {
       width: '100%', height: '100%',
       gap: 4, padding: '4px 6px', overflow: 'hidden',
     }}>
-      <span style={{ fontSize: 10, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+      <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-dim)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
         {sensor?.name ?? ''}
       </span>
       {editing ? (
@@ -99,7 +98,7 @@ const NumberInputWidget: React.FC<WidgetProps> = (props) => {
             fontWeight: 700,
             color: hasData ? 'var(--fg)' : 'var(--muted)',
             cursor: onWriteValue ? 'pointer' : 'default',
-            fontVariantNumeric: 'tabular-nums',
+            letterSpacing: '-.03em',
             lineHeight: 1.2,
             borderBottom: onWriteValue ? '1px dashed var(--border)' : 'none',
             padding: '0 4px',
@@ -107,8 +106,8 @@ const NumberInputWidget: React.FC<WidgetProps> = (props) => {
             textAlign: 'center',
           }}
         >
-          {hasData ? displayValue.toFixed(decimals) : '--'}
-          {unit && <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted)', marginLeft: 3 }}>{unit}</span>}
+          {hasData ? displayValue.toFixed(decimals) : '—'}
+          {unit && <span style={{ fontSize: 13, fontWeight: 500, letterSpacing: 0, color: 'var(--text-muted)', marginLeft: 3 }}>{unit}</span>}
         </div>
       )}
       {showButtons && onWriteValue && (
@@ -116,8 +115,8 @@ const NumberInputWidget: React.FC<WidgetProps> = (props) => {
           <button
             onClick={() => handleStep(-1)}
             style={{
-              width: 28, height: 24, borderRadius: 4,
-              border: '1px solid var(--border)', background: 'var(--card)',
+              width: 34, height: 26, minHeight: 0, borderRadius: 999,
+              border: '1px solid var(--border-light)', background: 'transparent',
               color: 'var(--fg)', cursor: 'pointer', fontSize: 14, fontWeight: 700,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
@@ -125,8 +124,8 @@ const NumberInputWidget: React.FC<WidgetProps> = (props) => {
           <button
             onClick={() => handleStep(1)}
             style={{
-              width: 28, height: 24, borderRadius: 4,
-              border: '1px solid var(--border)', background: 'var(--card)',
+              width: 34, height: 26, minHeight: 0, borderRadius: 999,
+              border: '1px solid var(--border-light)', background: 'transparent',
               color: 'var(--fg)', cursor: 'pointer', fontSize: 14, fontWeight: 700,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}

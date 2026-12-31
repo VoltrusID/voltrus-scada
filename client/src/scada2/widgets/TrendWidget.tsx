@@ -1,6 +1,8 @@
 import React, { useRef, useEffect } from 'react'
 import { gapsAfter, normalSilenceMs, splitAtGaps } from '../../trendGaps'
 import { useChartData } from '../../store/dashboardStore'
+import { tagLimits } from '../../tagScale'
+import { useTheme } from '../../ThemeContext'
 import { registerWidget, WIDGET_MANIFESTS } from './registry'
 import type { WidgetProps } from './types'
 
@@ -24,6 +26,8 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     }
     return color
   }
+
+  const { resolvedTheme } = useTheme()
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -52,7 +56,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     const buf = series.slice(-pointsCount)
 
     // Always draw grid
-    const pad = { top: 18, right: 8, bottom: 14, left: 32 }
+    const pad = { top: 24, right: 8, bottom: 8, left: 38 }
     const plotW = w - pad.left - pad.right
     const plotH = h - pad.top - pad.bottom
 
@@ -82,21 +86,20 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
       yMax += yRange * 0.05
     }
     const totalRange = yMax - yMin || 1
-    // Enough decimals that the five grid labels differ.
-    const axisDecimals = Math.min(4, Math.max(0, Math.ceil(-Math.log10(totalRange / 4))))
+    // Enough decimals that the three grid labels differ.
+    const axisDecimals = Math.min(4, Math.max(0, Math.ceil(-Math.log10(totalRange / 2))))
 
-    // Grid lines (4 horizontal)
-    ctx.font = `${9 * 1}px Inter, sans-serif`
+    // Bottom, middle and top
+    ctx.font = "11px 'Plus Jakarta Sans', system-ui, sans-serif"
     ctx.textAlign = 'right'
     ctx.textBaseline = 'middle'
-    for (let i = 0; i <= 4; i++) {
-      const p = i / 4
+    for (let i = 0; i <= 2; i++) {
+      const p = i / 2
       const y = pad.top + plotH * (1 - p)
       const val = yMin + totalRange * p
 
       ctx.strokeStyle = resolvedBorder
       ctx.lineWidth = 0.5
-      ctx.setLineDash([3, 3])
       ctx.beginPath()
       ctx.moveTo(pad.left, y)
       ctx.lineTo(pad.left + plotW, y)
@@ -104,9 +107,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
       ctx.setLineDash([])
 
       ctx.fillStyle = resolvedMuted
-      ctx.globalAlpha = 0.6
       ctx.fillText(val.toFixed(axisDecimals), pad.left - 4, y)
-      ctx.globalAlpha = 1
     }
 
     if (buf.length < 2) {
@@ -137,6 +138,21 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     gradient.addColorStop(0, resolvedLineColor + '30')
     gradient.addColorStop(1, resolvedLineColor + '05')
 
+    // The limits that lie within the plot
+    const limits = tagLimits(sensor)
+    for (const [limit, color] of [[limits.highWarn, '--warn'], [limits.lowWarn, '--warn'], [limits.highCrit, '--crit'], [limits.lowCrit, '--crit']] as const) {
+      if (limit === null || limit < yMin || limit > yMax) continue
+      const y = pad.top + plotH - ((limit - yMin) / totalRange) * plotH
+      ctx.strokeStyle = resolveColor(`var(${color})`)
+      ctx.lineWidth = 1
+      ctx.setLineDash([4, 4])
+      ctx.beginPath()
+      ctx.moveTo(pad.left, y)
+      ctx.lineTo(pad.left + plotW, y)
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+
     // Smooth curve helper (cardinal spline)
     const drawSmoothLine = (pts: { x: number; y: number }[]) => {
       ctx.beginPath()
@@ -163,7 +179,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
 
     ctx.fillStyle = gradient
     ctx.strokeStyle = resolvedLineColor
-    ctx.lineWidth = 1.5
+    ctx.lineWidth = 2
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
     for (const part of parts) {
@@ -181,7 +197,7 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     // Current value dot
     const last = points[points.length - 1]
     ctx.beginPath()
-    ctx.arc(last.x, last.y, 3, 0, Math.PI * 2)
+    ctx.arc(last.x, last.y, 3.5, 0, Math.PI * 2)
     ctx.fillStyle = resolvedLineColor
     ctx.fill()
     ctx.beginPath()
@@ -195,23 +211,23 @@ const TrendWidget: React.FC<WidgetProps> = (props) => {
     const decimals = sensor?.decimals ?? 1
     const unit = sensor?.unit ?? ''
     const valText = `${currentVal.toFixed(decimals)}${unit ? ' ' + unit : ''}`
-    ctx.font = 'bold 10px Inter, sans-serif'
+    ctx.font = "700 13px 'Plus Jakarta Sans', system-ui, sans-serif"
     ctx.textAlign = 'right'
-    ctx.textBaseline = 'top'
+    ctx.textBaseline = 'alphabetic'
     ctx.fillStyle = resolvedFg
-    ctx.fillText(valText, pad.left + plotW, 2)
+    ctx.fillText(valText, pad.left + plotW, 13)
 
     if (config.showName !== false && sensor?.name) {
-      ctx.font = '600 10px Inter, sans-serif'
+      ctx.font = "600 12.5px 'Plus Jakarta Sans', system-ui, sans-serif"
       ctx.textAlign = 'left'
       ctx.fillStyle = resolvedMuted
-      const room = plotW - ctx.measureText(valText).width - 12
+      const room = pad.left + plotW - ctx.measureText(valText).width - 12
       let name = sensor.name
       while (name.length > 4 && ctx.measureText(name).width > room) name = name.slice(0, -2)
-      ctx.fillText(name === sensor.name ? name : name + '…', pad.left, 2)
+      ctx.fillText(name === sensor.name ? name : name + '…', 2, 13)
     }
 
-  }, [series, lineColor, pointsCount, sensor, config.showName])
+  }, [series, lineColor, pointsCount, sensor, config.showName, resolvedTheme])
 
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>

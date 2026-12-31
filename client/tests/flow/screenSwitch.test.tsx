@@ -66,8 +66,7 @@ describe('the alarm panel under the screen', () => {
       JSON.stringify(url.includes('status=unresolved') ? Array.from({ length: 84 }, (_, i) => alarm(i + 1)) : []), { status: 200 }))
     vi.stubGlobal('fetch', fetch)
     render(wrap(<AlarmBanner />, newClient()))
-    // Warnings and unacknowledged.
-    await waitFor(() => expect(screen.getAllByText('84')).toHaveLength(2))
-    expect(screen.getByText('+81 more')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('84 to acknowledge')).toBeTruthy())
+    expect(screen.getByText('All 84 open alarms')).toBeTruthy()
   })
 })

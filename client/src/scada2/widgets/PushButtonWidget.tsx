@@ -39,7 +39,7 @@ const PushButtonWidget: React.FC<WidgetProps> = (props) => {
 
   const isMaintained = config.mode === 'maintained'
   const isActive = hasData && value === onValue
-  const activeColor = isActive ? buttonColor : 'var(--fg)'
+  const activeColor = isActive || pressed ? buttonColor : 'var(--fg)'
 
   return (
     <div style={{
@@ -56,22 +56,16 @@ const PushButtonWidget: React.FC<WidgetProps> = (props) => {
         style={{
           width: '60%', aspectRatio: '1',
           borderRadius: '50%',
-          border: `3px solid ${isActive ? activeColor : 'var(--border)'}`,
+          border: `2px solid ${isActive ? activeColor : 'var(--border-light)'}`,
           backgroundColor: pressed
             ? activeColor
             : isActive
-              ? `${activeColor}22`
+              ? `color-mix(in srgb, ${activeColor} 16%, transparent)`
               : 'var(--card)',
-          color: pressed ? 'var(--bg)' : activeColor,
+          color: pressed ? 'var(--on-accent)' : activeColor,
           cursor: editMode ? 'default' : 'pointer',
-          fontSize: 11,
+          fontSize: 14,
           fontWeight: 700,
-          letterSpacing: 0.5,
-          boxShadow: pressed
-            ? `inset 0 2px 6px rgba(0,0,0,0.3), 0 0 12px ${activeColor}44`
-            : isActive
-              ? `0 0 12px ${activeColor}33, 0 2px 4px rgba(0,0,0,0.1)`
-              : '0 2px 4px rgba(0,0,0,0.1)',
           transition: 'all 0.15s ease',
           transform: pressed ? 'scale(0.95)' : 'scale(1)',
         }}
@@ -80,7 +74,7 @@ const PushButtonWidget: React.FC<WidgetProps> = (props) => {
       </button>
 
       {showLabel && sensor?.name && (
-        <div style={{ fontSize: 9, color: 'var(--muted)', textAlign: 'center', lineHeight: 1.2 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-dim)', textAlign: 'center', lineHeight: 1.2 }}>
           {sensor.name}
         </div>
       )}

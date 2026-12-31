@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWsConnected, useLiveTransport } from '../store/dashboardStore'
+import { useIsPhone } from '../hooks/useIsPhone'
 import { useOnline } from '../hooks/useOnline'
 import type { Screen } from '../types'
 import { useLicense } from '../LicenseContext'
@@ -34,6 +35,7 @@ export function Footer({ activeAlarmCount, alarmsUnavailable = false, viewMode, 
   const site = siteLabel(license)
   const support = supportLabel(license)
   const { data: version } = useServerVersion()
+  const isPhone = useIsPhone()
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -57,14 +59,14 @@ export function Footer({ activeAlarmCount, alarmsUnavailable = false, viewMode, 
       left: 0,
       right: 0,
       height: 30,
-      background: 'var(--card)',
+      background: 'var(--bar)',
       borderTop: '1px solid var(--border)',
       display: 'flex',
       alignItems: 'center',
-      padding: '0 14px',
+      padding: '0 20px',
       gap: 14,
-      fontFamily: 'var(--font-mono), monospace',
-      fontSize: 10.5,
+      fontFamily: 'var(--font-ui)',
+      fontSize: 12,
       color: 'var(--muted)',
       zIndex: 5,
       userSelect: 'none',
@@ -74,13 +76,14 @@ export function Footer({ activeAlarmCount, alarmsUnavailable = false, viewMode, 
         <span style={{
           width: 6, height: 6, borderRadius: '50%',
           background: wsConnected ? 'var(--ok)' : 'var(--warn)',
-          boxShadow: wsConnected ? '0 0 6px rgba(34,197,94,.4)' : '0 0 6px rgba(245,158,11,.4)',
+          boxShadow: wsConnected ? '0 0 6px color-mix(in srgb, var(--ok) 40%, transparent)' : '0 0 6px color-mix(in srgb, var(--warn) 40%, transparent)',
         }} />
         <span style={{ color: wsConnected ? 'var(--ok)' : 'var(--warn)', fontWeight: 600 }}>
           {wsConnected ? (transport === 'sse' ? t('footer.liveSse') : t('footer.live')) : t('footer.connecting')}
         </span>
       </div>
 
+      {!isPhone && <>
       <div style={{ width: 1, height: 14, background: 'var(--border)', flexShrink: 0 }} />
 
       {/* Screen + View */}
@@ -92,11 +95,12 @@ export function Footer({ activeAlarmCount, alarmsUnavailable = false, viewMode, 
           background: 'var(--hover-overlay)',
           color: 'var(--muted)',
           fontWeight: 600,
-          letterSpacing: '.03em',
+          
         }}>
           {t(VIEW_LABEL_KEYS[viewMode])}
         </span>
       </div>
+      </>}
 
       {alarmsUnavailable && (
         <>
@@ -132,9 +136,11 @@ export function Footer({ activeAlarmCount, alarmsUnavailable = false, viewMode, 
 
       {/* Clock + version */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-        <span style={{ color: 'var(--text-dim)' }}>{dateStr} {timeStr}</span>
-        <div style={{ width: 1, height: 14, background: 'var(--border)' }} />
-        <span style={{ opacity: 0.5 }}>{version ? `Voltrus v${version}` : 'Voltrus'}</span>
+        <span style={{ color: 'var(--text-dim)' }}>{isPhone ? timeStr : `${dateStr} ${timeStr}`}</span>
+        {!isPhone && <>
+          <div style={{ width: 1, height: 14, background: 'var(--border)' }} />
+          <span>{version ? `Voltrus v${version}` : 'Voltrus'}</span>
+        </>}
       </div>
     </div>
   )

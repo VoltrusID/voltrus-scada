@@ -84,8 +84,8 @@ export function QuickStartGuide({ onOpenDashboard }: QuickStartGuideProps) {
   }
 
   const primaryBtn: React.CSSProperties = {
-    background: '#f97316',
-    color: '#fff',
+    background: 'var(--cyan)',
+    color: 'var(--on-accent)',
     borderRadius: 6,
     border: 'none',
     fontWeight: 600,
@@ -122,7 +122,7 @@ export function QuickStartGuide({ onOpenDashboard }: QuickStartGuideProps) {
             flex: 1,
             height: 6,
             borderRadius: 3,
-            background: s <= step ? '#f97316' : 'var(--border)',
+            background: s <= step ? 'var(--cyan)' : 'var(--border)',
             transition: 'background 0.2s',
           }}
         />
@@ -248,7 +248,7 @@ export function QuickStartGuide({ onOpenDashboard }: QuickStartGuideProps) {
               <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Values Found</div>
             </div>
             <div style={{ background: 'var(--bg)', borderRadius: 8, padding: 12, textAlign: 'center', border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 28, fontWeight: 700, color: '#f97316' }}>{result.tags_created}</div>
+              <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--cyan)' }}>{result.tags_created}</div>
               <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Tags Created</div>
             </div>
           </div>

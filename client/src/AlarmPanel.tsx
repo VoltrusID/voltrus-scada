@@ -21,6 +21,8 @@ import type { Alarm } from './types'
 import { useRole } from './RoleContext'
 import { useSensors } from './queries'
 import { tidyAlarmMessage } from './alarmFormat'
+import { useIsPhone } from './hooks/useIsPhone'
+import { AlarmsPage } from './AlarmsPage'
 
 const FILTER_TABS = ['all', 'active', 'acknowledged', 'shelved'] as const
 const PANEL_TABS = ['alarms', 'analytics', 'audit'] as const
@@ -30,23 +32,12 @@ const PANEL_TAB_KEYS: Record<PanelTab, string> = { alarms: 'alarms.tabAlarms', a
 const FLOOD_REFETCH_MS = 10_000
 
 const PRIORITY_COLORS: Record<string, { bg: string; fg: string }> = {
-  critical: { bg: 'rgba(239,68,68,.15)', fg: '#ef4444' },
-  warning:  { bg: 'rgba(245,158,11,.15)', fg: '#f59e0b' },
-  info:     { bg: 'rgba(59,130,246,.15)', fg: '#3b82f6' },
+  critical: { bg: 'var(--crit-soft)', fg: 'var(--crit)' },
+  warning:  { bg: 'var(--warn-soft)', fg: 'var(--warn)' },
+  info:     { bg: 'rgba(59,130,246,.15)', fg: 'var(--text-dim)' },
 }
 
-const SHELF_DURATIONS = [900, 1800, 3600, 14400, 28800]
-
-const useIsMobile = () => {
-  const [mobile, setMobile] = useState(window.innerWidth <= 768)
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 768px)')
-    const handler = (e: MediaQueryListEvent) => setMobile(e.matches)
-    mq.addEventListener('change', handler)
-    return () => mq.removeEventListener('change', handler)
-  }, [])
-  return mobile
-}
+export const SHELF_DURATIONS = [900, 1800, 3600, 14400, 28800]
 
 function formatDuration(secs: number): string {
   if (secs < 60) return `${secs}s`
@@ -129,7 +120,7 @@ function ShelfForm({ alarmId, onClose }: { alarmId: number; onClose: () => void 
             style={{
               padding: '4px 8px', borderRadius: 4, fontSize: 10, cursor: 'pointer',
               border: `1px solid ${duration === secs ? 'var(--cyan)' : 'var(--border)'}`,
-              background: duration === secs ? 'rgba(6,182,212,.15)' : 'transparent',
+              background: duration === secs ? 'var(--surface)' : 'transparent',
               color: duration === secs ? 'var(--cyan)' : 'var(--muted)',
             }}
           >{secs < 3600 ? t('alarms.durationMin', { count: secs / 60 }) : t('alarms.durationHour', { count: secs / 3600 })}</button>
@@ -207,12 +198,12 @@ function SwipeableAlarmRow({ alarm, isMobile, onAck, children }: {
   }
 
   return (
-    <div style={{ position: 'relative', overflow: 'hidden', marginBottom: 8, borderRadius: 8 }}>
+    <div style={{ position: 'relative', overflow: 'hidden', borderRadius: 14 }}>
       {/* Green ack label behind */}
       <div style={{
         position: 'absolute', inset: 0, display: 'flex', alignItems: 'center',
         justifyContent: 'flex-end', paddingRight: 20,
-        background: 'rgba(34,197,94,.2)', borderRadius: 8, color: 'var(--ok)',
+        background: 'color-mix(in srgb, var(--ok) 20%, transparent)', borderRadius: 8, color: 'var(--ok)',
         fontWeight: 700, fontSize: 14,
       }}>
         {t('alarms.swipeAck')} &#10003;
@@ -240,7 +231,7 @@ function PriorityBadge({ priority, isMobile }: { priority: string; isMobile: boo
     <span style={{
       padding: isMobile ? '3px 10px' : '2px 8px',
       borderRadius: 4, fontSize: isMobile ? 12 : 10,
-      fontWeight: 700, textTransform: 'uppercase',
+      fontWeight: 700,
       background: colors.bg, color: colors.fg,
     }}>{t(`alarms.${priority}`, { defaultValue: priority })}</span>
   )
@@ -248,7 +239,7 @@ function PriorityBadge({ priority, isMobile }: { priority: string; isMobile: boo
 
 /* ── Analytics tab ─────────────────────────────────────────────── */
 
-function AnalyticsTab({ isMobile }: { isMobile: boolean }) {
+export function AnalyticsTab({ isMobile }: { isMobile: boolean }) {
   const { t } = useTranslation()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -341,7 +332,7 @@ function AnalyticsTab({ isMobile }: { isMobile: boolean }) {
 
 /* ── Audit tab ─────────────────────────────────────────────────── */
 
-function AuditTab({ isMobile }: { isMobile: boolean }) {
+export function AuditTab({ isMobile }: { isMobile: boolean }) {
   const { t } = useTranslation()
   const { data: entries = [], isLoading } = useAlarmAudit()
 
@@ -364,7 +355,7 @@ function AuditTab({ isMobile }: { isMobile: boolean }) {
             <span style={{
               fontSize: 10, fontWeight: 700, textTransform: 'uppercase',
               padding: '2px 6px', borderRadius: 3,
-              background: 'rgba(6,182,212,.12)', color: 'var(--cyan)',
+              background: 'var(--surface)', color: 'var(--cyan)',
             }}>{entry.action}</span>
             <span style={{ fontSize: 10, color: 'var(--muted)' }}>{fmtTs(entry.created_at * 1000)}</span>
           </div>
@@ -385,7 +376,7 @@ function AuditTab({ isMobile }: { isMobile: boolean }) {
 
 /* ── Per-alarm ISA-18.2 journal (History) ──────────────────────── */
 
-function AlarmHistory({ alarmId }: { alarmId: number }) {
+export function AlarmHistory({ alarmId }: { alarmId: number }) {
   const { t } = useTranslation()
   const { data: entries = [], isLoading } = useAlarmJournal(alarmId)
 
@@ -421,7 +412,12 @@ interface Props {
 
 const NO_ALARMS: Alarm[] = []
 
+/** Alarms: a page beside the header on tablets and desktops, a full-screen list on a phone. */
 export function AlarmPanel({ onClose }: Props) {
+  return useIsPhone() ? <PhoneAlarms onClose={onClose} /> : <AlarmsPage onClose={onClose} />
+}
+
+function PhoneAlarms({ onClose }: Props) {
   // Inject pulse animation once
   if (typeof document !== 'undefined' && !document.getElementById('alarm-pulse-style')) {
     const style = document.createElement('style')
@@ -431,7 +427,7 @@ export function AlarmPanel({ onClose }: Props) {
   }
 
   const { t } = useTranslation()
-  const isMobile = useIsMobile()
+  const isMobile = true
   // Viewers see alarms; acknowledging and shelving needs an operator.
   const { canOperate } = useRole()
   const [filter, setFilter] = useState<string>('active')
@@ -469,7 +465,6 @@ export function AlarmPanel({ onClose }: Props) {
 
   // Mobile-friendly card sizing
   const cardPad = isMobile ? 16 : 12
-  const sevBadgeSize = isMobile ? 12 : 10
   const sourceSize = isMobile ? 15 : 13
   const msgSize = isMobile ? 13 : 12
   const timeSize = isMobile ? 13 : 11
@@ -506,10 +501,10 @@ export function AlarmPanel({ onClose }: Props) {
         <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
           {PANEL_TABS.map(tab => (
             <button key={tab} onClick={() => setPanelTab(tab)} aria-label={t('alarms.tabLabel', { name: t(PANEL_TAB_KEYS[tab]) })} aria-selected={panelTab === tab} style={{
-              flex: 1, padding: isMobile ? '10px 0' : '8px 0', fontSize: 11, fontWeight: 600, textTransform: 'uppercase',
-              letterSpacing: '.04em', cursor: 'pointer', border: 'none', background: 'transparent',
+              flex: 1, padding: isMobile ? '10px 0' : '8px 0', fontSize: 13, fontWeight: 600,
+              cursor: 'pointer', border: 'none', background: 'transparent',
               borderBottom: panelTab === tab ? '2px solid var(--cyan)' : '2px solid transparent',
-              color: panelTab === tab ? 'var(--cyan)' : 'var(--muted)',
+              color: panelTab === tab ? 'var(--fg)' : 'var(--muted)',
             }}>{t(PANEL_TAB_KEYS[tab])}</button>
           ))}
         </div>
@@ -521,10 +516,10 @@ export function AlarmPanel({ onClose }: Props) {
             <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
               {FILTER_TABS.map(tab => (
                 <button key={tab} onClick={() => setFilter(tab)} aria-label={t('alarms.filterLabel', { name: t(`alarms.${tab}`) })} aria-selected={filter === tab} style={{
-                  flex: 1, padding: isMobile ? '10px 0' : '8px 0', fontSize: 11, fontWeight: 600, textTransform: 'uppercase',
-                  letterSpacing: '.04em', cursor: 'pointer', border: 'none', background: 'transparent',
+                  flex: 1, padding: isMobile ? '10px 0' : '8px 0', fontSize: 13, fontWeight: 600,
+                  cursor: 'pointer', border: 'none', background: 'transparent',
                   borderBottom: filter === tab ? '2px solid var(--cyan)' : '2px solid transparent',
-                  color: filter === tab ? 'var(--cyan)' : 'var(--muted)',
+                  color: filter === tab ? 'var(--fg)' : 'var(--muted)',
                 }}>{t(`alarms.${tab}`)}</button>
               ))}
             </div>
@@ -553,7 +548,6 @@ export function AlarmPanel({ onClose }: Props) {
                     const priority = alarm.priority || alarm.severity
                     const pColors = PRIORITY_COLORS[priority] || PRIORITY_COLORS.info
                     const sevColor = isCritical ? 'var(--crit)' : pColors.fg
-                    const sevBg = isCritical ? 'rgba(239,68,68,.15)' : pColors.bg
 
                     // Calculate remaining shelf time
                     const shelfRemaining = isShelved && alarm.shelved_until
@@ -562,9 +556,9 @@ export function AlarmPanel({ onClose }: Props) {
 
                     const cardContent = (
                       <div role="listitem" style={{
-                        padding: cardPad, borderRadius: 8,
-                        border: `1px solid ${isActive && !isShelved ? sevColor : 'var(--border)'}`,
-                        background: isShelved ? 'rgba(148,163,184,.08)' : (isActive ? sevBg : 'var(--card)'),
+                        padding: cardPad, borderRadius: 14,
+                        border: `1px solid ${isActive && !isShelved ? `color-mix(in srgb, ${sevColor} 45%, var(--border))` : 'var(--border)'}`,
+                        background: 'var(--card)',
                         opacity: isResolved ? 0.6 : (isShelved ? 0.7 : 1),
                       }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -574,7 +568,7 @@ export function AlarmPanel({ onClose }: Props) {
                             {(alarm.alarm_type === 'high' || alarm.alarm_type === 'low') && (
                               <span style={{
                                 padding: '1px 6px', borderRadius: 3, fontSize: 9, fontWeight: 600,
-                                background: alarm.alarm_type === 'low' ? 'rgba(168,139,250,.15)' : 'rgba(34,197,94,.15)',
+                                background: alarm.alarm_type === 'low' ? 'rgba(168,139,250,.15)' : 'color-mix(in srgb, var(--ok) 15%, transparent)',
                                 color: alarm.alarm_type === 'low' ? '#a78bfa' : 'var(--ok)',
                               }}>{alarm.alarm_type === 'low' ? '↓ LO' : '↑ HI'}</span>
                             )}
@@ -596,27 +590,27 @@ export function AlarmPanel({ onClose }: Props) {
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {canOperate && isActive && !isShelved && (
                             <button onClick={() => ackMut.mutate(alarm.id)} aria-label={t('alarms.ackAlarm', { name: alarm.source_name })} style={{
-                              padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer',
-                              border: `1px solid ${sevColor}`, background: 'transparent', color: sevColor,
+                              padding: '6px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                              border: '1px solid var(--cyan)', background: 'var(--cyan)', color: 'var(--on-accent)',
                             }}>{t('alarms.acknowledge')}</button>
                           )}
 
                           {/* Shelf / Unshelf controls */}
                           {canOperate && isActive && !isShelved && (
                             <button onClick={() => setShelfTarget(shelfTarget === alarm.id ? null : alarm.id)} style={{
-                              padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                              padding: '6px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer',
                               border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)',
                             }}>{t('alarms.shelf')}</button>
                           )}
                           {canOperate && isShelved && (
                             <button onClick={() => unshelfMut.mutate(alarm.id)} disabled={unshelfMut.isPending} style={{
-                              padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                              padding: '6px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer',
                               border: '1px solid #94a3b8', background: 'transparent', color: '#94a3b8',
                               opacity: unshelfMut.isPending ? 0.6 : 1,
                             }}>{t('alarms.unshelf')}</button>
                           )}
                           <button onClick={() => setHistoryTarget(historyTarget === alarm.id ? null : alarm.id)} aria-label={t('alarms.toggleHistory', { name: alarm.source_name })} aria-expanded={historyTarget === alarm.id} style={{
-                            padding: '4px 8px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                            padding: '6px 14px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer',
                             border: '1px solid var(--border)', background: 'transparent',
                             color: historyTarget === alarm.id ? 'var(--cyan)' : 'var(--muted)',
                           }}>{t('alarms.history')}</button>
@@ -643,7 +637,7 @@ export function AlarmPanel({ onClose }: Props) {
                         data-index={virtualItem.index}
                         style={{
                           position: 'absolute', top: 0, left: 0, width: '100%',
-                          transform: `translateY(${virtualItem.start}px)`,
+                          transform: `translateY(${virtualItem.start}px)`, paddingBottom: 8,
                         }}
                       >
                         <SwipeableAlarmRow

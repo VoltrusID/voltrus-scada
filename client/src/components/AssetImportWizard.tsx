@@ -203,7 +203,7 @@ export function AssetImportWizard({ onClose }: Props) {
                   <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--fg)' }}>{preview.total}</div>
                   <div style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>Total Rows</div>
                 </div>
-                <div style={{ padding: '10px 12px', borderRadius: 6, background: 'rgba(34,197,94,.08)', border: '1px solid var(--ok)', textAlign: 'center' }}>
+                <div style={{ padding: '10px 12px', borderRadius: 6, background: 'color-mix(in srgb, var(--ok) 8%, transparent)', border: '1px solid var(--ok)', textAlign: 'center' }}>
                   <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--ok)' }}>{validCount}</div>
                   <div style={{ fontSize: 10, color: 'var(--ok)', textTransform: 'uppercase', fontWeight: 600 }}>Valid</div>
                 </div>
@@ -282,7 +282,7 @@ export function AssetImportWizard({ onClose }: Props) {
           {/* Step 3: Complete */}
           {step === 3 && confirmResult && (
             <>
-              <div style={{ padding: '16px 12px', borderRadius: 6, background: 'rgba(34,197,94,.1)', border: '1px solid var(--ok)', textAlign: 'center' }}>
+              <div style={{ padding: '16px 12px', borderRadius: 6, background: 'color-mix(in srgb, var(--ok) 10%, transparent)', border: '1px solid var(--ok)', textAlign: 'center' }}>
                 <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ok)', marginBottom: 12 }}>Import complete</div>
                 <div style={{ display: 'flex', gap: 16, justifyContent: 'center' }}>
                   <div>

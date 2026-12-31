@@ -77,7 +77,7 @@ export function PromptDialog({ title, label, placeholder, initialValue, shortcut
                 style={{
                   padding: '4px 10px', borderRadius: 4, fontSize: 11, cursor: 'pointer',
                   border: recording ? '1px solid var(--cyan)' : '1px solid var(--border)',
-                  background: recording ? 'rgba(34,197,94,.1)' : 'var(--card)',
+                  background: recording ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'var(--card)',
                   color: recording ? 'var(--cyan)' : 'var(--fg)',
                 }}
               >{recording ? t('dialog.pressKey') : t('dialog.record')}</button>

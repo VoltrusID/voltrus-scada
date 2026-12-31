@@ -1,17 +1,22 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SensorConfig, SensorData, SOURCE_CATEGORY } from './types'
 import { Chart } from './Chart'
 import { valueStyle, framesWidget, shownValue } from './valueStyle'
 import { normalSilenceMs } from './trendGaps'
 import { openTrend } from './trend/TrendPopup'
 import { parseConfig } from './styles'
+import { isOnOffTag } from './tagKind'
+import { OnOffState } from './OnOffState'
+import { stateWord } from './alarmText'
+import { formatAlarmLimit } from './alarmFormat'
 import { useSensorDisplayValue, useChartData } from './store/dashboardStore'
 import { useRemoveSensorFromScreen } from './queries'
 import { useInView } from './hooks/useInView'
 
 /** The live value is a button: it opens the trend popup for the tag. */
 const valueButton = (color: string | undefined): React.CSSProperties => ({
-  color, font: 'inherit', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left',
+  color, font: 'inherit', letterSpacing: 'inherit', minHeight: 0, minWidth: 0, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left',
 })
 
 const useIsSmallScreen = () => {
@@ -51,6 +56,7 @@ export const SensorCard = React.memo(function SensorCard({
   // The card re-renders when the shown reading changes; the trend below follows every sample on its own.
   const cv = useSensorDisplayValue(s.id, offScreen)
   const isSmall = useIsSmallScreen()
+  const { t } = useTranslation()
   const removeSensorMut = useRemoveSensorFromScreen()
 
   const handleRemove = (e: React.MouseEvent) => {
@@ -60,20 +66,14 @@ export const SensorCard = React.memo(function SensorCard({
 
   // Alarm state and quality, the same way as every other bound value (valueStyle.ts).
   const vs = valueStyle(cv);
-  const st = vs.state === 'normal' ? 'normal' : vs.label.toLowerCase();
-  const stateColor = vs.color ?? 'var(--ok)';
-  // Offline and no data have no tint of their own; the green one is for a normal value only.
-  const stateTint = vs.tint ?? `color-mix(in srgb, ${stateColor} 12%, transparent)`;
   const ct = s.chart_type || 'sparkline';
   const hideStatus = ct === 'image' || ct === 'text';
-  const isCompact = isSmall && !hideStatus;
 
   // No reading yet shows a dash, never a stand-in number.
   const formattedValue = vs.state === 'offline' ? 'OFFLINE' : cv && Number.isFinite(cv.value) ? cv.value.toFixed(s.decimals) : '—';
   // A value that is not good stays visible for context, in the quality colour, with a marker.
   const qLabel = vs.title;
   const cardAriaLabel = `${s.name}: ${formattedValue} ${s.unit || ''}${vs.label ? ` (${vs.title || vs.label})` : ''}`;
-  const valueColor = vs.state === 'normal' ? s.color : vs.color;
   const qualityMark = vs.marker && vs.state !== 'offline'
     ? <span title={vs.title} aria-hidden="true" style={{ fontSize: '0.5em', marginLeft: 4, verticalAlign: 'super', color: vs.color }}>{vs.marker}</span>
     : null;
@@ -86,61 +86,36 @@ export const SensorCard = React.memo(function SensorCard({
     }
   };
 
-  const sourceTag = useMemo(() => SOURCE_CATEGORY[s.source_type]?.tag ?? s.source_type, [s.source_type]);
-  const sourceTagColor = useMemo(() => SOURCE_CATEGORY[s.source_type]?.color ?? 'var(--muted)', [s.source_type]);
-  const [hovered, setHovered] = useState(false);
-
-  // Compact mode for small screens
-  if (isCompact) {
-    return (
-      <div
-        ref={rootRef}
-        role="button"
-        tabIndex={0}
-        aria-label={cardAriaLabel}
-        onKeyDown={handleKeyDown}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        style={{
-          background: 'var(--card)',
-          border: `1px solid ${selected ? 'var(--cyan)' : editingId === s.id ? 'var(--cyan)' : frame ?? (hovered ? 'var(--border-light)' : 'var(--border)')}`,
-          borderRadius: 12,
-          overflow: 'hidden',
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          padding: '12px 14px',
-          transition: 'border-color 0.2s, box-shadow 0.2s',
-          boxShadow: selected ? '0 0 0 2px var(--cyan)' : hovered ? '0 4px 16px rgba(0,0,0,0.3)' : '0 1px 3px rgba(0,0,0,0.2)',
-        }}
-        onClick={onClick}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.04em', minWidth: 0 }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: stateColor, flexShrink: 0 }} />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</span>
-          </div>
-          <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.05em', padding: '3px 8px', borderRadius: 4, flexShrink: 0, minWidth: 44, minHeight: 28, display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: stateTint, color: stateColor }}>{st}</div>
-        </div>
-        <div style={{ fontFamily: "var(--font-mono)", fontSize: 28, fontWeight: 700, lineHeight: 1.2 }}>
-          <button type="button" onClick={e => { e.stopPropagation(); openTrend(s.id) }} onKeyDown={e => e.stopPropagation()} title={qLabel ? `${qLabel}. Open the trend` : 'Open the trend'} aria-label={`Trend of ${s.name}`} style={valueButton(valueColor)}>{formattedValue}</button>{qualityMark}
-          <span style={{ fontSize: 14, color: 'var(--muted)', fontWeight: 400, marginLeft: 4 }}>{s.unit}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 10, color: 'var(--muted)' }}>
-          <span style={{ padding: '1px 5px', borderRadius: 3, background: `${sourceTagColor}18`, color: sourceTagColor, fontWeight: 700, letterSpacing: '.03em' }}>{sourceTag}</span>
-          {editMode && activeScreen !== 'all' && (
-            <button
-              onClick={handleRemove}
-              aria-label={`Remove ${s.name} from screen`}
-              style={{ background: 'var(--bg)', border: '1px solid var(--crit)', borderRadius: 4, color: 'var(--crit)', cursor: 'pointer', padding: '4px 8px', fontSize: 10, lineHeight: 1, minWidth: 44, minHeight: 28 }}
-            >Remove</button>
-          )}
-        </div>
-      </div>
-    )
-  }
+  const chip = SOURCE_CATEGORY[s.source_type]
+  const chips = !hideStatus && (
+    <>
+      {/* Where the value comes from is only worth a word when it is not a real device. */}
+      {(cv?.simulated || (chip && chip.tag !== 'REAL')) && (
+        <span className="vt-chip" title={chip?.label} style={{ background: 'var(--surface)', color: cv?.simulated ? 'var(--warn)' : 'var(--text-dim)' }}>{cv?.simulated ? 'SIM' : chip.tag}</span>
+      )}
+      {vs.label && <span className="vt-chip" title={vs.title} style={{ background: vs.tint ?? 'var(--surface)', color: vs.color }}>{stateWord(t, vs.state)}</span>}
+    </>
+  )
+  const removeButton = editMode && activeScreen !== 'all' && (
+    <button className="vt-btn sm" style={{ color: 'var(--crit)' }} aria-label={`Remove ${s.name} from screen`} onClick={handleRemove}>{t('common.remove')}</button>
+  )
+  const handle = showDragHandle && editMode && (
+    <span className="drag-handle" style={{ display: 'inline-flex', padding: '4px 2px', color: 'var(--text-muted)' }}>
+      <svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor" aria-hidden>
+        {[2, 6, 10].map(y => [2, 6].map(x => <circle key={`${x}${y}`} cx={x} cy={y} r="1.2" />))}
+      </svg>
+    </span>
+  )
+  const onOff = mode !== 'history' && isOnOffTag(s)
+  // The limit an alarming value crossed, as the alarm list words it.
+  const crossed = useMemo(() => {
+    if (vs.state !== 'warn' && vs.state !== 'crit' || !cv) return null
+    const cfg = parseConfig(s.source_config)
+    const [high, low] = vs.state === 'warn' ? [s.warn_val, cfg.low_warn] : [s.crit_val, cfg.low_crit]
+    const text = (v: number) => formatAlarmLimit(v, s.decimals, s.unit)
+    if (typeof low === 'number' && cv.value <= low) return t('alarms.limitLow', { limit: text(low) })
+    return high !== 0 && cv.value >= high ? t('alarms.limitHigh', { limit: text(high) }) : null
+  }, [vs.state, cv, s, t])
 
   return (
     <div
@@ -149,82 +124,39 @@ export const SensorCard = React.memo(function SensorCard({
       tabIndex={0}
       aria-label={cardAriaLabel}
       onKeyDown={handleKeyDown}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        background: 'var(--card)',
-        border: `1px solid ${selected ? 'var(--cyan)' : editingId === s.id ? 'var(--cyan)' : frame ?? (hovered ? 'var(--border-light)' : 'var(--border)')}`,
-        borderRadius: 12,
-        overflow: 'hidden',
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        transition: 'border-color 0.2s, box-shadow 0.2s',
-        boxShadow: selected ? '0 0 0 2px var(--cyan)' : hovered ? '0 4px 16px rgba(0,0,0,0.3)' : '0 1px 3px rgba(0,0,0,0.2)',
-      }}
+      className={`vt-card${frame ? ' alert' : ''}${selected || editingId === s.id ? ' picked' : ''}`}
+      style={frame ? { '--state': frame } as React.CSSProperties : undefined}
       onClick={onClick}
     >
-      {!hideStatus && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px 8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.05em', minWidth: 0, overflow: 'hidden' }}>
-          {showDragHandle && editMode && (
-            <span className="drag-handle" style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', padding: '0 2px', opacity: 0.4 }}>
-              <svg width="8" height="12" viewBox="0 0 8 12">
-                <circle cx="2" cy="2" r="1.2" fill="var(--fg)"/><circle cx="6" cy="2" r="1.2" fill="var(--fg)"/>
-                <circle cx="2" cy="6" r="1.2" fill="var(--fg)"/><circle cx="6" cy="6" r="1.2" fill="var(--fg)"/>
-                <circle cx="2" cy="10" r="1.2" fill="var(--fg)"/><circle cx="6" cy="10" r="1.2" fill="var(--fg)"/>
-              </svg>
-            </span>
+      {onOff ? (
+        <>
+          {(editMode || shortcut || cv?.simulated) && <div className="vt-card-head" style={{ padding: '8px 10px 0' }}>{handle}<span style={{ flex: 1 }} />{shortcut && <kbd className="vt-kbd">{shortcut}</kbd>}{cv?.simulated && chips}{removeButton}</div>}
+          <OnOffState sensor={s} data={cv} />
+        </>
+      ) : (
+        <>
+          {(!hideStatus || editMode) && (
+            <div className="vt-card-head">
+              {handle}
+              <span className="vt-card-name" title={s.name}>{s.name}</span>
+              {shortcut && !hideStatus && <kbd className="vt-kbd">{shortcut}</kbd>}
+              {chips}
+              {removeButton}
+            </div>
           )}
-          <div style={{ width: 8, height: 8, borderRadius: '50%', background: stateColor }} />
-          {s.name}
-          <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 3, background: `${sourceTagColor}18`, color: sourceTagColor, fontWeight: 700, letterSpacing: '.03em', textTransform: 'none' }}>{sourceTag}</span>
-          {cv?.simulated && (
-            <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 3, background: 'rgba(234,179,8,.15)', color: 'var(--warn)', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase' }}>SIM</span>
+          {/* A gauge and a big number say it themselves. */}
+          {!hideStatus && ct !== 'gauge' && ct !== 'bignumber' && (
+            <div className="vt-figure">
+              <button type="button" onClick={e => { e.stopPropagation(); openTrend(s.id) }} onKeyDown={e => e.stopPropagation()} title={qLabel ? `${qLabel}. Open the trend` : 'Open the trend'} aria-label={`Trend of ${s.name}`} style={valueButton(vs.color)}>{formattedValue}</button>{qualityMark}
+              <span className="unit">{s.unit}</span>
+              {crossed && !isSmall && <span className="limit">{crossed}</span>}
+            </div>
           )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {shortcut && (
-            <kbd style={{
-              fontFamily: "var(--font-mono)", fontSize: 10, fontWeight: 600,
-              padding: '2px 6px', borderRadius: 3,
-              background: 'var(--bg)', border: '1px solid var(--border)',
-              color: 'var(--muted)', lineHeight: 1,
-            }}>{shortcut}</kbd>
-          )}
-          {editMode && activeScreen !== 'all' && (
-            <button aria-label={`Remove ${s.name} from screen`} onClick={handleRemove} style={{ background: 'var(--bg)', border: '1px solid var(--crit)', borderRadius: 4, color: 'var(--crit)', cursor: 'pointer', padding: '2px 6px', fontSize: 10, lineHeight: 1 }}>Remove</button>
-          )}
-          <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em', padding: '3px 8px', borderRadius: 6, minWidth: 52, textAlign: 'center' as const,
-            background: stateTint, color: stateColor }}>{st}</div>
-        </div>
-      </div>}
-      {hideStatus && editMode && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px', opacity: 0.5 }}>
-          <span className="drag-handle" style={{ cursor: 'grab', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <svg width="8" height="12" viewBox="0 0 8 12">
-              <circle cx="2" cy="2" r="1.2" fill="var(--fg)"/><circle cx="6" cy="2" r="1.2" fill="var(--fg)"/>
-              <circle cx="2" cy="6" r="1.2" fill="var(--fg)"/><circle cx="6" cy="6" r="1.2" fill="var(--fg)"/>
-              <circle cx="2" cy="10" r="1.2" fill="var(--fg)"/><circle cx="6" cy="10" r="1.2" fill="var(--fg)"/>
-            </svg>
-            <span style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.04em' }}>{s.name}</span>
-          </span>
-          <button onClick={handleRemove} style={{ background: 'var(--bg)', border: '1px solid var(--crit)', borderRadius: 4, color: 'var(--crit)', cursor: 'pointer', padding: '2px 6px', fontSize: 10, lineHeight: 1 }}>Remove</button>
-        </div>
+          <div style={{ flex: 1, minHeight: 0, padding: hideStatus ? 0 : '4px 10px 8px' }}>
+            <CardChart sensor={s} mode={mode} paused={offScreen} current={cv} />
+          </div>
+        </>
       )}
-      {!hideStatus && (
-        <div style={{ fontFamily: "var(--font-mono)", fontSize: 24, fontWeight: 700, padding: '0 14px', lineHeight: 1.3 }}>
-          <button type="button" onClick={e => { e.stopPropagation(); openTrend(s.id) }} onKeyDown={e => e.stopPropagation()} title={qLabel ? `${qLabel}. Open the trend` : 'Open the trend'} aria-label={`Trend of ${s.name}`} style={valueButton(valueColor)}>{formattedValue}</button>{qualityMark}
-          <span style={{ fontSize: 13, color: 'var(--muted)', fontWeight: 500, marginLeft: 4 }}>{s.unit}</span>
-        </div>
-      )}
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <CardChart
-          sensor={s}
-          mode={mode}
-          paused={offScreen}
-          current={cv}
-        />
-      </div>
     </div>
   )
 }, (prev, next) => {
@@ -262,7 +194,7 @@ const CardChart = React.memo(function CardChart({ sensor: s, mode, paused, curre
       silenceMs={normalSilenceMs(s)}
       value={live !== null && mode === 'history' ? undefined : live}
       valueColor={mode !== 'history' && vs.state !== 'normal' ? vs.color : undefined}
-      color={s.color}
+      color={mode !== 'history' && vs.color ? vs.color : s.color}
       warn={s.warn_val}
       crit={s.crit_val}
       min={s.min_val}

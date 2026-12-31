@@ -340,7 +340,7 @@ function ExpandedDnp3Points({ deviceId }: { deviceId: number }) {
   }
 
   const GV_COLORS: Record<number, { bg: string; fg: string }> = {
-    1:  { bg: 'rgba(34,197,94,.12)', fg: '#4ade80' },
+    1:  { bg: 'color-mix(in srgb, var(--ok) 12%, transparent)', fg: '#4ade80' },
     2:  { bg: 'rgba(59,130,246,.12)', fg: '#60a5fa' },
     3:  { bg: 'rgba(251,191,36,.12)', fg: '#fbbf24' },
     4:  { bg: 'rgba(168,85,247,.12)', fg: '#c084fc' },
@@ -348,7 +348,7 @@ function ExpandedDnp3Points({ deviceId }: { deviceId: number }) {
     20: { bg: 'rgba(139,92,246,.12)', fg: '#a78bfa' },
     30: { bg: 'rgba(0,200,200,.08)', fg: 'var(--cyan)' },
     31: { bg: 'rgba(0,200,200,.08)', fg: 'var(--cyan)' },
-    32: { bg: 'rgba(34,197,94,.12)', fg: '#4ade80' },
+    32: { bg: 'color-mix(in srgb, var(--ok) 12%, transparent)', fg: '#4ade80' },
     40: { bg: 'rgba(59,130,246,.12)', fg: '#60a5fa' },
     41: { bg: 'rgba(59,130,246,.12)', fg: '#60a5fa' },
     50: { bg: 'rgba(251,191,36,.12)', fg: '#fbbf24' },

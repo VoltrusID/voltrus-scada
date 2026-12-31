@@ -99,7 +99,21 @@
     "annotations": "标注",
     "shiftHandover": "交接班",
     "snapshots": "配置快照",
-    "assets": "资产"
+    "assets": "资产",
+    "screens": "画面",
+    "tags": "标签",
+    "shift": "班次",
+    "more": "更多",
+    "moreScreens_other": "还有 {{count}} 个",
+    "view": "视图",
+    "time": "时间",
+    "lightMode": "浅色模式",
+    "darkMode": "深色模式",
+    "done": "完成",
+    "addTags": "添加标签",
+    "arrange": "自动排列",
+    "screenListEdit": "编辑画面列表",
+    "screenListDone": "完成画面列表编辑"
   },
   "dashboard": {
     "newScreen": "新建画面",
@@ -119,7 +133,10 @@
       "screenReadOnly": "此画面在Grid 和 Canvas 视图中没有标签。管理员可以添加。",
       "quickStart": "快速开始",
       "addDevice": "添加设备"
-    }
+    },
+    "tagCount_other": "{{count}} 个标签。",
+    "outsideLimits_other": "{{count}} 个超出限值。",
+    "allWithinLimits": "全部在限值内。"
   },
   "alarms": {
     "title": "告警",
@@ -172,7 +189,36 @@
     "ackAlarm": "确认告警：{{name}}",
     "toggleHistory": "切换历史：{{name}}",
     "filterLabel": "筛选：{{name}}",
-    "tabLabel": "标签页：{{name}}"
+    "tabLabel": "标签页：{{name}}",
+    "open": "未恢复",
+    "toAcknowledge": "待确认",
+    "isHigh": "{{name}} 偏高",
+    "isLow": "{{name}} 偏低",
+    "limitHigh": "限值 {{limit}}",
+    "limitLow": "下限 {{limit}}",
+    "above": "高于 {{limit}}",
+    "below": "低于 {{limit}}",
+    "limit": "限值",
+    "valueThen": "触发时的值",
+    "raised": "触发时间",
+    "lastRaised": "最近触发",
+    "cleared": "已恢复",
+    "shelvedUntil": "搁置至",
+    "whatToDo": "处理方法",
+    "openTrend": "趋势",
+    "now": "当前",
+    "justNow": "刚刚",
+    "durationDay": "{{count}} 天",
+    "times_other": "{{count}} 次",
+    "acknowledgeCount": "全部确认（{{count}}）",
+    "needYou_other": "{{count}} 个告警需要处理",
+    "noneNeedYou": "没有需要处理的告警",
+    "moreAcknowledged_other": "另有 {{count}} 个未恢复，已确认。",
+    "needsAttention": "需要关注",
+    "waitingCount": "{{count}} 个待确认",
+    "allOpen_other": "全部 {{count}} 个未恢复告警",
+    "criticalCount": "{{count}} 个严重",
+    "raisedInAll_other": "共触发 {{count}} 次。"
   },
   "commands": {
     "title": "指令",
@@ -518,5 +564,19 @@
       "control": "控件",
       "note": "标签"
     }
+  },
+  "tagState": {
+    "running": "运行",
+    "stopped": "停止",
+    "open": "打开",
+    "closed": "关闭",
+    "tripped": "跳闸",
+    "ok": "正常",
+    "on": "开",
+    "off": "关",
+    "offline": "离线",
+    "noData": "无数据",
+    "bad": "质量差",
+    "uncertain": "不确定"
   }
 }

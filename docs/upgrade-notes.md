@@ -4,6 +4,44 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.80.0
+
+Nothing to do. The web client has a new look, that of voltrus.id. Screens,
+layouts, colours set on tags and saved settings are kept. What operators will
+notice:
+
+- **Two bars at the top.** The first has the pages (Screens, Alarms, Tags,
+  Shift, More), the second the site's screens. Screens that do not fit are
+  under "N more" instead of being cut off. What was in the ⋮ menu is under
+  More. A button switches between light and dark.
+- **Alarms is a page**, not a drawer: those waiting for someone first, with
+  the live value, the limit, the shelve form and the tag's `alarm_action`
+  ("What to do") beside the list. Phones keep the list.
+- **Repeats of an alarm take one row.** Open alarms of the same source, kind
+  and severity are shown once with how often they were raised; Acknowledge and
+  Shelve on that row apply to all of them. The server still keeps, counts and
+  logs each alarm on its own.
+- **On/off tags are shown as a state** (Running, Closed, Tripped) instead of a
+  line chart: tags from 0 to 1 without decimals or unit, on the default chart
+  type. The word and picture come from the tag's name. Pick another chart type
+  to have the number back. The History mode still draws them as a chart.
+- **Charts on cards have no axis figures.** The value is above the chart and
+  the full chart is one click away.
+- **Screens nobody has arranged** lay their cards out anew, with on/off tiles
+  half as wide. Arranged screens stay as they are.
+- **Gauges, bars, trends and lights on plant screens are redrawn**, at the same
+  size and with the same settings. The value takes the colour of the tag's alarm
+  state. A tag without limits used to be drawn in red, and low limits were not
+  shown; both are fixed. A thin amber or red line marks where a tag is out of
+  limits. A status light on an on/off tag that is off is now hollow, not green.
+- **The LED display shows its digits right.** Most were drawn with the wrong
+  segments, and the decimal point was missing.
+- The alarm banner under a plant screen shows two alarms on windows lower than
+  1000 px, three on taller ones.
+
+The client serves its two typefaces (Plus Jakarta Sans and JetBrains Mono, SIL
+OFL 1.1) itself; nothing is loaded from the internet.
+
 ## v0.79.0
 
 Nothing to do. MCP answers now fit the size limit instead of being refused:

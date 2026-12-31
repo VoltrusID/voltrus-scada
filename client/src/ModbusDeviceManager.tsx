@@ -169,7 +169,7 @@ export function ModbusDeviceManager({ onClose, embedded, isStrictAdmin, canOpera
                   )}
                 </td>
                 <td style={tdStyle}>
-                  <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: statusMap[d.id] === 'online' ? 'rgba(34,197,94,.1)' : 'rgba(239,68,68,.1)', color: statusMap[d.id] === 'online' ? 'var(--cyan)' : 'var(--crit)' }}>
+                  <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: statusMap[d.id] === 'online' ? 'color-mix(in srgb, var(--ok) 10%, transparent)' : 'rgba(239,68,68,.1)', color: statusMap[d.id] === 'online' ? 'var(--cyan)' : 'var(--crit)' }}>
                     {d.enabled ? (statusMap[d.id] === 'online' ? 'online' : 'offline') : 'disabled'}
                   </span>
                 </td>
