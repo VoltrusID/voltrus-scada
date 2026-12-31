@@ -11,8 +11,10 @@ export const ALARM_BANNER_ROWS = 3
 
 /**
  * What needs attention, under the runtime screen: the worst alarms nobody has
- * acknowledged first, one row per source, acknowledged in place. Its height is
- * fixed, so an alarm coming or going never rescales the drawing above it.
+ * acknowledged first, one row per source, acknowledged in place. On a window
+ * lower than 1200 px it is one line with the worst alarm, so the drawing gets the
+ * room. Its height is fixed, so an alarm coming or going never rescales the
+ * drawing above it.
  */
 export const AlarmBanner: React.FC = () => {
   const { t } = useTranslation()
@@ -29,35 +31,42 @@ export const AlarmBanner: React.FC = () => {
   const critical = groups.filter(g => g.latest.severity === 'critical').length
   const more = alarms.length >= OPEN_ALARM_LIMIT ? '+' : ''
   const now = Date.now() / 1000
-  // On a laptop-height window the drawing needs the room more than a third row.
-  const rows = window.innerHeight < 1000 ? ALARM_BANNER_ROWS - 1 : ALARM_BANNER_ROWS
+  const low = window.innerHeight < 1200
+  // A narrow window has no room for the alarm beside the counts.
+  const oneLine = low && window.innerWidth >= 1000
+  const rows = oneLine ? 0 : low ? ALARM_BANNER_ROWS - 1 : ALARM_BANNER_ROWS
+  const empty = isError ? t('alarms.unavailable') : t('alarms.noActiveAlarms')
+
+  const line = (g: (typeof groups)[number]) => {
+    const text = alarmText(t, g.latest, tagByKey.get(g.latest.source_key))
+    return (
+      <>
+        <SeverityIcon severity={g.latest.severity} muted={g.acknowledged} size={18} blink={!g.acknowledged && g.latest.severity === 'critical'} />
+        <b style={g.acknowledged ? { color: 'var(--text-dim)' } : undefined}>{text.title}</b>
+        <span className="d">{text.detail}</span>
+        {g.ids.length > 1 && <span className="vt-chip" style={{ background: 'var(--surface)', color: 'var(--text-dim)' }}>{t('alarms.times', { count: g.ids.length })}</span>}
+        <span className="when">{ago(t, g.since, now)}</span>
+        {g.acknowledged
+          ? <span className="when">{t('alarms.acknowledgedBy', { name: g.latest.acknowledged_by ?? '' })}</span>
+          : canOperate && <button className="vt-btn sm go" style={{ height: 27, minHeight: 0 }} disabled={ack.isPending} onClick={() => ack.mutate(g.ids)}>{t('alarms.acknowledge')}</button>}
+      </>
+    )
+  }
 
   return (
-    <section className="vt-attention" aria-label={t('alarms.needsAttention')} style={{ height: 40 + 36 * rows }}>
-      <header>
+    <section className="vt-attention" aria-label={t('alarms.needsAttention')} style={{ height: oneLine ? 44 : 40 + 36 * rows }}>
+      <header style={oneLine ? { height: 42 } : undefined}>
         <strong>{t('alarms.needsAttention')}</strong>
         {critical > 0 && <span className="vt-count crit">{t('alarms.criticalCount', { count: critical })}</span>}
         {waiting > 0 && <span>{t('alarms.waitingCount', { count: waiting })}{more}</span>}
-        <span style={{ flex: 1 }} />
+        {oneLine
+          ? <div className="worst">{groups.length > 0 ? line(groups[0]) : <span style={isError ? { color: 'var(--warn)' } : undefined}>{empty}</span>}</div>
+          : <span style={{ flex: 1 }} />}
         <button className="vt-link" style={{ minHeight: 0 }} onClick={() => navigate({ to: '/alarms' })}>{t('alarms.allOpen', { count: groups.length })}{more}</button>
       </header>
-      {groups.length === 0 ? (
-        <div style={{ height: 36 * rows, display: 'grid', placeItems: 'center', borderTop: '1px solid var(--border)', color: isError ? 'var(--warn)' : 'var(--text-muted)', fontSize: 14 }}>{isError ? t('alarms.unavailable') : t('alarms.noActiveAlarms')}</div>
-      ) : groups.slice(0, rows).map(g => {
-        const text = alarmText(t, g.latest, tagByKey.get(g.latest.source_key))
-        return (
-          <div key={g.key} className="row">
-            <SeverityIcon severity={g.latest.severity} muted={g.acknowledged} size={18} blink={!g.acknowledged && g.latest.severity === 'critical'} />
-            <b style={g.acknowledged ? { color: 'var(--text-dim)' } : undefined}>{text.title}</b>
-            <span className="d">{text.detail}</span>
-            {g.ids.length > 1 && <span className="vt-chip" style={{ background: 'var(--surface)', color: 'var(--text-dim)' }}>{t('alarms.times', { count: g.ids.length })}</span>}
-            <span className="when">{ago(t, g.since, now)}</span>
-            {g.acknowledged
-              ? <span className="when">{t('alarms.acknowledgedBy', { name: g.latest.acknowledged_by ?? '' })}</span>
-              : canOperate && <button className="vt-btn sm go" style={{ height: 27, minHeight: 0 }} disabled={ack.isPending} onClick={() => ack.mutate(g.ids)}>{t('alarms.acknowledge')}</button>}
-          </div>
-        )
-      })}
+      {rows > 0 && (groups.length === 0 ? (
+        <div style={{ height: 36 * rows, display: 'grid', placeItems: 'center', borderTop: '1px solid var(--border)', color: isError ? 'var(--warn)' : 'var(--text-muted)', fontSize: 14 }}>{empty}</div>
+      ) : groups.slice(0, rows).map(g => <div key={g.key} className="row">{line(g)}</div>))}
     </section>
   )
 }
