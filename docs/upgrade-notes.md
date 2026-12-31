@@ -4,6 +4,14 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.80.1
+
+Nothing to do. On windows lower than 1200 px (laptops and full HD monitors)
+the alarm strip under a plant screen is one line: the counts and the worst
+alarm, with its Acknowledge button. The drawing uses the room, so its side
+margins are narrower. Taller windows keep three rows, phones and narrow windows
+two.
+
 ## v0.80.0
 
 Nothing to do. The web client has a new look, that of voltrus.id. Screens,
