@@ -125,6 +125,19 @@ impl Screens {
             .collect()
     }
 
+    /// The ids with a tab: without the overlays and popups, which open from
+    /// the screens they belong to (the one on show keeps its tab).
+    pub fn tabs(&self) -> Vec<String> {
+        let over = |id: &String| {
+            *id != self.active
+                && self
+                    .list
+                    .iter()
+                    .any(|screen| screen.id == *id && screen.opens_over())
+        };
+        self.ids().into_iter().filter(|id| !over(id)).collect()
+    }
+
     /// Whether screen `id`'s tags and layouts have arrived.
     pub fn ready(&self, id: &str) -> bool {
         (id == OVERVIEW || self.tags.contains_key(id)) && self.layouts.contains_key(id)

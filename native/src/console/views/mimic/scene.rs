@@ -157,10 +157,13 @@ pub(crate) mod motion {
         if t.rem_euclid(1.0) < 0.5 { 1.0 } else { 0.35 }
     }
 
-    /// Seconds until the blink next changes.
-    pub fn next_blink(t: f32) -> f32 {
-        let into = t.rem_euclid(0.5);
-        (0.5 - into).max(0.01)
+    /// Seconds between the changes of [`blink`].
+    pub const BLINK_STEP: f32 = 0.5;
+
+    /// Seconds until a blink that changes every `step` next does.
+    pub fn next_blink(t: f32, step: f32) -> f32 {
+        let into = t.rem_euclid(step);
+        (step - into).max(0.01)
     }
 }
 
@@ -178,6 +181,6 @@ mod tests {
         assert!(motion::agitate(0.3).abs() < 1e-6);
         assert!((motion::blink(0.2) - 1.0).abs() < 1e-6);
         assert!((motion::blink(0.7) - 0.35).abs() < 1e-6);
-        assert!((motion::next_blink(0.2) - 0.3).abs() < 1e-5);
+        assert!((motion::next_blink(0.2, motion::BLINK_STEP) - 0.3).abs() < 1e-5);
     }
 }

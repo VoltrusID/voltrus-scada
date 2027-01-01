@@ -15,8 +15,9 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use gpui::{
-    App, Background, Bounds, ContentMask, Corners, FontWeight, Hsla, PathBuilder, Pixels, Point,
-    TextRun, Window, font, linear_color_stop, linear_gradient, point, px, size,
+    App, Background, Bounds, ContentMask, Corners, Font, FontStyle, FontWeight, Hsla, PathBuilder,
+    Pixels, Point, TextRun, UnderlineStyle, Window, font, linear_color_stop, linear_gradient,
+    point, px, size,
 };
 use lyon::algorithms::measure::{PathMeasurements, SampleType};
 use lyon::math::{Angle, Box2D, Transform, point as lpoint, vector};
@@ -41,6 +42,7 @@ use crate::console::anim::mix;
 /// the console's appearance; plus the theme tokens the widgets use.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hmi {
+    pub dark: bool,
     pub stage: Hsla,
     pub area: Hsla,
     pub body_hi: Hsla,
@@ -141,6 +143,7 @@ impl Hmi {
         let white = gpui::white();
         let black = gpui::black();
         Self {
+            dark,
             // A shade under the page in light: the equipment is pale.
             stage: if dark { theme.bg } else { on(0.03) },
             area: if dark {
@@ -488,6 +491,8 @@ pub(crate) struct Text {
     pub color: Hsla,
     pub mono: bool,
     pub weight: FontWeight,
+    pub italic: bool,
+    pub underline: bool,
     pub align: Align,
     /// Cut with an ellipsis past this width (local units).
     pub max_width: Option<f32>,
@@ -502,10 +507,21 @@ impl Text {
             color,
             mono: false,
             weight: FontWeight::NORMAL,
+            italic: false,
+            underline: false,
             align: Align::Middle,
             max_width: None,
             halo: None,
         }
+    }
+
+    fn font(&self) -> Font {
+        let mut font = font(if self.mono { MONO } else { SANS });
+        font.weight = self.weight;
+        if self.italic {
+            font.style = FontStyle::Italic;
+        }
+        font
     }
 
     #[must_use]
@@ -650,8 +666,17 @@ impl Shape {
     }
 
     pub fn circle(cx: f32, cy: f32, r: f32) -> Self {
+        Self::ellipse(cx, cy, r, r)
+    }
+
+    pub fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Self {
         let mut builder = Path::builder();
-        builder.add_circle(lpoint(cx, cy), r.max(0.0), Winding::Positive);
+        builder.add_ellipse(
+            lpoint(cx, cy),
+            vector(rx.max(0.0), ry.max(0.0)),
+            Angle::zero(),
+            Winding::Positive,
+        );
         Self::new(builder.build())
     }
 
@@ -1058,15 +1083,18 @@ impl Canvas<'_> {
         if size < 3.0 || text.is_empty() {
             return;
         }
-        let mut font = font(if style.mono { MONO } else { SANS });
-        font.weight = style.weight;
+        let font = style.font();
         let shape = |window: &Window, text: String, color: Hsla| {
             let run = TextRun {
                 len: text.len(),
                 font: font.clone(),
                 color,
                 background_color: None,
-                underline: None,
+                underline: style.underline.then(|| UnderlineStyle {
+                    thickness: px((size / 16.0).max(1.0)),
+                    color: Some(color),
+                    wavy: false,
+                }),
                 strikethrough: None,
             };
             window
@@ -1119,8 +1147,7 @@ impl Canvas<'_> {
         if size <= 0.0 || unit <= 0.0 {
             return 0.0;
         }
-        let mut font = font(if style.mono { MONO } else { SANS });
-        font.weight = style.weight;
+        let font = style.font();
         let run = TextRun {
             len: text.len(),
             font,

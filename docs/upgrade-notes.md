@@ -4,6 +4,18 @@ Changes in behaviour that can need action when upgrading. The repository has
 no changelog file: release notes are generated from pull requests, so this
 page is where such changes are written down. Newest release first.
 
+## v0.86.0
+
+Nothing to do. The native console and Studio now draw the shapes and text that
+screens are built from (the industry templates, imported InTouch screens), with
+their live colours, levels, movement and blinking, at the screen's own size and
+background. Clicking a button or a piece of equipment opens its screen or popup,
+and Esc closes a popup. Shapes and text can be added and edited in the Designer
+there. Popup screens no longer have a tab outside the Designer, as on the web.
+
+Buttons that write a value or run a script still need the web client: the
+console says so and sends nothing. Images and 3D screens are not drawn there yet.
+
 ## v0.85.0
 
 Nothing to do. The macOS console can run in Apple's App Sandbox, which a Mac App

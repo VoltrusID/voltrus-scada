@@ -64,6 +64,17 @@ pub struct Screen {
     #[serde(rename = "type")]
     pub kind: String,
     pub sort_order: i64,
+    /// `replace`, or `overlay` or `popup` for a screen that opens over
+    /// another (docs/screen-format.md); empty from an older server.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub screen_kind: String,
+}
+
+impl Screen {
+    /// Opens over another screen, from an action: it has no tab of its own.
+    pub fn opens_over(&self) -> bool {
+        matches!(self.screen_kind.as_str(), "overlay" | "popup")
+    }
 }
 
 /// The id a screen's layouts are kept under: the overview's is

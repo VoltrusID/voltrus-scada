@@ -340,6 +340,20 @@ pub fn conflict(error: &anyhow::Error) -> Option<Saved> {
     })
 }
 
+/// The animation properties every part has (docs/screen-format.md).
+const ANIMATION_PROPS: [(&str, PropType); 10] = [
+    ("blink", PropType::Boolean),
+    ("blinkSpeed", PropType::Select),
+    ("disabled", PropType::Boolean),
+    ("offsetX", PropType::Number),
+    ("offsetY", PropType::Number),
+    ("scaleX", PropType::Number),
+    ("scaleY", PropType::Number),
+    ("rotateBy", PropType::Number),
+    ("originX", PropType::Number),
+    ("originY", PropType::Number),
+];
+
 /// A widget's property types by key, for coercing binding results: its
 /// schema's fields, the label, and the common properties.
 pub fn prop_types(widget: &Widget) -> HashMap<&'static str, PropType> {
@@ -350,6 +364,13 @@ pub fn prop_types(widget: &Widget) -> HashMap<&'static str, PropType> {
     types.entry("label").or_insert(PropType::String);
     for (key, _, kind, _) in bindings::COMMON_PROPS {
         types.entry(key).or_insert(kind);
+    }
+    for (key, kind) in ANIMATION_PROPS {
+        types.entry(key).or_insert(kind);
+    }
+    if widget.kind == mimic::WidgetKind::Text {
+        // Shown through its format: kept as it is, not turned into text.
+        types.remove("value");
     }
     types
 }

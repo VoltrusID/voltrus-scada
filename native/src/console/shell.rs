@@ -644,6 +644,15 @@ fn wanted_dark(shell: &Shell, system_dark: bool, now_dark: bool) -> bool {
     }
 }
 
+/// The theme chosen for the other brightness than the one shown.
+pub(crate) fn other_theme(console: &Console, dark: bool) -> theme::Theme {
+    let name = console.state_ref::<Shell>().map_or_else(
+        || Prefs::default().theme_for(dark).to_owned(),
+        |shell| shell.prefs.theme_for(dark).to_owned(),
+    );
+    console.catalog.resolve(&name, dark)
+}
+
 /// Show the theme chosen for the wanted brightness.
 pub fn apply_theme(console: &mut Console, cx: &mut Context<Console>) {
     let system_dark = theme::is_dark(cx.window_appearance());

@@ -87,6 +87,7 @@ jobs:
           node native/tests/fixtures/designer/web-save.mts
           node native/tests/fixtures/designer/expr-corpus.mts
           node native/tests/fixtures/designer/symbols.mts
+          node native/tests/fixtures/designer/parts.mts
 
       - name: Fixtures are up to date
         run: git diff --exit-code -- native/tests/fixtures/designer

@@ -165,13 +165,17 @@ pub enum WidgetKind {
     PidFaceplate,
     HorizontalTank,
     ProgressBar,
+    /// A drawn rectangle, ellipse, line or polygon (docs/screen-format.md).
+    Shape,
+    /// Free text, or a value through a format.
+    Text,
     /// A type this console does not know; kept so a save keeps it.
     Other(String),
 }
 
 impl WidgetKind {
     /// Every known type with its wire name.
-    pub const ALL: [(Self, &'static str); 31] = [
+    pub const ALL: [(Self, &'static str); 33] = [
         (Self::Symbol, "symbol"),
         (Self::Area, "area"),
         (Self::Gauge, "gauge"),
@@ -203,6 +207,8 @@ impl WidgetKind {
         (Self::PidFaceplate, "pid_faceplate"),
         (Self::HorizontalTank, "horizontal_tank"),
         (Self::ProgressBar, "progress_bar"),
+        (Self::Shape, "shape"),
+        (Self::Text, "text"),
     ];
 
     pub fn parse(name: &str) -> Self {
@@ -220,6 +226,12 @@ impl WidgetKind {
                 .find(|(kind, _)| kind == known)
                 .map_or("", |(_, wire)| wire),
         }
+    }
+
+    /// A drawing part: it has no tag of its own, and without actions a
+    /// click goes to what is under it.
+    pub fn is_part(&self) -> bool {
+        matches!(self, Self::Shape | Self::Text)
     }
 
     /// Drawn by the symbol library.
@@ -270,7 +282,7 @@ impl WidgetKind {
 
     /// Strokes may run past the box (symbols draw right at their edge).
     pub fn unclipped(&self) -> bool {
-        self.is_equipment() || *self == Self::Area
+        self.is_equipment() || matches!(self, Self::Area | Self::Shape)
     }
 }
 
@@ -2307,14 +2319,17 @@ impl Camera {
 
 // ── Keyboard order ────────────────────────────────────────────────────────
 
-/// The widgets the keyboard visits (those with a faceplate and a tag), in
+/// The widgets the keyboard visits (those with a faceplate and a tag, and
+/// those a click does something on), in
 /// reading order: rows of about 80 stage pixels, left to right.
 pub fn tab_order(layout: &Layout) -> Vec<usize> {
     let mut order: Vec<usize> = layout
         .widgets
         .iter()
         .enumerate()
-        .filter(|(_, widget)| widget.kind.has_faceplate() && widget.tag().is_some())
+        .filter(|(_, widget)| {
+            (widget.kind.has_faceplate() && widget.tag().is_some()) || parts::has_actions(widget)
+        })
         .map(|(index, _)| index)
         .collect();
     #[allow(clippy::cast_possible_truncation)]
@@ -2364,6 +2379,7 @@ pub fn neighbor(
 
 pub mod edit;
 pub mod library;
+pub mod parts;
 pub mod svg_path;
 
 #[cfg(test)]

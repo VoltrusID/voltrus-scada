@@ -17,6 +17,9 @@
 //!   then confirmed (1 arms on/start/open, 0 off/stop/close, Enter
 //!   confirms): an admin's go over the WebSocket, an operator's through the
 //!   policy-checked REST write.
+//! - **Parts and popups** ([`parts`], [`popups`]): free shapes and text, live
+//!   by their bindings; a click on one with actions goes to another screen or
+//!   opens it over this one (Esc closes it).
 //! - **Alarm banner** ([`banner`]): the newest active alarms from the alarm
 //!   list the console already keeps.
 //!
@@ -29,7 +32,9 @@ mod banner;
 pub(crate) mod editor;
 mod faceplate;
 mod paint;
+mod parts;
 pub(crate) mod pinch;
+mod popups;
 mod scene;
 mod symbols;
 mod widgets;
@@ -59,6 +64,7 @@ use vt_ui::components::{Button, empty_state};
 use vt_ui::theme::*;
 
 use self::paint::{Canvas, Hmi, Line, Shape, Tessellations, Text, Xf, fade};
+use self::popups::Target;
 use self::scene::{Item, StoreValues, TagView, motion};
 use crate::console::keys::Dismiss;
 use crate::console::screens::{self, Screens};
@@ -177,7 +183,10 @@ pub(crate) struct State {
     press: Option<Press>,
     /// The keyboard cursor: a widget id.
     cursor: Option<String>,
-    hover: Option<String>,
+    /// What a click under the pointer acts on.
+    hover: Option<popups::Spot>,
+    /// The overlay and popup screens open over the main one, oldest first.
+    popups: Vec<popups::Popup>,
     /// The widget whose faceplate is open.
     faceplate: Option<String>,
     armed: Option<Armed>,
@@ -231,6 +240,7 @@ impl Default for State {
             press: None,
             cursor: None,
             hover: None,
+            popups: Vec::new(),
             faceplate: None,
             armed: None,
             setpoint: None,
@@ -310,7 +320,17 @@ fn sync(console: &mut Console) {
             ..State::default()
         };
     }
-    if session.is_none() || stress || state.layouts.contains_key(&screen) {
+    if session.is_none() || stress {
+        return;
+    }
+    fetch(console, &screen, published);
+}
+
+/// Fetch a screen's mimic unless it is here or on its way.
+fn fetch(console: &mut Console, screen: &str, published: bool) {
+    let screen = screen.to_owned();
+    let state = console.state::<State>();
+    if state.layouts.contains_key(&screen) {
         return;
     }
     if !state.fetching.insert(screen.clone()) {
@@ -593,7 +613,10 @@ fn move_cursor(console: &mut Console, step: Step, cx: &mut Context<Console>) {
     let widget = &layout.widgets[next];
     state.cursor = Some(widget.id.clone());
     // A faceplate follows the cursor.
-    if state.faceplate.is_some() && state.faceplate.as_deref() != Some(widget.id.as_str()) {
+    if state.faceplate.is_some()
+        && state.faceplate.as_deref() != Some(widget.id.as_str())
+        && !mimic::parts::has_actions(widget)
+    {
         open_faceplate(state, &widget.id);
     }
     reveal(state, widget);
@@ -654,7 +677,19 @@ fn activate(console: &mut Console, window: &mut Window, cx: &mut Context<Console
         console.state::<State>().pending = Some(Pending::Open);
         return;
     }
-    open_cursor(console, cx);
+    let part = layout(console).and_then(|layout| {
+        let cursor = console.state::<State>().cursor.clone()?;
+        let widget = layout.widget(&cursor)?;
+        mimic::parts::has_actions(widget).then_some(cursor)
+    });
+    match part {
+        Some(id) => {
+            // As the pointer would: not while it is hidden or disabled.
+            let target = popups::at_cursor(console, &id);
+            click(console, target, window, cx);
+        }
+        None => open_cursor(console, cx),
+    }
     let focus = focus_handle(console, cx);
     window.focus(&focus);
 }
@@ -934,6 +969,7 @@ fn switch_screen(console: &mut Console, id: &str, window: &mut Window, cx: &mut 
         state.glide = None;
         state.cursor = None;
         state.hover = None;
+        state.popups.clear();
         close_faceplate(state);
         sync(console);
     }
@@ -948,9 +984,7 @@ fn step_screen(
     window: &mut Window,
     cx: &mut Context<Console>,
 ) {
-    let Some(ids) = console.state_ref::<Screens>().map(Screens::ids) else {
-        return;
-    };
+    let ids = screens_bar::ids(console);
     let current = active(console);
     let at = ids.iter().position(|id| *id == current).unwrap_or(0);
     let next = if forward {
@@ -982,20 +1016,38 @@ fn zoom_key(console: &mut Console, zoom_in: Option<bool>, cx: &mut Context<Conso
     redraw(console, cx);
 }
 
-/// The topmost widget under a window point that opens a faceplate.
-fn hit(console: &mut Console, at: gpui::Point<Pixels>) -> Option<String> {
-    let layout = layout(console)?;
-    let drawn = console.state::<State>().drawn.get()?;
+/// What a click at a window point does.
+fn hit(console: &mut Console, at: gpui::Point<Pixels>) -> Target {
+    let Some(drawn) = console.state::<State>().drawn.get() else {
+        return Target::Nothing;
+    };
     let local_x = f64::from(f32::from(at.x - drawn.bounds.origin.x));
     let local_y = f64::from(f32::from(at.y - drawn.bounds.origin.y));
     let (x, y) = drawn.camera.to_stage(local_x, local_y);
-    layout
-        .widgets
-        .iter()
-        .rev()
-        .find(|widget| widget.contains(x, y) && widget.kind != WidgetKind::Area)
-        .filter(|widget| widget.kind.has_faceplate() && widget.tag().is_some())
-        .map(|widget| widget.id.clone())
+    popups::hit(console, x, y)
+}
+
+/// Do what a click on `target` does.
+fn click(console: &mut Console, target: Target, window: &mut Window, cx: &mut Context<Console>) {
+    let state = console.state::<State>();
+    match target {
+        Target::Faceplate(id) if state.faceplate.as_deref() == Some(id.as_str()) => {
+            close_faceplate(state);
+        }
+        Target::Faceplate(id) => {
+            state.cursor = Some(id.clone());
+            open_faceplate(state, &id);
+        }
+        Target::Act(spot) => {
+            if spot.popup.is_none() {
+                state.cursor = Some(spot.id.clone());
+            }
+            popups::act(console, &spot, window, cx);
+        }
+        Target::Close { popup, .. } => popups::close(state, &popup),
+        Target::Blocked => {}
+        Target::Nothing => close_faceplate(state),
+    }
 }
 
 fn on_press(
@@ -1042,21 +1094,21 @@ fn on_drag(console: &mut Console, at: gpui::Point<Pixels>, cx: &mut App) {
     redraw(console, cx);
 }
 
-fn on_release(console: &mut Console, at: gpui::Point<Pixels>, cx: &mut App) {
+fn on_release(
+    console: &mut Console,
+    at: gpui::Point<Pixels>,
+    window: &mut Window,
+    cx: &mut Context<Console>,
+) {
     let Some(press) = console.state::<State>().press.take() else {
         return;
     };
     if !press.moved {
         let target = hit(console, at);
-        let state = console.state::<State>();
-        match target {
-            Some(id) if state.faceplate.as_deref() == Some(id.as_str()) => close_faceplate(state),
-            Some(id) => {
-                state.cursor = Some(id.clone());
-                open_faceplate(state, &id);
-            }
-            None => close_faceplate(state),
-        }
+        click(console, target, window, cx);
+        // What is under the pointer now.
+        let spot = hit(console, at).spot();
+        console.state::<State>().hover = spot;
     }
     redraw(console, cx);
 }
@@ -1065,7 +1117,7 @@ fn on_hover(console: &mut Console, event: &MouseMoveEvent, cx: &mut Context<Cons
     if console.state::<State>().press.is_some() {
         return;
     }
-    let target = hit(console, event.position);
+    let target = hit(console, event.position).spot();
     let state = console.state::<State>();
     if state.hover != target {
         state.hover = target;
@@ -1174,13 +1226,18 @@ fn shown_multi(store: &crate::console::store::Store, widget: &Widget) -> Vec<i64
 }
 
 /// A widget prepared for drawing.
-fn prepare(console: &Console, widget: &Widget, state: &State) -> Item {
+fn prepare(
+    console: &Console,
+    widget: &Widget,
+    state: &State,
+    cache: &RefCell<designer::BoundCache>,
+) -> Item {
     let store = &console.store;
     // Designer bindings (`config.bindings`): the widget as its live values
     // draw it, as the web's `applyBindings`.
     let bound = if bindings::has_bindings(&widget.config) {
         let read = |reference: &str| store.read_ref(reference);
-        state.bound.borrow_mut().bound(widget, &read).cloned()
+        cache.borrow_mut().bound(widget, &read).cloned()
     } else {
         None
     };
@@ -1231,8 +1288,27 @@ fn prepare(console: &Console, widget: &Widget, state: &State) -> Item {
         symbol,
         selected: state.faceplate.as_deref() == Some(widget.id.as_str()),
         cursor: state.cursor.as_deref() == Some(widget.id.as_str()),
-        hovered: state.hover.as_deref() == Some(widget.id.as_str()),
+        hovered: state
+            .hover
+            .as_ref()
+            .is_some_and(|spot| spot.popup.is_none() && spot.id == widget.id),
     }
+}
+
+/// The palette of a screen of colour `background` (`config.background`): the
+/// one shown, or on a light screen in a dark console (and the other way
+/// round) the other theme's, so charts and labels stay readable on it.
+fn stage_hmi(console: &Console, hmi: &Hmi, background: Option<&str>) -> Hmi {
+    let Some(stage) = background.and_then(|color| parts::css(hmi, color)) else {
+        return *hmi;
+    };
+    let dark = stage.l < 0.5;
+    let base = if dark == hmi.dark {
+        *hmi
+    } else {
+        Hmi::new(&crate::console::shell::other_theme(console, dark))
+    };
+    Hmi { stage, ..base }
 }
 
 /// A connection to draw: its route on the stage and how.
@@ -1242,12 +1318,42 @@ struct Wire {
     flowing: bool,
 }
 
+/// The connections of a screen whose box `(x0, y0, x1, y1)` is `seen`.
+fn wires(console: &Console, layout: &Layout, seen: impl Fn(mimic::StageBox) -> bool) -> Vec<Wire> {
+    let values = StoreValues(&console.store);
+    layout
+        .connections
+        .iter()
+        .filter_map(|connection| {
+            let from = layout.widget(&connection.from)?;
+            let to = layout.widget(&connection.to)?;
+            let points = mimic::route(from, to, &connection.waypoints);
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for (x, y) in &points {
+                x0 = x0.min(*x);
+                y0 = y0.min(*y);
+                x1 = x1.max(*x);
+                y1 = y1.max(*y);
+            }
+            seen((x0, y0, x1, y1)).then(|| Wire {
+                flowing: mimic::flowing(connection, layout, &values),
+                line: connection.line(),
+                points,
+            })
+        })
+        .collect()
+}
+
 /// Everything the canvas paints this frame.
 struct Frame {
-    /// The part of the stage shown when fitted: what is drawn, or in the
-    /// Designer the whole stage.
+    /// The part of the stage shown when fitted: what is drawn, or the whole
+    /// stage in the Designer and on a screen that sets its size.
     content: mimic::StageBox,
+    /// The stage's size.
+    stage: (f64, f64),
     camera: Option<Camera>,
+    /// The overlays and popups open over it.
+    sheets: Vec<popups::Sheet>,
     items: Vec<Item>,
     wires: Vec<Wire>,
     hmi: Hmi,
@@ -1281,6 +1387,13 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         let wanted: std::collections::BTreeSet<i64> = layout
             .widgets
             .iter()
+            .chain(
+                console
+                    .state_ref::<State>()
+                    .into_iter()
+                    .flat_map(popups::layouts)
+                    .flat_map(|layout| &layout.widgets),
+            )
             .flat_map(|widget| trend_tags(&console.store, widget))
             .collect();
         if wanted != console.mimic_trend {
@@ -1289,7 +1402,14 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
     }
     editor::launch_ready(console, window, cx);
     if editor::editing(console) && console.stress.is_none() {
+        console.state::<State>().popups.clear();
         return editor::render(console, window, cx);
+    }
+    if let Some(screen) = console.state_ref::<State>().and_then(popups::to_navigate) {
+        cx.defer_in(window, move |console, window, cx| {
+            popups::close(console.state::<State>(), &screen);
+            switch_screen(console, &screen, window, cx);
+        });
     }
     let theme = theme(cx).clone();
     let hmi = Hmi::new(&theme);
@@ -1344,37 +1464,18 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                     in_view(w.x, w.y, w.width, w.height)
                         || state.cursor.as_deref() == Some(w.id.as_str())
                 })
-                .map(|w| prepare(console, w, state))
+                .map(|w| prepare(console, w, state, &state.bound))
                 // Hidden by the Designer's `visible` (fixed or bound).
                 .filter(|item| designer::visible(&item.widget))
                 .collect();
-            let values = StoreValues(&console.store);
-            let wires: Vec<Wire> = layout
-                .connections
-                .iter()
-                .filter_map(|connection| {
-                    let from = layout.widget(&connection.from)?;
-                    let to = layout.widget(&connection.to)?;
-                    let points = mimic::route(from, to, &connection.waypoints);
-                    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-                    for (x, y) in &points {
-                        x0 = x0.min(*x);
-                        y0 = y0.min(*y);
-                        x1 = x1.max(*x);
-                        y1 = y1.max(*y);
-                    }
-                    in_view(x0, y0, x1 - x0, y1 - y0).then(|| Wire {
-                        flowing: mimic::flowing(connection, layout, &values),
-                        line: connection.line(),
-                        points,
-                    })
-                })
-                .collect();
+            let wires = wires(console, layout, |(x0, y0, x1, y1)| {
+                in_view(x0, y0, x1 - x0, y1 - y0)
+            });
             let faceplate_item = state
                 .faceplate
                 .as_ref()
                 .and_then(|id| layout.widget(id))
-                .map(|w| prepare(console, w, state));
+                .map(|w| prepare(console, w, state, &state.bound));
             (items, wires, faceplate_item)
         }
         _ => (Vec::new(), Vec::new(), None),
@@ -1386,28 +1487,57 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         }
     }
 
+    let settings = match &loaded {
+        Some(Loaded::Ready(layout)) => layout.settings(),
+        _ => None,
+    };
+    let stage_size = settings.clone().unwrap_or_default().size;
+    let on_stage = stage_hmi(
+        console,
+        &hmi,
+        settings.as_ref().and_then(|s| s.background.as_deref()),
+    );
+    let sheets = match &loaded {
+        Some(Loaded::Ready(_)) => popups::sheets(console, &hmi, stage_size),
+        _ => Vec::new(),
+    };
+    let shown = || {
+        items
+            .iter()
+            .chain(sheets.iter().flat_map(|sheet| &sheet.items))
+    };
+
     // Motion: continuous while something turns or flows (or the camera
     // glides); half-second steps while something only blinks.
     let continuous = gliding
         || wires.iter().any(|wire| wire.flowing)
-        || items.iter().any(|item| {
+        || sheets
+            .iter()
+            .flat_map(|s| &s.wires)
+            .any(|wire| wire.flowing)
+        || shown().any(|item| {
             item.symbol
                 .as_ref()
                 .is_some_and(|(resolved, live)| animates(resolved.def, live))
         });
     let banner_blinks = banner::blinking(&console.alarms);
     let blinking = banner_blinks
-        || items.iter().any(|item| {
+        || shown().any(|item| {
             item.symbol
                 .as_ref()
                 .is_some_and(|(_, live)| live.blinking())
                 || widgets::blinking(item)
         });
+    // The quickest blinking on show sets the steps.
+    let blink_step = shown()
+        .filter_map(|item| parts::blink_step(&item.widget))
+        .chain(blinking.then_some(motion::BLINK_STEP))
+        .reduce(f32::min);
     if on_screen {
         if continuous {
             anim::request_frame(window, &console.meter);
-        } else if blinking {
-            schedule_blink(console, t, cx);
+        } else if let Some(step) = blink_step {
+            schedule_blink(console, t, step, cx);
         }
     }
 
@@ -1457,7 +1587,15 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
             cx,
         )
         .into_any_element(),
-        Some(Loaded::Ready(layout)) if layout.widgets.is_empty() => empty_state(
+        Some(Loaded::Ready(_)) if settings.as_ref().is_some_and(|s| s.three_d) => empty_state(
+            Icon::Factory,
+            "This is a 3D screen",
+            "3D screens open in the web client. The other screens of this project open here.",
+            Vec::new(),
+            cx,
+        )
+        .into_any_element(),
+        Some(Loaded::Ready(layout)) if layout.is_blank() => empty_state(
             Icon::Factory,
             "No drawing on this screen yet",
             "Draw one with Designer, or look at the screen's tags as Cards.",
@@ -1467,11 +1605,17 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         .into_any_element(),
         Some(Loaded::Ready(layout)) => {
             let frame = Frame {
-                content: mimic::content_box(&layout.widgets),
+                content: if settings.is_some() {
+                    (0.0, 0.0, stage_size.0, stage_size.1)
+                } else {
+                    mimic::content_box(&layout.widgets)
+                },
+                stage: stage_size,
+                sheets,
                 camera,
                 items,
                 wires,
-                hmi,
+                hmi: on_stage,
                 t,
                 cache,
                 drawn,
@@ -1502,6 +1646,8 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                 cx.notify();
             } else if state.faceplate.is_some() {
                 close_faceplate(state);
+                cx.notify();
+            } else if state.popups.pop().is_some() {
                 cx.notify();
             } else {
                 cx.propagate();
@@ -1605,13 +1751,13 @@ fn draft_banner(theme: &vt_ui::theme::Theme) -> AnyElement {
 }
 
 /// Redraw at the next blink step (one pending at a time).
-fn schedule_blink(console: &mut Console, t: f32, cx: &mut Context<Console>) {
+fn schedule_blink(console: &mut Console, t: f32, step: f32, cx: &mut Context<Console>) {
     let state = console.state::<State>();
     if state.blink_pending {
         return;
     }
     state.blink_pending = true;
-    let wait = Duration::from_secs_f32(motion::next_blink(t));
+    let wait = Duration::from_secs_f32(motion::next_blink(t, step));
     cx.spawn(async move |this: WeakEntity<Console>, cx| {
         cx.background_executor().timer(wait).await;
         let _ = this.update(cx, |console, cx| {
@@ -1646,9 +1792,11 @@ fn press_listeners(console: WeakEntity<Console>, window: &mut Window) {
             let _ = mover.update(cx, |console, cx| on_drag(console, event.position, cx));
         }
     });
-    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-            let _ = console.update(cx, |console, cx| on_release(console, event.position, cx));
+            let _ = console.update(cx, |console, cx| {
+                on_release(console, event.position, window, cx);
+            });
         }
     });
 }
@@ -1683,7 +1831,7 @@ fn paint_frame(frame: Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &m
     };
     // The stage itself.
     #[allow(clippy::cast_possible_truncation)]
-    let (stage_w, stage_h) = (mimic::STAGE_W as f32, mimic::STAGE_H as f32);
+    let (stage_w, stage_h) = (frame.stage.0 as f32, frame.stage.1 as f32);
     canvas.rect(
         &stage,
         (0.0, 0.0, stage_w, stage_h),
@@ -1693,19 +1841,26 @@ fn paint_frame(frame: Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &m
         frame.designing.then_some((hmi.border, 1.0 / zoom)),
     );
     if frame.grid {
-        editor::paint_grid(&mut canvas, &stage);
+        canvas.clip(&stage, (0.0, 0.0, stage_w, stage_h), |canvas| {
+            editor::paint_grid(canvas, &stage);
+        });
     }
     // The parent's overflow clips to the stage area.
     for wire in &frame.wires {
         paint_wire(&mut canvas, &stage, wire, frame.t);
     }
     for item in &frame.items {
-        match designer::opacity(&item.widget, frame.designing) {
-            Some(alpha) => canvas.faded(alpha, |canvas| {
-                paint_item(canvas, &stage, item, frame.t, frame.focused);
-            }),
-            None => paint_item(&mut canvas, &stage, item, frame.t, frame.focused),
-        }
+        paint_item(
+            &mut canvas,
+            &stage,
+            item,
+            frame.t,
+            frame.focused,
+            frame.designing,
+        );
+    }
+    for sheet in &frame.sheets {
+        popups::paint(&mut canvas, &stage, sheet, frame.t);
     }
 }
 
@@ -1757,20 +1912,40 @@ fn paint_wire(canvas: &mut Canvas<'_>, stage: &Xf, wire: &Wire, t: f32) {
     }
 }
 
-fn paint_item(canvas: &mut Canvas<'_>, stage: &Xf, item: &Item, t: f32, focused: bool) {
+fn paint_item(
+    canvas: &mut Canvas<'_>,
+    stage: &Xf,
+    item: &Item,
+    t: f32,
+    focused: bool,
+    designing: bool,
+) {
     let widget = &item.widget;
     if widget.is_screen_settings() {
         return;
     }
+    let alpha = designer::opacity(widget, designing).unwrap_or(1.0);
+    canvas.faded(alpha, |canvas| {
+        paint_faded(canvas, stage, item, t, focused, designing);
+    });
+}
+
+fn paint_faded(
+    canvas: &mut Canvas<'_>,
+    stage: &Xf,
+    item: &Item,
+    t: f32,
+    focused: bool,
+    designing: bool,
+) {
+    let widget = &item.widget;
     #[allow(clippy::cast_possible_truncation)]
-    let (x, y, w, h) = (
-        widget.x as f32,
-        widget.y as f32,
-        widget.width as f32,
-        widget.height as f32,
-    );
-    let xf = stage.then(&Xf::translate(x, y));
-    if item.symbol.is_some() {
+    let (w, h) = (widget.width as f32, widget.height as f32);
+    // The Designer draws parts still, where they are edited.
+    let xf = parts::place(stage, widget, !designing);
+    if !designing && parts::flashed_out(widget, t) {
+        // Hidden this half of its blinking; its marks stay.
+    } else if item.symbol.is_some() {
         symbols::paint(canvas, item, &xf, t);
     } else if matches!(widget.kind, WidgetKind::Other(_)) {
         let hmi = *canvas.hmi;
@@ -1786,6 +1961,8 @@ fn paint_item(canvas: &mut Canvas<'_>, stage: &Xf, item: &Item, t: f32, focused:
             widget.kind.as_str(),
             Text::new(11.0, hmi.fg_dim).mono().max_width(w - 8.0),
         );
+    } else if widget.kind.is_part() {
+        parts::paint(canvas, widget, &xf, t);
     } else if widget.kind.unclipped() {
         widgets::paint(canvas, item, &xf, t);
     } else {
