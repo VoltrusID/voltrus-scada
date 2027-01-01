@@ -357,6 +357,8 @@ pub fn opens(spec: &PageSpec, role: Option<Role>) -> bool {
     role.is_some_and(|role| role >= spec.role)
         && (spec.page != Page::DataManager || views::data_manager::has_sections(role))
         && (!matches!(spec.page, Page::Project | Page::Manuals) || super::studio::is_open())
+        // Voltrus AI is sold outside the App Store (`sandbox`).
+        && (spec.page != Page::Manuals || !voltrus_scada_native::sandbox::active())
 }
 
 impl Page {

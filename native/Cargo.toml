@@ -71,6 +71,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 # for magnify gestures, which GPUI does not surface (GPUI's own crate).
 [target.'cfg(target_os = "macos")'.dependencies]
 block = "0.1"
+# Security-scoped bookmarks for project folders in the App Sandbox (`sandbox`).
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSError", "NSString", "NSURL", "NSArray"] }
 
 # The Windows executable's icon and version information (build.rs), with the
 # resource compiler wrapper GPUI already builds with.

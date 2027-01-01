@@ -129,7 +129,34 @@ pub(crate) async fn run(ext: Arc<dyn Extension>, dir: &Path) -> Result<()> {
             .config
             .to_str()
             .context("Config path is not valid UTF-8")?;
+        let shutdown = async move {
+            tokio::select! {
+                () = shutdown => {}
+                () = parent_gone() => tracing::info!("The console that started this runtime is gone"),
+            }
+        };
         crate::app::serve(ext, config, shutdown, None).await
+    }
+}
+
+/// The process id of the console that runs this server for one Studio project
+/// (native/src/studio.rs sets it).
+#[cfg(unix)]
+const PARENT_ENV: &str = "VOLTRUS_PARENT_PID";
+
+/// Resolves once the process named by `VOLTRUS_PARENT_PID` is no longer this
+/// one's parent: a console that was killed or crashed leaves no server behind
+/// on the project's database. Never without the variable (a station's service).
+#[cfg(unix)]
+async fn parent_gone() {
+    let parent = std::env::var(PARENT_ENV)
+        .ok()
+        .and_then(|pid| pid.parse::<u32>().ok());
+    let Some(parent) = parent else {
+        return std::future::pending().await;
+    };
+    while std::os::unix::process::parent_id() == parent {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
 }
 
