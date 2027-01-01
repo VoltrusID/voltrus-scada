@@ -44,3 +44,7 @@ Voltrus SCADA is open source (AGPL-3.0). This app is free, and everything in it 
 
 - Build: `BUNDLE_ID=id.voltrus.scada.studio MAS_PROFILE=… native/scripts/build-mas.sh package <app of the release> <out> --upload`.
 - App privacy: no data collected. Age rating: nothing to declare (4+).
+- Screenshots (2880x1800): the plant of `scenarios/wtp-hmi`, seeded, exported with `voltrus project export` and opened
+  as a Studio project. The industry templates do not work for this: the console draws their `text` and `shape` parts
+  as placeholders.
+- 0.85.0 was submitted on 2027-01-01.
