@@ -1,13 +1,14 @@
-# Mac App Store listing (draft, not submitted)
+# Mac App Store listing
 
-Name, price and the App Store record are the owner's decision; nothing here is live.
+Its own record, separate from the phone app: **Voltrus SCADA Studio**, Apple ID 6854930439, bundle ID
+`id.voltrus.scada.studio`, free, all countries (owner's decision, 2027-01-01).
 
-- **Name (30):** Voltrus SCADA (shares the phone app's record), or a record of its own, for example "Voltrus SCADA Studio"
+- **Name (30):** Voltrus SCADA Studio
 - **Subtitle (30):** HMI designer and operator app
 - **Category:** Developer Tools (primary), Business (secondary)
 - **Keywords (100):** hmi,plc,modbus,opc ua,siemens,s7,bacnet,dnp3,ethernet ip,automation,mimic,alarm,trend,plant,factory
 - **Support / marketing URL:** https://voltrus.id/voltrus-scada/
-- **Privacy policy:** https://voltrus.id/privacy/#voltrus-scada (check that it covers the Mac app before submitting)
+- **Privacy policy:** https://voltrus.id/privacy/#voltrus-scada (covers it: no data collected)
 
 ## Description
 
@@ -27,7 +28,7 @@ Operator console: run the plant
 - Commands go through the server's write policy, with limits and reasons.
 - Keyboard first: every page and command from one palette.
 
-Voltrus SCADA is open source (AGPL-3.0). The server runs on Windows, Linux, macOS and Raspberry Pi and is free for commercial use. Paid licences for a site are sold separately to the company and are not needed by this app.
+Voltrus SCADA is open source (AGPL-3.0). This app is free, and everything in it works without an account or a purchase.
 
 ## Review notes
 
@@ -39,7 +40,7 @@ Voltrus SCADA is open source (AGPL-3.0). The server runs on Windows, Linux, macO
 >
 > Nothing is sold in or unlocked by the app.
 
-## Before submitting
+## Submitting
 
-- Try New project from the save panel and Open project after a restart, once, by hand in the TestFlight build.
-- App privacy answers, age rating, screenshots (2880x1800 or 2560x1600).
+- Build: `BUNDLE_ID=id.voltrus.scada.studio MAS_PROFILE=… native/scripts/build-mas.sh package <app of the release> <out> --upload`.
+- App privacy: no data collected. Age rating: nothing to declare (4+).
