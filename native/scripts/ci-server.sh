@@ -5,7 +5,7 @@
 # generated password is replaced through the API, and plant-like alarm limits.
 #
 # Usage: native/scripts/ci-server.sh <work dir>
-# Needs the release binaries `voltrus` and `modbus-sim` in target/release
+# Needs perl (macOS and Linux have it), the release binaries `voltrus` and `modbus-sim` in target/release
 # (relative to the checkout or the unpacked demo-plant artifact), curl, jq and
 # openssl. VOLTRUS_PLANT_PASSWORD picks the admin's new password (at least 8
 # characters; default: random). In CI ($GITHUB_ENV set) the password is masked
@@ -19,6 +19,16 @@ bin="$root/target/release"
 work="$1"
 mkdir -p "$work"
 cd "$work"
+
+# Start a plant process in a session of its own. The stress step pauses the
+# plant (SIGSTOP): in the CI agent's process group, a stopped process there
+# while a Studio runtime ends after its console is gone took the whole group
+# down, the agent included, and the job was lost ("lost communication with the
+# server"). Most likely the kernel's hang-up of an orphaned group that has
+# stopped members. The process keeps its pid, so $! stays right.
+detached() {
+  exec perl -MPOSIX -e 'POSIX::setsid(); exec { $ARGV[0] } @ARGV or die "$ARGV[0]: $!\n"' -- "$@"
+}
 
 port=3000
 url="http://127.0.0.1:$port"
@@ -34,7 +44,7 @@ json='content-type: application/json'
   printf 'smtp:\n  host: 127.0.0.1\n  port: 2525\n  username: ci\n  password: ci-smtp-%s\n  from_address: scada@plant.local\n  from_name: Voltrus CI\n  encryption: none\n' "$(openssl rand -hex 4)"
 } > voltrus.yaml
 
-"$bin/voltrus" voltrus.yaml > server.log 2>&1 &
+detached "$bin/voltrus" voltrus.yaml > server.log 2>&1 &
 echo $! > server.pid
 for _ in $(seq 1 120); do
   if curl -fsS "$url/api/v1/health" > /dev/null 2>&1; then break; fi
@@ -256,9 +266,9 @@ else
   echo "seeded the overview's mimic: $(jq '.items | length' mimic-equipment.json) widgets, $(jq '.items | length' mimic-connections.json) connections"
 fi
 
-"$bin/modbus-sim" --scenario solar-farm --role inverter --port 5020 > inverter.log 2>&1 &
+detached "$bin/modbus-sim" --scenario solar-farm --role inverter --port 5020 > inverter.log 2>&1 &
 echo $! > inverter.pid
-"$bin/modbus-sim" --scenario solar-farm --role grid-meter --port 5021 > meter.log 2>&1 &
+detached "$bin/modbus-sim" --scenario solar-farm --role grid-meter --port 5021 > meter.log 2>&1 &
 echo $! > meter.pid
 
 # Wait until polled values reach the history store (it persists every 5 s).
