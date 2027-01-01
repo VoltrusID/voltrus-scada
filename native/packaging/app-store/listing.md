@@ -1,7 +1,7 @@
 # Mac App Store listing
 
 Its own record, separate from the phone app: **Voltrus SCADA Studio**, Apple ID 6854930439, bundle ID
-`id.voltrus.scada.studio`, free, all countries (owner's decision, 2027-01-01).
+`id.voltrus.scada.studio`, free (owner's decision, 2027-01-01). All countries except mainland China, which needs Apple's security and AI-content declarations first.
 
 - **Name (30):** Voltrus SCADA Studio
 - **Subtitle (30):** HMI designer and operator app
