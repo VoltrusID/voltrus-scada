@@ -31,7 +31,8 @@ identity_name() { # its full name (productbuild wants a name, not a hash)
 }
 
 mkdir -p "$out"
-app="$out/Voltrus SCADA.app"
+# Its store name, also so it can sit beside a direct download in /Applications.
+app="$out/Voltrus SCADA Studio.app"
 rm -rf "$app"
 ditto "$source_app" "$app"
 plist="$app/Contents/Info.plist"
@@ -40,6 +41,9 @@ put() { # key type value: set, or add when missing
     || /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$plist"
 }
 put CFBundleIdentifier string "$BUNDLE_ID"
+put CFBundleName string "Voltrus SCADA Studio"
+put CFBundleDisplayName string "Voltrus SCADA Studio"
+put LSApplicationCategoryType string public.app-category.developer-tools
 put CFBundleVersion string "${BUILD_NUMBER:-$(date +%s)}"
 put ITSAppUsesNonExemptEncryption bool false
 # The store build has no Connect sign-in; claiming the scheme would take its
@@ -73,7 +77,7 @@ codesign --verify --deep --strict --verbose=2 "$app"
 [[ "$mode" == package ]] || { echo "==> $app (sandboxed, ad hoc)"; exit 0; }
 
 version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")"
-pkg="$out/VoltrusSCADA-$version.pkg"
+pkg="$out/VoltrusSCADAStudio-$version.pkg"
 productbuild --component "$app" /Applications --sign "$pkg_id" "$pkg"
 echo "==> $pkg"
 if [[ "$flag" == --upload ]]; then
