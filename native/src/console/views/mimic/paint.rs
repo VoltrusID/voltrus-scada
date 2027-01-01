@@ -42,6 +42,7 @@ use crate::console::anim::mix;
 /// the console's appearance; plus the theme tokens the widgets use.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hmi {
+    pub dark: bool,
     pub stage: Hsla,
     pub area: Hsla,
     pub body_hi: Hsla,
@@ -142,6 +143,7 @@ impl Hmi {
         let white = gpui::white();
         let black = gpui::black();
         Self {
+            dark,
             // A shade under the page in light: the equipment is pale.
             stage: if dark { theme.bg } else { on(0.03) },
             area: if dark {

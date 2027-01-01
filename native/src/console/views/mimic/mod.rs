@@ -1295,6 +1295,22 @@ fn prepare(
     }
 }
 
+/// The palette of a screen of colour `background` (`config.background`): the
+/// one shown, or on a light screen in a dark console (and the other way
+/// round) the other theme's, so charts and labels stay readable on it.
+fn stage_hmi(console: &Console, hmi: &Hmi, background: Option<&str>) -> Hmi {
+    let Some(stage) = background.and_then(|color| parts::css(hmi, color)) else {
+        return *hmi;
+    };
+    let dark = stage.l < 0.5;
+    let base = if dark == hmi.dark {
+        *hmi
+    } else {
+        Hmi::new(&crate::console::shell::other_theme(console, dark))
+    };
+    Hmi { stage, ..base }
+}
+
 /// A connection to draw: its route on the stage and how.
 struct Wire {
     points: Vec<(f64, f64)>,
@@ -1333,9 +1349,8 @@ struct Frame {
     /// The part of the stage shown when fitted: what is drawn, or the whole
     /// stage in the Designer and on a screen that sets its size.
     content: mimic::StageBox,
-    /// The stage's size and colour.
+    /// The stage's size.
     stage: (f64, f64),
-    background: Option<Hsla>,
     camera: Option<Camera>,
     /// The overlays and popups open over it.
     sheets: Vec<popups::Sheet>,
@@ -1477,9 +1492,11 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
         _ => None,
     };
     let stage_size = settings.clone().unwrap_or_default().size;
-    let background = settings
-        .as_ref()
-        .and_then(|settings| parts::css(&hmi, settings.background.as_deref()?));
+    let on_stage = stage_hmi(
+        console,
+        &hmi,
+        settings.as_ref().and_then(|s| s.background.as_deref()),
+    );
     let sheets = match &loaded {
         Some(Loaded::Ready(_)) => popups::sheets(console, &hmi, stage_size),
         _ => Vec::new(),
@@ -1594,12 +1611,11 @@ pub fn render(console: &mut Console, window: &mut Window, cx: &mut Context<Conso
                     mimic::content_box(&layout.widgets)
                 },
                 stage: stage_size,
-                background,
                 sheets,
                 camera,
                 items,
                 wires,
-                hmi,
+                hmi: on_stage,
                 t,
                 cache,
                 drawn,
@@ -1820,12 +1836,14 @@ fn paint_frame(frame: Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &m
         &stage,
         (0.0, 0.0, stage_w, stage_h),
         0.0,
-        frame.background.unwrap_or(hmi.stage),
+        hmi.stage,
         // Its edge matters only while drawing on it.
         frame.designing.then_some((hmi.border, 1.0 / zoom)),
     );
     if frame.grid {
-        editor::paint_grid(&mut canvas, &stage);
+        canvas.clip(&stage, (0.0, 0.0, stage_w, stage_h), |canvas| {
+            editor::paint_grid(canvas, &stage);
+        });
     }
     // The parent's overflow clips to the stage area.
     for wire in &frame.wires {

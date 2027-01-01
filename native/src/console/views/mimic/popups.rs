@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{Context, Hsla, Window};
+use gpui::{Context, Window};
 use voltrus_scada_native::designer::{self, BoundCache};
 use voltrus_scada_native::mimic::parts::{self, Action, OpenAs, ScreenKind, Settings};
 use voltrus_scada_native::mimic::{Layout, Widget, WidgetKind};
@@ -368,7 +368,8 @@ pub(super) fn layouts(state: &State) -> impl Iterator<Item = &Rc<Layout>> {
 /// A popup to draw this frame.
 pub(super) struct Sheet {
     place: Place,
-    background: Option<Hsla>,
+    /// The palette on its colour.
+    hmi: Hmi,
     title: String,
     pub items: Vec<Item>,
     pub wires: Vec<Wire>,
@@ -422,11 +423,7 @@ pub(super) fn sheets(console: &Console, hmi: &Hmi, stage: (f64, f64)) -> Vec<She
                 place.settings.title.clone()
             };
             Some(Sheet {
-                background: place
-                    .settings
-                    .background
-                    .as_deref()
-                    .and_then(|color| super::parts::css(hmi, color)),
+                hmi: super::stage_hmi(console, hmi, place.settings.background.as_deref()),
                 title,
                 items,
                 wires,
@@ -464,7 +461,7 @@ pub(super) fn paint(canvas: &mut Canvas<'_>, stage: &Xf, sheet: &Sheet, t: f32) 
             None,
         );
     }
-    let back = sheet.background.unwrap_or(hmi.stage);
+    let back = sheet.hmi.stage;
     canvas.rect(&xf, (0.0, -title, w, h + title), 0.0, back, None);
     if title > 0.0 {
         canvas.rect(&xf, (0.0, -title, w, title), 0.0, hmi.surface, None);
@@ -492,6 +489,14 @@ pub(super) fn paint(canvas: &mut Canvas<'_>, stage: &Xf, sheet: &Sheet, t: f32) 
         }
     }
     canvas.clip(&xf, (0.0, 0.0, w, h), |canvas| {
+        let canvas = &mut Canvas {
+            window: &mut *canvas.window,
+            cx: &mut *canvas.cx,
+            hmi: &sheet.hmi,
+            zoom: canvas.zoom,
+            alpha: canvas.alpha,
+            cache: canvas.cache,
+        };
         for wire in &sheet.wires {
             paint_wire(canvas, &xf, wire, t);
         }
@@ -618,6 +623,22 @@ mod tests {
         h.draw();
         h.update(|console, _, _| assert_eq!(active(console), "nh3"));
         assert!(open_popups(&mut h).is_empty());
+    }
+
+    #[gpui::test]
+    fn a_light_screen_in_a_dark_console_has_dark_ink(cx: &mut TestAppContext) {
+        let mut h = Harness::new(cx);
+        h.sign_in("admin");
+        h.update(|console, _, cx| {
+            let hmi = Hmi::new(vt_ui::theme::theme(cx));
+            assert!(hmi.dark && hmi.fg.l > 0.5);
+            let light = super::super::stage_hmi(console, &hmi, Some("#dcdfe3"));
+            assert!(light.fg.l < 0.5 && light.stage.l > 0.8);
+            for same in [None, Some("#101214"), Some("nonsense")] {
+                let same = super::super::stage_hmi(console, &hmi, same);
+                assert!((same.fg.l - hmi.fg.l).abs() < 1e-6);
+            }
+        });
     }
 
     #[gpui::test]

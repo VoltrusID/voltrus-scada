@@ -2526,10 +2526,7 @@ pub(super) fn render(
     let wires: Vec<Wire> = super::wires(console, layout, |_| true);
     let settings = layout.settings().unwrap_or_default();
     let stage_size = settings.size;
-    let background = settings
-        .background
-        .as_deref()
-        .and_then(|color| super::parts::css(&hmi, color));
+    let on_stage = super::stage_hmi(console, &hmi, settings.background.as_deref());
     let marks = stage::marks(editor, hmi, cache.clone(), drawn.clone());
     let live_bar = live::bar(editor);
     let peers = live::peer_marks(editor);
@@ -2577,12 +2574,11 @@ pub(super) fn render(
     let frame = Frame {
         content: (0.0, 0.0, stage_size.0, stage_size.1),
         stage: stage_size,
-        background,
         sheets: Vec::new(),
         camera,
         items,
         wires,
-        hmi,
+        hmi: on_stage,
         // The editor draws the plant still.
         t: 0.0,
         cache,
