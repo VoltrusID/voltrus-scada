@@ -463,7 +463,7 @@ fn number_len(chars: &[char]) -> usize {
 
 /// The functions: name, least and most arguments, and the signature the
 /// errors show.
-pub const FUNCTIONS: [(&str, usize, usize, &str); 11] = [
+pub const FUNCTIONS: [(&str, usize, usize, &str); 12] = [
     ("abs", 1, 1, "abs(x)"),
     ("round", 1, 2, "round(x, decimals?)"),
     ("floor", 1, 1, "floor(x)"),
@@ -480,6 +480,12 @@ pub const FUNCTIONS: [(&str, usize, usize, &str); 11] = [
     ),
     ("scale", 5, 5, "scale(x, inLo, inHi, outLo, outHi)"),
     ("text", 1, 2, "text(x, decimals?)"),
+    (
+        "format",
+        2,
+        2,
+        "format(\"%.1f m³/h\", x): printf-style (d f e g x o b s)",
+    ),
 ];
 
 /// Binary operators and how tightly they bind.
@@ -890,6 +896,15 @@ fn call(function: &str, args: &[Node], tag: &dyn Fn(&str) -> Option<f64>) -> Val
                 Value::Str(to_fixed(*x, digits))
             }
             value => Value::Str(value.text()),
+        };
+    }
+    if function == "format" {
+        return match &values[0] {
+            Value::Str(format) => Value::Str(crate::mimic::parts::format_value(
+                format,
+                &values[1].to_json(),
+            )),
+            _ => Value::Null,
         };
     }
     if values.contains(&Value::Null) {

@@ -40,6 +40,8 @@ const enc = (v: unknown): string => {
 // conversions. (A character outside the Basic Multilingual Plane outside a
 // string is left out: the web's message names half of it, a lone surrogate.)
 const exprs = [
+  // format(): printf style.
+  'format("%.1f m³/h", {d/b})', 'format("%05d", 42)', 'format("%s", "Run")', 'format("%.2f", {d/missing})', 'format(1, 2)', 'format("%d")', 'format("%d %%", 1 > 0)',
   // Numbers and negative zero.
   'text(-{d/a}, 2)', '-{d/a}', '-0', '0 * -1', 'text(-0)', 'text(-0, 1)', 'text(-{d/a})', '"" + -{d/a}',
   'text(-0.0001, 2)', 'text(-0.004, 2)', 'text(-0.005, 2)', 'text(1e-7, 2)', 'text(0.000001)', 'text(1e-7)',

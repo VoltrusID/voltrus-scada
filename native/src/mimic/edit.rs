@@ -132,6 +132,18 @@ const fn ranged(key: &'static str, label: &'static str, init: f64, min: f64, max
     }
 }
 
+const fn at_least(key: &'static str, label: &'static str, init: f64) -> Field {
+    Field {
+        key,
+        label,
+        kind: FieldKind::Number {
+            min: Some(0.0),
+            max: None,
+        },
+        init: Init::Number(init),
+    }
+}
+
 const fn flag(key: &'static str, label: &'static str, init: bool) -> Field {
     Field {
         key,
@@ -585,6 +597,111 @@ pub static MANIFESTS: &[Manifest] = &[
                 ],
             ),
             flag("showTicks", "Show Ticks", true),
+        ],
+    },
+    Manifest {
+        kind: "shape",
+        name: "Shape",
+        size: (160.0, 100.0),
+        max_tags: 0,
+        data: "",
+        fields: &[
+            select(
+                "shape",
+                "Shape",
+                "rect",
+                &[
+                    ("rect", "Rectangle"),
+                    ("round_rect", "Rounded rectangle"),
+                    ("ellipse", "Ellipse"),
+                    ("line", "Line"),
+                    ("polyline", "Polyline"),
+                    ("polygon", "Polygon"),
+                ],
+            ),
+            at_least("radius", "Corner Radius", 8.0),
+            color("stroke", "Line Color", "var(--hmi-stroke)"),
+            ranged("strokeWidth", "Line Width", 1.0, 0.0, 100.0),
+            select(
+                "dash",
+                "Line Style",
+                "solid",
+                &[
+                    ("solid", "Solid"),
+                    ("dash", "Dash"),
+                    ("dot", "Dot"),
+                    ("dash_dot", "Dash dot"),
+                    ("dash_dot_dot", "Dash dot dot"),
+                ],
+            ),
+            color("fill", "Fill Color", "var(--hmi-body-mid)"),
+            color("blinkStroke", "Blink Line Color", ""),
+            color("blinkFill", "Blink Fill Color", ""),
+            ranged("fillPercent", "Fill %", 100.0, 0.0, 100.0),
+            select(
+                "fillDirection",
+                "Fill From",
+                "up",
+                &[
+                    ("up", "Bottom (fills up)"),
+                    ("down", "Top (fills down)"),
+                    ("right", "Left (fills right)"),
+                    ("left", "Right (fills left)"),
+                ],
+            ),
+            color("fillBackground", "Unfilled Color", "none"),
+            number("rotation", "Rotation °", 0.0),
+        ],
+    },
+    Manifest {
+        kind: "text",
+        name: "Text",
+        size: (200.0, 40.0),
+        max_tags: 0,
+        data: "",
+        fields: &[
+            text("text", "Text", "Text"),
+            text("value", "Value", ""),
+            text("format", "Format", "%s"),
+            text("fontFamily", "Font", ""),
+            ranged("fontSize", "Size", 16.0, 4.0, 400.0),
+            select(
+                "fontWeight",
+                "Weight",
+                "normal",
+                &[
+                    ("normal", "Normal"),
+                    ("bold", "Bold"),
+                    ("100", "100"),
+                    ("200", "200"),
+                    ("300", "300"),
+                    ("400", "400"),
+                    ("500", "500"),
+                    ("600", "600"),
+                    ("700", "700"),
+                    ("800", "800"),
+                    ("900", "900"),
+                ],
+            ),
+            flag("italic", "Italic", false),
+            flag("underline", "Underline", false),
+            select(
+                "align",
+                "Align",
+                "left",
+                &[("left", "Left"), ("center", "Center"), ("right", "Right")],
+            ),
+            select(
+                "valign",
+                "Vertical",
+                "middle",
+                &[("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom")],
+            ),
+            flag("wrap", "Wrap", false),
+            color("color", "Text Color", "var(--hmi-stroke)"),
+            color("background", "Background", "none"),
+            color("blinkColor", "Blink Text Color", ""),
+            number("rotation", "Rotation °", 0.0),
         ],
     },
 ];
@@ -1333,6 +1450,10 @@ impl Edit {
                 };
                 if (widget.x, widget.y, widget.width, widget.height) == (*x, *y, *width, *height) {
                     return false;
+                }
+                if widget.width > 0.0 && widget.height > 0.0 {
+                    let (sx, sy) = (*width / widget.width, *height / widget.height);
+                    super::parts::scale_points(widget, sx, sy);
                 }
                 widget.x = *x;
                 widget.y = *y;

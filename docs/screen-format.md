@@ -280,9 +280,12 @@ imported later).
 
 ## Not yet
 
-* The native operator console draws shapes, text and images as placeholders
-  and ignores actions and popups; use the web client or Studio's web view for
-  these screens.
+* The native operator console and Studio draw shapes, text and their animation,
+  and open and close screens from actions, popups included. They do not yet
+  draw images or 3D screens (a note says so), run actions that write a tag or
+  run a script, or move sliders; use the web client for those. A turned text
+  part stays upright there, and fonts other than fixed-width ones are the
+  app's own.
 * Nested groups (flattened on import), gradients and arrowheads.
 * Text entry into tags (tags hold numbers): use a script action with a
   `prompt`.

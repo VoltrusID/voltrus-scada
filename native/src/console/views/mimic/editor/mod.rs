@@ -63,7 +63,6 @@ use vt_ui::theme::*;
 pub(crate) use self::live::{on_link as on_design_link, on_server as on_design};
 pub(super) use self::stage::paint_grid;
 use super::paint::{Hmi, Tessellations};
-use super::scene::StoreValues;
 use super::{Drawn, Frame, Loaded, State, Wire, active, focus_handle, redraw, remember_revision};
 use crate::console::keys::Dismiss;
 use crate::console::overlay::Overlay;
@@ -2522,22 +2521,15 @@ pub(super) fn render(
         .widgets
         .iter()
         .filter(|w| in_view(w.x, w.y, w.width, w.height))
-        .map(|w| super::prepare(console, w, state))
+        .map(|w| super::prepare(console, w, state, &state.bound))
         .collect();
-    let values = StoreValues(&console.store);
-    let wires: Vec<Wire> = layout
-        .connections
-        .iter()
-        .filter_map(|connection| {
-            let from = layout.widget(&connection.from)?;
-            let to = layout.widget(&connection.to)?;
-            Some(Wire {
-                flowing: mimic::flowing(connection, layout, &values),
-                line: connection.line(),
-                points: mimic::route(from, to, &connection.waypoints),
-            })
-        })
-        .collect();
+    let wires: Vec<Wire> = super::wires(console, layout, |_| true);
+    let settings = layout.settings().unwrap_or_default();
+    let stage_size = settings.size;
+    let background = settings
+        .background
+        .as_deref()
+        .and_then(|color| super::parts::css(&hmi, color));
     let marks = stage::marks(editor, hmi, cache.clone(), drawn.clone());
     let live_bar = live::bar(editor);
     let peers = live::peer_marks(editor);
@@ -2583,7 +2575,10 @@ pub(super) fn render(
     let inspector_view = editor.inspector_view.clone();
 
     let frame = Frame {
-        content: voltrus_scada_native::mimic::STAGE,
+        content: (0.0, 0.0, stage_size.0, stage_size.1),
+        stage: stage_size,
+        background,
+        sheets: Vec::new(),
         camera,
         items,
         wires,

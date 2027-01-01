@@ -495,9 +495,7 @@ fn step_screen(
     window: &mut Window,
     cx: &mut Context<Console>,
 ) {
-    let Some(ids) = console.state_ref::<Screens>().map(Screens::ids) else {
-        return;
-    };
+    let ids = screens_bar::ids(console);
     let current = active(console);
     let at = ids.iter().position(|id| *id == current).unwrap_or(0);
     let next = if forward {
@@ -2032,9 +2030,9 @@ pub(crate) fn actions(root: Stateful<Div>, cx: &Context<Console>) -> Stateful<Di
             if !here(console, window, cx) {
                 return;
             }
-            let target = console
-                .state_ref::<Screens>()
-                .and_then(|screens| screens.ids().get(action.0.saturating_sub(1)).cloned());
+            let target = screens_bar::ids(console)
+                .get(action.0.saturating_sub(1))
+                .cloned();
             if let Some(id) = target {
                 switch_screen(console, &id, window, cx);
             }

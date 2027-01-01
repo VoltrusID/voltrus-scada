@@ -86,7 +86,7 @@ fn manifests_follow_the_web_registry() {
     assert_eq!(manifest(&WidgetKind::Other("x".into())), None);
     // The equipment types are offered as library symbols instead.
     let offered: Vec<&str> = palette_widgets().map(|m| m.kind).collect();
-    assert_eq!(offered.len(), 24);
+    assert_eq!(offered.len(), 26);
     for equipment in [
         "symbol",
         "pump",

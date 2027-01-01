@@ -70,12 +70,27 @@ fn fit(widths: &[f32], open: usize, room: f32) -> BTreeSet<usize> {
     shown
 }
 
+/// The ids of the screens with a tab; the Designer lists the overlays and
+/// popups too, so they can be drawn.
+pub(crate) fn ids(console: &Console) -> Vec<String> {
+    console.state_ref::<Screens>().map_or_else(
+        || vec![OVERVIEW.to_owned()],
+        |screens| {
+            if console.page == Page::Mimic && views::mimic::editor::editing(console) {
+                screens.ids()
+            } else {
+                screens.tabs()
+            }
+        },
+    )
+}
+
 /// The screens' ids and names as the tabs show them.
 fn screens(console: &Console) -> (Vec<String>, Vec<String>) {
     console.state_ref::<Screens>().map_or_else(
         || (vec![OVERVIEW.to_owned()], vec!["Overview".to_owned()]),
         |screens| {
-            let ids = screens.ids();
+            let ids = ids(console);
             let names = ids.iter().map(|id| screens.name(id)).collect();
             (ids, names)
         },
